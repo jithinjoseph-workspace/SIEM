@@ -56,7 +56,25 @@ log "Starting Docker stack..."
 cd "$INSTALL_DIR"
 sudo docker rm -f vector 2>/dev/null || true
 
+# ClickHouse deletes the oldest cluster tasks from Keeper; a power cut (or a frozen VM) in the
+# middle leaves a task without its 'active' or 'finished' folder, and both servers then stop on
+# it for ever ("Cannot create status dirs ... deleting it concurrently"), so nothing waiting on a
+# cluster statement starts. Such a half-deleted task is removed before the rest starts.
+heal_ddl_queue() {
+    $COMPOSE up -d --no-build clickhouse-keeper >/dev/null 2>&1 || return 0
+    local k="sudo docker exec clickhouse-keeper clickhouse-keeper-client -h localhost -p 2181 -q"
+    for i in $(seq 1 30); do $k "ls '/'" >/dev/null 2>&1 && break; sleep 2; done
+    local q="/clickhouse/task_queue/ddl" t kids
+    for t in $($k "ls '$q'" 2>/dev/null | tr ' ' '\n' | grep '^query-' | sort | head -20); do
+        kids=" $($k "ls '$q/$t'" 2>/dev/null) "
+        case "$kids" in *" active "*) case "$kids" in *" finished "*) continue ;; esac ;; esac
+        warn "Removing the half-deleted ClickHouse cluster task $t"
+        $k "rmr '$q/$t'" >/dev/null 2>&1 || true
+    done
+}
+
 if [ -n "${PV_SERVICES:-}" ]; then
+    case ",$PV_SERVICES," in *,clickhouse-keeper,*) heal_ddl_queue ;; esac
     $COMPOSE --profile onpremise up -d --no-build ${PV_SERVICES//,/ }
 
 elif [ "$PRODUCT_MODE" = "siem" ]; then

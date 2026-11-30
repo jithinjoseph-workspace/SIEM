@@ -1349,7 +1349,11 @@ RemainAfterExit=yes
 WorkingDirectory=$INSTALL_DIR
 ExecStart=/bin/bash $INSTALL_DIR/start.sh
 ExecStop=/bin/bash $INSTALL_DIR/stop.sh
-TimeoutStartSec=300
+# after a power cut ClickHouse and the SIEM's health grace period take longer than 5 minutes; a
+# start that was cut off left the NDR engines created but never started, so wait and try again
+TimeoutStartSec=1800
+Restart=on-failure
+RestartSec=30
 
 [Install]
 WantedBy=multi-user.target

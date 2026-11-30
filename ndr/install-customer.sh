@@ -1159,17 +1159,18 @@ PV_SERVICES="ndr-valkey provigil-auth siem-api ndr-ui nginx"
 [ "$DEPLOY_MODE" = "hybrid" ] && PV_SERVICES="vector ndr-engine-1 nginx ndr-ui"
 echo "PV_SERVICES=${PV_SERVICES// /,}" >> "$INSTALL_DIR/.env"
 
-if [ "$DEPLOY_MODE" = "hybrid" ]; then
-    log "Hybrid mode — using cloud: $CLOUD_KAFKA"
+if [ "$DEPLOY_MODE" = "hybrid" ]; then log "Hybrid mode — using cloud: $CLOUD_KAFKA"; else log "Starting: $PV_SERVICES"; fi
+# The other images (Kafka, ClickHouse, ...) are downloaded here; a broken download (a layer whose
+# checksum does not match, a dropped connection) is tried again rather than stopping the install.
+for TRY in 1 2 3; do
     sudo docker compose -f docker-compose.yml -f docker-compose.customer.yml \
-        --profile onpremise up -d --no-build $PV_SERVICES 2>/tmp/ndr_cust_err \
-        || err "docker compose up failed ($(cat /tmp/ndr_cust_err 2>/dev/null)) — check: sudo docker compose logs"
-else
-    log "Starting: $PV_SERVICES"
-    sudo docker compose -f docker-compose.yml -f docker-compose.customer.yml \
-        --profile onpremise up -d --no-build $PV_SERVICES 2>/tmp/ndr_cust_err \
-        || err "docker compose up failed ($(cat /tmp/ndr_cust_err 2>/dev/null)) — check: sudo docker compose logs"
-fi
+        --profile onpremise pull --ignore-buildable -q $PV_SERVICES 2>/tmp/ndr_cust_err && break
+    [ "$TRY" = 3 ] && err "Downloading the images failed 3 times ($(tail -3 /tmp/ndr_cust_err 2>/dev/null)) — check the network, then re-run."
+    warn "Image download failed (try $TRY of 3), trying again in 15 s"; sleep 15
+done
+sudo docker compose -f docker-compose.yml -f docker-compose.customer.yml \
+    --profile onpremise up -d --no-build $PV_SERVICES 2>/tmp/ndr_cust_err \
+    || err "docker compose up failed ($(cat /tmp/ndr_cust_err 2>/dev/null)) — check: sudo docker compose logs"
 rm -f /tmp/ndr_cust_err
 log "Docker stack started"
 

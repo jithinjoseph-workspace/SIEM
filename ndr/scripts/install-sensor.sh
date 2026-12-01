@@ -47,6 +47,12 @@ record_error() {
 if [ "$(id -u)" -ne 0 ]; then
   error "This script must be run as root. Try: sudo bash $0"
 fi
+
+# No package may stop to ask a question: the install runs unattended (no terminal over SSH or
+# from a launcher). Zeek pulls in postfix, whose "mail configuration" question otherwise waits
+# for ever at step 4; a sensor sends no mail.
+export DEBIAN_FRONTEND=noninteractive
+echo "postfix postfix/main_mailer_type select No configuration" | debconf-set-selections 2>/dev/null || true
 hdr()  {
     echo -e ""
     echo -e "  ${CYAN}${BOLD}┌─────────────────────────────────────────────┐${NC}"

@@ -144,11 +144,16 @@ pub fn event_is_network(source: &str, location: &str) -> bool {
 }
 
 /// Columns added to an existing table (every tenant database, at start and provisioning).
-pub const ADDED_COLUMNS: [&str; 3] = [
+pub const ADDED_COLUMNS: [&str; 7] = [
     "ALTER TABLE siem_alerts ADD COLUMN IF NOT EXISTS alert_json String DEFAULT ''",
     // the flow hash Zeek and Suricata write: joins a host's network event to the sensor's record
     "ALTER TABLE siem_events ADD COLUMN IF NOT EXISTS community_id String DEFAULT ''",
     "ALTER TABLE siem_events ADD INDEX IF NOT EXISTS idx_community_id community_id TYPE bloom_filter GRANULARITY 4",
+    // what proves an XDR incident (corroboration.rs): link, confidence, the program, the evidence
+    "ALTER TABLE xdr_incidents ADD COLUMN IF NOT EXISTS link LowCardinality(String) DEFAULT ''",
+    "ALTER TABLE xdr_incidents ADD COLUMN IF NOT EXISTS confidence UInt8 DEFAULT 0",
+    "ALTER TABLE xdr_incidents ADD COLUMN IF NOT EXISTS process String DEFAULT ''",
+    "ALTER TABLE xdr_incidents ADD COLUMN IF NOT EXISTS evidence String DEFAULT ''",
 ];
 
 /// The Community ID of a host network event (Sysmon event 3: protocol, addresses and ports), so it
@@ -2083,6 +2088,17 @@ pub struct ClickHouseIncidentRow {
     pub ndr_signature: String,
     pub siem_rule_description: String,
     pub status: String,
+    /// connection, remote-party or decisive (empty for incidents made before evidence links)
+    #[serde(default)]
+    pub link: String,
+    #[serde(default)]
+    pub confidence: u8,
+    /// the program that made the flagged connection
+    #[serde(default)]
+    pub process: String,
+    /// JSON: the network detection, the program and user, the backing host alerts
+    #[serde(default)]
+    pub evidence: String,
 }
 
 #[cfg(test)]

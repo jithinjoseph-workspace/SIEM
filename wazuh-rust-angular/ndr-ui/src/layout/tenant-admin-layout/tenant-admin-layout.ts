@@ -54,6 +54,7 @@ export class TenantAdminLayout implements OnInit {
 
   hasSiem = false;
   hasSiemInsights = false;
+  hasThreatSwarm = false;
   GaugeIcon = Gauge;
   ShareIcon = Share2;
   ScaleIcon = Scale;
@@ -106,6 +107,8 @@ export class TenantAdminLayout implements OnInit {
     this.hasSiem = false;
     // the tenant's own analysts (SIEM triage workload & AI use): shown with the SIEM feature
     this.hasSiemInsights = this.auth.hasFeature('siem');
+    // siem-api serves /api/v1/swarm/* only to tenants licensed for threat_intel (tenancy.rs required_module)
+    this.hasThreatSwarm = this.hasSiemInsights && this.auth.hasFeature('threat_intel');
     // Idempotent — no-ops if the navbar (or a prior mount of this layout)
     // already started it. Shared for the whole session, not torn down in
     // ngOnDestroy below, since the navbar depends on it too.

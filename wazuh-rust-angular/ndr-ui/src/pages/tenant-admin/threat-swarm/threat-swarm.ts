@@ -38,7 +38,9 @@ export class ThreatSwarm implements OnInit {
   }
 
   load() {
-    this.siem.getSwarmStatus().subscribe({ next: s => this.status.set(s), error: () => this.error.set('The threat swarm is not available.') });
+    this.siem.getSwarmStatus().subscribe({ next: s => this.status.set(s), error: e => this.error.set(e?.status === 403
+      ? 'The threat swarm is part of the Threat Intelligence module, which your licence does not include.'
+      : 'The threat swarm is not available.') });
   }
 
   set(level: 'off' | 'receive' | 'share') {

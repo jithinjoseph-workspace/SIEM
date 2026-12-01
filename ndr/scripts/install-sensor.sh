@@ -1676,7 +1676,22 @@ def start_zeek():
         print(f"[NDR] Zeek start failed: {e}")
         return False
 
+SURI_STATS = '/var/log/ndr/suricata/stats.log'
+_suri_started = 0.0
+_suri_hang_restarts = 0   # restarts for a hang in a row; reset when Suricata is healthy
+
+def suricata_hung():
+    # A working Suricata writes stats.log every few seconds; a process that is alive but has not
+    # written it for 3 minutes (after its start, rule loading included) is hung and sees nothing.
+    try:
+        now = time.time()
+        return now - _suri_started > 180 and now - os.path.getmtime(SURI_STATS) > 180
+    except OSError:
+        return False
+
 def start_suricata():
+    global _suri_started
+    _suri_started = time.time()
     try:
         subprocess.run(['pkill', '-9', '-f', 'suricata'],
             capture_output=True)
@@ -1908,6 +1923,7 @@ def bootstrap_from_arp_cache():
         print(f"[NDR] ARP cache bootstrap error: {e}")
 
 def check_and_restart():
+    global _suri_hang_restarts
     statuses = {}
 
     if MANUALLY_STOPPED:
@@ -1932,7 +1948,17 @@ def check_and_restart():
         _note_down('suricata')
         start_suricata()
         statuses['agent-s'] = 'restarting'
+    elif suricata_hung():
+        if _suri_hang_restarts < 3:
+            _suri_hang_restarts += 1
+            print("[NDR] Suricata alive but writing nothing for 3 minutes (hung) — restart %d of 3" % _suri_hang_restarts)
+            start_suricata()
+            statuses['agent-s'] = 'restarting'
+        else:
+            # restarting does not help: say so on the console instead of restarting for ever
+            statuses['agent-s'] = 'hung'
     else:
+        _suri_hang_restarts = 0
         _down_with_filter['suricata'] = 0
         statuses['agent-s'] = 'running'
 

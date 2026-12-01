@@ -16,6 +16,9 @@ pub struct ClickHouseEventRow {
     pub location: String,
     pub message: String,
     pub raw_metadata: String,
+    /// see [`host_community_id`]; last, like the column it was added as
+    #[serde(default)]
+    pub community_id: String,
 }
 
 #[derive(Debug, Clone, clickhouse::Row, Serialize, Deserialize)]
@@ -141,8 +144,25 @@ pub fn event_is_network(source: &str, location: &str) -> bool {
 }
 
 /// Columns added to an existing table (every tenant database, at start and provisioning).
-pub const ALERT_COLUMNS: [&str; 1] =
-    ["ALTER TABLE siem_alerts ADD COLUMN IF NOT EXISTS alert_json String DEFAULT ''"];
+pub const ADDED_COLUMNS: [&str; 3] = [
+    "ALTER TABLE siem_alerts ADD COLUMN IF NOT EXISTS alert_json String DEFAULT ''",
+    // the flow hash Zeek and Suricata write: joins a host's network event to the sensor's record
+    "ALTER TABLE siem_events ADD COLUMN IF NOT EXISTS community_id String DEFAULT ''",
+    "ALTER TABLE siem_events ADD INDEX IF NOT EXISTS idx_community_id community_id TYPE bloom_filter GRANULARITY 4",
+];
+
+/// The Community ID of a host network event (Sysmon event 3: protocol, addresses and ports), so it
+/// can be joined to the NDR sensor's record of the same connection; empty for any other event.
+pub fn host_community_id(message: &str) -> String {
+    if !message.contains("\"eventID\":\"3\"") || !message.contains("Sysmon") {
+        return String::new();
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(message) else { return String::new() };
+    let d = &v["win"]["eventdata"];
+    let f = |k: &str| d[k].as_str().unwrap_or_default();
+    provigil_common::community_id::from_fields(f("protocol"), f("sourceIp"), f("sourcePort"), f("destinationIp"), f("destinationPort"))
+        .unwrap_or_default()
+}
 
 #[derive(Debug, Clone, clickhouse::Row, Serialize, Deserialize)]
 pub struct ClickHouseUserRow {
@@ -835,7 +855,7 @@ impl ClickHouseDb {
         for sql in SOAR_DDL
             .iter()
             .chain(ANALYST_DDL.iter())
-            .chain(ALERT_COLUMNS.iter())
+            .chain(ADDED_COLUMNS.iter())
         {
             if let Err(e) = run_ddl(&client, &sql).await {
                 warn!("SOAR table not created: {e}");
@@ -988,7 +1008,7 @@ impl ClickHouseDb {
         for sql in SOAR_DDL
             .iter()
             .chain(ANALYST_DDL.iter())
-            .chain(ALERT_COLUMNS.iter())
+            .chain(ADDED_COLUMNS.iter())
         {
             if let Err(e) = run_ddl(&tc, &sql).await {
                 warn!("SOAR table not created in {db}: {e}");
@@ -1043,6 +1063,7 @@ impl ClickHouseDb {
                 location: event.location.clone(),
                 message: event.message.clone(),
                 raw_metadata: serde_json::to_string(&event.metadata).unwrap_or_default(),
+                community_id: host_community_id(&event.message),
             };
             let tenant = event
                 .metadata
@@ -2102,6 +2123,20 @@ mod tests {
             None,
             "kept for ever already"
         );
+    }
+}
+
+#[cfg(test)]
+mod community_id_tests {
+    use super::host_community_id;
+
+    #[test]
+    fn a_sysmon_network_event_gets_the_flow_id_others_none() {
+        let net = r#"{"win":{"system":{"providerName":"Microsoft-Windows-Sysmon","eventID":"3"},"eventdata":{"protocol":"tcp","sourceIp":"128.232.110.120","sourcePort":"34855","destinationIp":"66.35.250.204","destinationPort":"80","image":"C:\\x.exe"}}}"#;
+        assert_eq!(host_community_id(net), "1:LQU9qZlK+B5F3KDmev6m5PMibrg=");
+        let process = net.replace("\"eventID\":\"3\"", "\"eventID\":\"1\"");
+        assert_eq!(host_community_id(&process), "");
+        assert_eq!(host_community_id("plain syslog line"), "");
     }
 }
 

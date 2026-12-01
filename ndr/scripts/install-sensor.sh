@@ -955,6 +955,12 @@ PYFIX
 
   log "Agent-S updating threat rules..."
   suricata-update > /dev/null 2>&1 || true
+  # suricata-update writes /var/lib/suricata/rules/suricata.rules; the packaged suricata.yaml looks in
+  # /etc/suricata/rules, so Suricata started with "0 signatures processed" and never raised an alert
+  sed -i 's|^default-rule-path:.*|default-rule-path: /var/lib/suricata/rules|' /etc/suricata/suricata.yaml
+  N_RULES=$(grep -c '^alert' /var/lib/suricata/rules/suricata.rules 2>/dev/null || echo 0)
+  if [ "$N_RULES" -gt 0 ]; then log "Agent-S rules: $N_RULES signatures"
+  else record_error "Agent-S" "no threat rules downloaded (suricata-update)" "Check internet access, then run: suricata-update"; fi
   log "✅ Agent-S configured on $IFACE"
 
   # Tune AF-PACKET ring buffer for zero-drop capture

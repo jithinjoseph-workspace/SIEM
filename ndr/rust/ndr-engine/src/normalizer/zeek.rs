@@ -13,13 +13,6 @@ fn now_ms() -> u64 {
 /// Normalise a raw Zeek JSON event from Vector into our canonical model.
 /// Zeek conn.log TSV is pre-parsed by Vector into JSON fields.
 pub fn normalize_zeek(raw: &Value) -> Option<NormalizedEvent> {
-    // community_id preferred; uid fallback for http/dns/ssl/files logs that don't carry it
-    let community_id = raw.get("community_id")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty() && *s != "-")
-        .or_else(|| raw.get("uid").and_then(|v| v.as_str()))
-        .map(String::from);
-
     // Malcolm maps id.orig_h → source.ip; Vector renames it to src_ip
     let source_ip = raw.get("src_ip")
         .or_else(|| raw.get("id.orig_h"))
@@ -93,6 +86,24 @@ pub fn normalize_zeek(raw: &Value) -> Option<NormalizedEvent> {
             }
         });
 
+    // Zeek writes a Community ID in conn.log only. For http/dns/ssl/... it is computed from the
+    // record's addresses and ports, so they share their connection's id and match an agent's id
+    // for the same connection; Zeek's uid only where there are no addresses (files.log).
+    let community_id = raw.get("community_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty() && *s != "-")
+        .map(String::from)
+        .or_else(|| {
+            let p = proto.clone().or_else(|| match log_source.as_deref()? {
+                "dns" => Some("udp".to_string()),
+                "http" | "ssl" | "ssh" | "smtp" | "ftp" | "rdp" | "smb_mapping" | "smb_files" | "ntlm" => Some("tcp".to_string()),
+                _ => None,
+            })?;
+            let ip = |s: &Option<String>| s.as_deref()?.parse().ok();
+            provigil_common::community_id::community_id(&p, ip(&source_ip)?, source_port?, ip(&dest_ip)?, dest_port?)
+        })
+        .or_else(|| uid.clone());
+
     // Zeek ts is a Unix float (seconds.microseconds)
     let timestamp = raw.get("ts")
         .and_then(|v| v.as_f64())
@@ -122,4 +133,27 @@ pub fn normalize_zeek(raw: &Value) -> Option<NormalizedEvent> {
         dst_asn_org:      String::new(),
         direction:        String::new(),
     })
+}
+
+#[cfg(test)]
+mod community_id_tests {
+    use super::normalize_zeek;
+    use serde_json::json;
+
+    const REF: &str = "1:LQU9qZlK+B5F3KDmev6m5PMibrg=";
+
+    #[test]
+    fn logs_without_one_get_their_connections_id_files_keep_the_uid() {
+        let addr = |path: &str| json!({"_path": path, "uid": "Cabc", "id.orig_h": "128.232.110.120", "id.orig_p": 34855, "id.resp_h": "66.35.250.204", "id.resp_p": 80});
+        // conn.log carries it: kept as written
+        let mut conn = addr("conn"); conn["community_id"] = json!("1:given="); conn["proto"] = json!("tcp");
+        assert_eq!(normalize_zeek(&conn).unwrap().community_id.as_deref(), Some("1:given="));
+        // http.log has no community_id: computed from its addresses (TCP), same as the connection's
+        assert_eq!(normalize_zeek(&addr("http")).unwrap().community_id.as_deref(), Some(REF));
+        // dns.log defaults to UDP: a different id from the TCP one
+        let dns = normalize_zeek(&addr("dns")).unwrap().community_id.unwrap();
+        assert!(dns.starts_with("1:") && dns != REF);
+        // files.log has no addresses: Zeek's uid
+        assert_eq!(normalize_zeek(&json!({"_path": "files", "uid": "Cabc"})).unwrap().community_id.as_deref(), Some("Cabc"));
+    }
 }

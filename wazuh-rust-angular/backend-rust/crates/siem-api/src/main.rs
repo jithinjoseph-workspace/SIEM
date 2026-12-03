@@ -226,6 +226,8 @@ async fn main() {
         .init();
 
     info!("Starting the ProVigil SIEM server...");
+    // each agent or sensor connection is an open file: Docker starts containers at 1024
+    info!("Open files limit: {}", provigil_common::process::raise_open_files_limit());
 
     // Logins, users and tenants are served by auth-service; siem-api only
     // validates its tokens, so it needs the same secret and session store.

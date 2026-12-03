@@ -38,7 +38,8 @@ pub struct Settings {
     pub handshakes_per_addr: u32,
     /// Reads the engine's response and dump queues; off while the old gateway owns them.
     pub engine_queues: bool,
-    /// provigil-db connections writing inventories, each with its own queue.
+    /// provigil-db connections writing inventories, each with its own queue. 16: each write waits on
+    /// the disk, and 4 held 1,000 agents to ~70% of their events (load test 2026-12-03).
     pub inventory_workers: usize,
     pub node_name: String,
 }
@@ -112,7 +113,7 @@ impl Settings {
             enroll_per_minute: range(get, "GATEWAY_ENROLL_PER_MINUTE", 5u32, 1, 1_000_000)?,
             enroll_per_second: range(get, "GATEWAY_ENROLL_PER_SECOND", 100u32, 1, 100_000)?,
             handshakes_per_addr: range(get, "GATEWAY_HANDSHAKES_PER_ADDR", 50u32, 1, 1_000_000)?,
-            inventory_workers: range(get, "GATEWAY_INVENTORY_WORKERS", 4usize, 1, 64)?,
+            inventory_workers: range(get, "GATEWAY_INVENTORY_WORKERS", 16usize, 1, 64)?,
             engine_queues: !matches!(get("GATEWAY_ENGINE_QUEUES").as_deref(), Some("0" | "false" | "no")),
             node_name: get("GATEWAY_NODE_NAME").unwrap_or(host),
         })

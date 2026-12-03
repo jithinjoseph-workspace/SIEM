@@ -227,13 +227,30 @@ const WINDOWS_AGENT_ACLS = [
   `icacls "$d\\provigil-agent.json" /remove '*S-1-5-11' /q | Out-Null`,
 ];
 
+/** PowerShell 5.1 trusting, for this session's web requests, only certificates the manager's
+ *  agent CA signed (the CA pinned: its thumbprint must be the chain's root). */
+function windowsTrustCa(caPem: string): string[] {
+  const der = caPem.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, '');
+  return [
+    `Add-Type -TypeDefinition 'using System.Security.Cryptography.X509Certificates; public static class PvTrust { public static string Ca; ` +
+      `public static bool Ok(object s, X509Certificate c, X509Chain ch, System.Net.Security.SslPolicyErrors e) { if (c == null) return false; ` +
+      `var ca = new X509Certificate2(System.Convert.FromBase64String(Ca)); var x = new X509Chain(); x.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck; ` +
+      `x.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority; x.ChainPolicy.ExtraStore.Add(ca); ` +
+      `return x.Build(new X509Certificate2(c)) && x.ChainElements[x.ChainElements.Count - 1].Certificate.Thumbprint == ca.Thumbprint; } }'`,
+    `[PvTrust]::Ca = '${der}'`,
+    `[Net.ServicePointManager]::ServerCertificateValidationCallback = [Delegate]::CreateDelegate([Net.Security.RemoteCertificateValidationCallback], [PvTrust].GetMethod('Ok'))`,
+  ];
+}
+
 /**
  * The PowerShell that installs the ProVigil agent (`provigil-agent.exe`, the
  * `ProVigilSvc` service) like the MSI does, and starts it (needs admin). An agent
  * installed before the rename (`WazuhSvc`, `ossec-agent`) is replaced: its service is
  * removed, and the host keeps its agent name, so its agent id.
- * Each download is checked against the SHA-256 from the manager (Windows PowerShell 5.1 cannot
- * pin a CA for one request, so they may come over plain HTTP) before anything is changed. It
+ * The files come from the agents' TLS port (the API port is not published on a Docker install),
+ * trusting only the manager's agent CA (a compiled callback: Windows PowerShell 5.1 runs a script
+ * block callback on a thread without a runspace and the handshake fails), and each is checked
+ * against the SHA-256 from the manager before anything is changed. It
  * then writes the CA and `provigil-agent.json`, starts the service, and waits for the agent to
  * enroll itself over TLS: no key is ever handled here.
  */
@@ -247,9 +264,10 @@ export function windowsInstallScript(p: DeployParams): string {
     `$ErrorActionPreference = 'Stop'`,
     `$ProgressPreference = 'SilentlyContinue'`,
     `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`,
-    `$u = ${pq(c.url)}`,
     `$d = "${WINDOWS_AGENT_DIR}"`,
     `$m = ${pq(onConsoleHost(s.https_url, c.url))}`,
+    `$u = $m`,
+    ...windowsTrustCa(s.ca_pem),
     `$hash = @{ ${files.map(f => `'${f}' = '${s.agent_files[f]}'`).join('; ')} }`,
     `$t = Join-Path $env:TEMP ('provigil-' + [guid]::NewGuid()); New-Item -ItemType Directory -Path $t | Out-Null`,
     // all checked before the service stops: a bad file leaves the installed agent as it was

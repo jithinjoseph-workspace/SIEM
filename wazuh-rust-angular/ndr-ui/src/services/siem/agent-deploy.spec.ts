@@ -38,6 +38,15 @@ describe('agent install commands', () => {
     expect(s).toMatch(/-ne \$hash\[\$f\]\) \{ Remove-Item -Recurse -Force \$t; throw/);
   });
 
+  it('Windows: downloads over the agents TLS port, trusting only the manager CA', () => {
+    const s = windowsInstallScript(params());
+    expect(s).toContain('$u = $m');
+    expect(s).not.toContain('http://');
+    expect(s).toContain("[PvTrust]::Ca = 'MIIBtest$`\"'");
+    expect(s).toContain('ChainElements.Count - 1].Certificate.Thumbprint == ca.Thumbprint');
+    expect(s.indexOf('ServerCertificateValidationCallback')).toBeLessThan(s.indexOf('Invoke-WebRequest'));
+  });
+
   it('Windows: does not enroll and handles no agent key', () => {
     const s = windowsInstallScript(params());
     expect(s).not.toContain('/api/v1/agents/enroll');

@@ -238,13 +238,14 @@ services:
       - "host.docker.internal:host-gateway"
 
     volumes:
-      - ${INSTALL_DIR}/scripts:/scripts
+      # read-only: the host runs scripts from here as root; requests to the host go in requests/
+      - ${INSTALL_DIR}/scripts:/scripts:ro
+      - ${INSTALL_DIR}/requests:/requests
       - ${HOME_DIR}/logs:/logs
       - ${HOME_DIR}/ndr-config:/config
       - ${INSTALL_DIR}/rust/ndr-engine/rules:/app/ndr-engine/rules
       - ${INSTALL_DIR}/rust/ndr-engine/data:/app/ndr-engine/data
       - ${INSTALL_DIR}/config:/app/config
-      - /var/run/docker.sock:/var/run/docker.sock
       - /opt/ndr/pcap:/opt/ndr/pcap
       - /opt/ndr/evidence:/opt/ndr/evidence
       - /opt/arkime/raw:/opt/arkime/raw:ro
@@ -313,13 +314,14 @@ services:
       - "host.docker.internal:host-gateway"
 
     volumes:
-      - ${INSTALL_DIR}/scripts:/scripts
+      # read-only: the host runs scripts from here as root; requests to the host go in requests/
+      - ${INSTALL_DIR}/scripts:/scripts:ro
+      - ${INSTALL_DIR}/requests:/requests
       - ${HOME_DIR}/logs:/logs
       - ${HOME_DIR}/ndr-config:/config
       - ${INSTALL_DIR}/rust/ndr-engine/rules:/app/ndr-engine/rules
       - ${INSTALL_DIR}/rust/ndr-engine/data:/app/ndr-engine/data
       - ${INSTALL_DIR}/config:/app/config
-      - /var/run/docker.sock:/var/run/docker.sock
       - /opt/ndr/pcap:/opt/ndr/pcap
       - /opt/ndr/evidence:/opt/ndr/evidence
       - /opt/arkime/raw:/opt/arkime/raw:ro
@@ -388,13 +390,14 @@ services:
       - "host.docker.internal:host-gateway"
 
     volumes:
-      - ${INSTALL_DIR}/scripts:/scripts
+      # read-only: the host runs scripts from here as root; requests to the host go in requests/
+      - ${INSTALL_DIR}/scripts:/scripts:ro
+      - ${INSTALL_DIR}/requests:/requests
       - ${HOME_DIR}/logs:/logs
       - ${HOME_DIR}/ndr-config:/config
       - ${INSTALL_DIR}/rust/ndr-engine/rules:/app/ndr-engine/rules
       - ${INSTALL_DIR}/rust/ndr-engine/data:/app/ndr-engine/data
       - ${INSTALL_DIR}/config:/app/config
-      - /var/run/docker.sock:/var/run/docker.sock
       - /opt/ndr/pcap:/opt/ndr/pcap
       - /opt/ndr/evidence:/opt/ndr/evidence
       - /opt/arkime/raw:/opt/arkime/raw:ro
@@ -466,11 +469,12 @@ services:
       - ${INSTALL_DIR}/config/clickhouse/init.sql:/app/config/clickhouse/init.sql:ro
       # product updates: the install's version, and the flag the host updater watches
       - ${INSTALL_DIR}/VERSION:/app/VERSION:ro
-      - ${INSTALL_DIR}/scripts:/scripts
+      - ${INSTALL_DIR}/requests:/requests
       # the agents' CA (agents trust it: kept across upgrades) and the manager's home (agent database)
       - siem-tls:/app/data/tls
       - siem-manager:/app/data/manager
     environment:
+      - PROVIGIL_UPDATE_FLAG=/requests/.update-requested
       - JWT_SECRET=${JWT_SECRET}
       - AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET}
       - GATEWAY_INTERNAL_TOKEN=${GATEWAY_INTERNAL_TOKEN}

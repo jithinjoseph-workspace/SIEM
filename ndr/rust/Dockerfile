@@ -21,16 +21,13 @@ RUN apt-get update && apt-get install -y \
 RUN cargo build --release
 
 # ── Runtime stage ──────────────────────────────────────────────────
-FROM docker:cli AS docker-cli
-
+# no Docker CLI or socket: what needs Docker is done by the host (scripts/scale-engines.sh)
 FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y \
     ca-certificates libssl3 libsasl2-2 libcurl4 curl \
     zstd tcpdump \
     && rm -rf /var/lib/apt/lists/*
-
-COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 WORKDIR /app/ndr-engine
 

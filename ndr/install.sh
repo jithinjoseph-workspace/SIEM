@@ -1328,6 +1328,7 @@ fi
 # ══════════════════════════════════════════════
 step "Update Watcher  (Auto-Update Service)"
 
+mkdir -p "$INSTALL_DIR/requests"
 cat > "$INSTALL_DIR/scripts/update-watcher.sh" << WATCHER_EOF
 #!/bin/bash
 # Host-side watcher: picks up .update-requested flag written by the engine container
@@ -1338,6 +1339,16 @@ INSTALL_DIR_="${INSTALL_DIR}"
 logger -t ndr-updater "NDR update watcher started — watching \$FLAG"
 
 while true; do
+    # the containers' requests (/requests): an update, or starting/stopping an engine
+    [ -f "\$INSTALL_DIR_/requests/.update-requested" ] && mv -f "\$INSTALL_DIR_/requests/.update-requested" "\$FLAG"
+    SCALE="\$INSTALL_DIR_/requests/.scale-requested"
+    if [ -f "\$SCALE" ]; then
+        REQ=\$(head -c 64 "\$SCALE"); rm -f "\$SCALE"
+        # written by a container: only these two forms are run
+        if [[ "\$REQ" =~ ^(up|down\ ndr-engine-[0-9]+)\$ ]]; then
+            bash "\$INSTALL_DIR_/scripts/scale-engines.sh" \$REQ 2>&1 | logger -t ndr-scale
+        fi
+    fi
     if [ -f "\$FLAG" ]; then
         TARGET=\$(cat "\$FLAG" 2>/dev/null | tr -d '[:space:]')
         logger -t ndr-updater "Update flag detected — target: \${TARGET:-latest}"

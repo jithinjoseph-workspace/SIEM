@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "ndr-engine"
-version = "1.0.39"
+version = "1.0.41"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "provigil-common"
-version = "1.0.39"
+version = "1.0.41"
 dependencies = [
  "anyhow",
  "async-trait",

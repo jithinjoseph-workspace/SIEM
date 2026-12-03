@@ -18,23 +18,6 @@ pub fn evidence_semaphore() -> Arc<tokio::sync::Semaphore> {
         .clone()
 }
 
-trait ExitStatusDefault {
-    fn default() -> Self;
-}
-impl ExitStatusDefault for std::process::ExitStatus {
-    fn default() -> Self {
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::ExitStatusExt;
-            std::process::ExitStatus::from_raw(0)
-        }
-        #[cfg(not(unix))]
-        {
-            unsafe { std::mem::zeroed() }
-        }
-    }
-}
-
 use crate::correlator::{CorrelationEngine, CorrelationHit};
 use crate::detection::DetectionEngine;
 use crate::enrichment::EnrichmentPipeline;
@@ -143,6 +126,14 @@ async fn geo_lookup_batch(state: &AppState, ips: &[String]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::is_public_ip_candidate;
+
+    #[test]
+    fn only_an_engine_name_goes_to_the_hosts_scaling_request() {
+        assert!(super::is_engine_name("ndr-engine-3"));
+        for bad in ["ndr-engine-", "ndr-engine-1 x", "ndr-engine-1;reboot", "kafka1", "ndr-engine-1\nup"] {
+            assert!(!super::is_engine_name(bad), "{bad:?}");
+        }
+    }
 
     #[test]
     fn public_ip_filter_keeps_only_external_addresses() {
@@ -3590,18 +3581,9 @@ pub async fn get_scale_status(State(state): State<AppState>) -> Json<Value> {
         .and_then(|v| v.as_u64()).unwrap_or(0);
     let events_per_sec = events_1h / 3600;
 
-    let count_out = std::process::Command::new("docker")
-        .args(["ps", "-q", "--filter", "name=ndr-engine"])
-        .output()
-        .unwrap_or_else(|_| std::process::Output {
-            status: <std::process::ExitStatus as ExitStatusDefault>::default(),
-            stdout: vec![],
-            stderr: vec![],
-        });
-    let current_engines = String::from_utf8_lossy(&count_out.stdout)
-        .lines()
-        .filter(|l| !l.is_empty())
-        .count() as u64;
+    // the engines reading from Kafka (no Docker access in the engines)
+    let current_engines = tokio::task::spawn_blocking(crate::monitor::kafka::engines).await
+        .ok().and_then(|r| r.ok()).map_or(0, |e| e.len()) as u64;
 
     Json(json!({
         "events_per_sec":   events_per_sec,
@@ -5424,29 +5406,16 @@ pub async fn get_engines(
         return response;
     }
 
-    let output = std::process::Command::new("docker")
-        .args(["ps",
-            "--filter", "name=ndr-engine",
-            "--format", "{{.Names}},{{.Status}},{{.RunningFor}}"])
-        .output()
-        .unwrap_or_else(|_| std::process::Output {
-            status: <std::process::ExitStatus as ExitStatusDefault>::default(),
-            stdout: vec![],
-            stderr: vec![],
-        });
-
-    let engines: Vec<Value> = String::from_utf8_lossy(
-        &output.stdout
-    ).lines()
-        .filter(|l| !l.is_empty())
-        .map(|line| {
-            let parts: Vec<&str> = line.splitn(3, ',').collect();
-            json!({
-                "name":    parts.get(0).unwrap_or(&""),
-                "status":  parts.get(1).unwrap_or(&""),
-                "running": parts.get(2).unwrap_or(&"")
-            })
-        }).collect();
+    // the engines reading from Kafka right now (no Docker access in the engines)
+    let engines: Vec<Value> = match tokio::task::spawn_blocking(crate::monitor::kafka::engines).await {
+        Ok(Ok(list)) => list.into_iter().map(|(name, parts)| json!({
+            "name":    name,
+            "status":  "running",
+            "running": format!("partitions {}", parts.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",")),
+        })).collect(),
+        Ok(Err(e)) => { tracing::warn!("engine list from Kafka: {e}"); vec![] }
+        Err(_) => vec![],
+    };
 
     Json(json!({
         "engines": engines,
@@ -5454,6 +5423,19 @@ pub async fn get_engines(
     }))
 }
 
+/// Where the engines ask the host for things only the host may do (updates, scaling), mounted
+/// from ${INSTALL_DIR}/requests. Installs from before it have the old writable /scripts only.
+fn request_dir() -> Option<&'static std::path::Path> {
+    let d = std::path::Path::new("/requests");
+    d.is_dir().then_some(d)
+}
+
+fn is_engine_name(n: &str) -> bool {
+    n.strip_prefix("ndr-engine-").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Starting and stopping engines is done by the host's watcher (scripts/scale-engines.sh): the
+/// engines no longer have the Docker socket, which gave anyone who broke into one root on the host.
 pub async fn scale_engines(
     headers: axum::http::HeaderMap,
     Json(payload): Json<Value>,
@@ -5462,212 +5444,27 @@ pub async fn scale_engines(
         return response;
     }
 
-    let action = payload["action"].as_str().unwrap_or("up");
     let engine_name = payload["engine"].as_str().unwrap_or("");
-
-    match action {
-        "up" => {
-            // ── Count currently running ndr-engine containers ─────────────────
-            let count_out = std::process::Command::new("docker")
-                .args(["ps", "-q", "--filter", "name=ndr-engine"])
-                .output()
-                .unwrap_or_else(|_| std::process::Output {
-                    status: <std::process::ExitStatus as ExitStatusDefault>::default(),
-                    stdout: vec![],
-                    stderr: vec![],
-                });
-            let count = String::from_utf8_lossy(&count_out.stdout)
-                .lines()
-                .filter(|l| !l.is_empty())
-                .count();
-            let new_instance_id = count + 1;
-            let new_name = format!("ndr-engine-{}", new_instance_id);
-
-            tracing::info!("Scaling up: {} engines running → starting {}", count, new_name);
-
-            // ── Step 1: Clone any running engine and start new one ────────────
-            let start_script = format!(r#"set -e
-ENGINE=$(docker ps --format '{{{{.Names}}}}' --filter "name=ndr-engine" | head -n 1)
-if [ -z "$ENGINE" ]; then echo "No running engine found as blueprint" >&2; exit 1; fi
-NEW_ENGINE="{0}"
-NEW_INSTANCE_ID="{1}"
-IMAGE=$(docker inspect --format '{{{{.Config.Image}}}}' "$ENGINE")
-# Each network on its own line — docker run only accepts one --network flag
-NETWORKS=$(docker inspect --format '{{{{range $k, $v := .NetworkSettings.Networks}}}}{{{{$k}}}}{{{{"\n"}}}}{{{{end}}}}' "$ENGINE" | grep -v '^$')
-PRIMARY_NET=$(echo "$NETWORKS" | head -n 1)
-EXTRA_NETS=$(echo "$NETWORKS" | tail -n +2)
-BINDS=$(docker inspect --format '{{{{range .HostConfig.Binds}}}}-v {{{{.}}}} {{{{end}}}}' "$ENGINE")
-ENVS=$(docker inspect --format '{{{{range .Config.Env}}}}-e {{{{.}}}} {{{{end}}}}' "$ENGINE" | sed "s/INSTANCE_ID=[0-9]*/INSTANCE_ID=$NEW_INSTANCE_ID/")
-# Remove any stopped container with the same name to avoid conflicts
-docker rm -f "$NEW_ENGINE" 2>/dev/null || true
-eval docker run -d --name "$NEW_ENGINE" --privileged --network "$PRIMARY_NET" $BINDS $ENVS "$IMAGE"
-# Connect to any additional networks
-for net in $EXTRA_NETS; do
-    [ -n "$net" ] && docker network connect "$net" "$NEW_ENGINE" || true
-done
-"#, new_name, new_instance_id);
-
-            tracing::debug!("Start script:\n{}", start_script);
-            let engine_out = std::process::Command::new("bash")
-                .args(["-c", &start_script])
-                .output();
-
-            match &engine_out {
-                Ok(o) if o.status.success() => {
-                    tracing::info!("✅ Engine {} started (ID: {})", new_name, String::from_utf8_lossy(&o.stdout).trim());
-                }
-                Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr);
-                    tracing::error!("❌ Failed to start engine: {}", err);
-                    return Json(json!({ "status": "error", "message": format!("Engine start failed: {}", err) }));
-                }
-                Err(e) => {
-                    tracing::error!("❌ OS error: {}", e);
-                    return Json(json!({ "status": "error", "message": e.to_string() }));
-                }
-            }
-
-            // ── Step 2: Scale Kafka partitions up to match new engine count ───
-            tracing::info!("Scaling Kafka ndr-events partitions to {}", new_instance_id);
-            let kafka_out = std::process::Command::new("docker")
-                .args([
-                    "exec", "kafka1",
-                    "/opt/kafka/bin/kafka-topics.sh",
-                    "--bootstrap-server", "localhost:9092",
-                    "--alter", "--topic", "ndr-events",
-                    "--partitions", &new_instance_id.to_string(),
-                ])
-                .output();
-            let kafka_msg = match &kafka_out {
-                Ok(o) if o.status.success() => {
-                    tracing::info!("✅ Kafka partitions → {}", new_instance_id);
-                    format!("Kafka partitions set to {}", new_instance_id)
-                }
-                Ok(o) => {
-                    // Kafka warns if partition count already >= requested; not fatal
-                    let warn = String::from_utf8_lossy(&o.stderr);
-                    tracing::warn!("⚠️ Kafka alter: {}", warn);
-                    format!("Kafka warning: {}", warn)
-                }
-                Err(e) => { tracing::error!("❌ Kafka exec error: {}", e); e.to_string() }
-            };
-
-            // ── Step 3: Inject new server into both Nginx upstreams & reload ────
-            let install_dir = std::env::var("INSTALL_DIR").unwrap_or_else(|_| ".".to_string());
-            let nginx_conf = format!("{}/config/nginx/nginx.conf", install_dir);
-            let api_line = format!("        server {}:3000 max_fails=3 fail_timeout=30s resolve;", new_name);
-            let ws_line  = format!("        server {}:3000 resolve;", new_name);
-            tracing::info!("Adding {} to Nginx upstreams: {}", new_name, nginx_conf);
-
-            let nginx_up_script = format!(r#"set -e
-CONF="{0}"
-API_LINE="{1}"
-WS_LINE="{2}"
-if ! grep -qF "$API_LINE" "$CONF"; then
-    sed -i "/# ENGINES_MARKER/i\\$API_LINE" "$CONF"
-    echo "Added $API_LINE to ndr_engines"
-else
-    echo "ndr_engines: already present"
-fi
-if ! grep -qF "$WS_LINE" "$CONF"; then
-    sed -i "/# WS_ENGINES_MARKER/i\\$WS_LINE" "$CONF"
-    echo "Added $WS_LINE to ws_engines"
-else
-    echo "ws_engines: already present"
-fi
-docker exec ndr-nginx nginx -s reload && echo "Nginx reloaded"
-"#, nginx_conf, api_line, ws_line);
-
-            let nginx_out = std::process::Command::new("bash")
-                .args(["-c", &nginx_up_script])
-                .output();
-            let nginx_msg = match &nginx_out {
-                Ok(o) if o.status.success() => {
-                    let msg = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    tracing::info!("✅ Nginx: {}", msg);
-                    msg
-                }
-                Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr);
-                    tracing::error!("❌ Nginx update failed: {}", err);
-                    format!("Nginx error: {}", err)
-                }
-                Err(e) => { tracing::error!("❌ Nginx OS error: {}", e); e.to_string() }
-            };
-
-            Json(json!({
-                "status": "ok",
-                "message": format!("Engine {} started!", new_name),
-                "engine": new_name,
-                "kafka": kafka_msg,
-                "nginx": nginx_msg
-            }))
-        }
-
-        "down" => {
-            if engine_name.is_empty() {
-                return Json(json!({ "status": "error", "message": "Engine name required" }));
-            }
-
-            // ── Step 1: Remove from both Nginx upstreams BEFORE stopping ─────────
-            let install_dir = std::env::var("INSTALL_DIR").unwrap_or_else(|_| ".".to_string());
-            let nginx_conf = format!("{}/config/nginx/nginx.conf", install_dir);
-            // every upstream line of this engine, whatever its options (max_fails, resolve, ...)
-            let api_remove = format!("server {}:3000", engine_name);
-            let ws_remove  = api_remove.clone();
-            tracing::info!("Removing {} from Nginx upstreams BEFORE stopping container", engine_name);
-
-            let nginx_down_script = format!(r#"set -e
-CONF="{0}"
-API_ESC=$(printf '%s\n' "{1}" | sed 's/[\/&[\.*^$]/\\&/g')
-sed -i "/^ *$API_ESC[ ;]/d" "$CONF"
-echo "Removed {1} and {2}"
-docker exec ndr-nginx nginx -s reload && echo "Nginx reloaded"
-"#, nginx_conf, api_remove, ws_remove);
-
-            let nginx_out = std::process::Command::new("bash")
-                .args(["-c", &nginx_down_script])
-                .output();
-            let nginx_msg = match &nginx_out {
-                Ok(o) if o.status.success() => {
-                    let msg = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    tracing::info!("✅ Nginx drained: {}", msg);
-                    msg
-                }
-                Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr);
-                    tracing::warn!("⚠️ Nginx down warning: {}", err);
-                    format!("Nginx warning: {}", err)
-                }
-                Err(e) => e.to_string()
-            };
-
-            // ── Step 2: Brief drain wait — let active connections finish ──────
-            tracing::info!("Waiting 2s for active connections to drain from {}", engine_name);
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-
-            // ── Step 3: Stop the container safely ─────────────────────────────
-            tracing::info!("Stopping engine container: {}", engine_name);
-            let stop_out = std::process::Command::new("docker")
-                .args(["stop", engine_name])
-                .output();
-            match &stop_out {
-                Ok(o) if o.status.success() => tracing::info!("✅ Engine {} stopped", engine_name),
-                Ok(o) => tracing::error!("❌ Stop failed: {}", String::from_utf8_lossy(&o.stderr)),
-                Err(e) => tracing::error!("❌ OS error stopping: {}", e),
-            }
-
-            Json(json!({
-                "status": "ok",
-                "message": format!("{} stopped!", engine_name),
-                "engine": engine_name,
-                "nginx": nginx_msg,
-                "note": "Nginx drained before container stop — zero dropped requests"
-            }))
-        }
-
-        _ => Json(json!({ "status": "error", "message": "Unknown action" }))
+    let request = match payload["action"].as_str().unwrap_or("up") {
+        "up" => "up".to_string(),
+        "down" if is_engine_name(engine_name) => format!("down {engine_name}"),
+        "down" => return Json(json!({ "status": "error", "message": "Engine name required" })),
+        _ => return Json(json!({ "status": "error", "message": "Unknown action" })),
+    };
+    let Some(dir) = request_dir() else {
+        return Json(json!({ "status": "error",
+            "message": "This install predates host-side scaling: re-run the installer to enable it" }));
+    };
+    if let Err(e) = std::fs::write(dir.join(".scale-requested"), &request) {
+        tracing::error!("scale request: {e}");
+        return Json(json!({ "status": "error", "message": format!("Could not request scaling: {e}") }));
     }
+    tracing::info!("Scaling requested: {request}");
+    Json(json!({
+        "status": "ok",
+        "message": format!("Scaling requested ({request}): the host applies it within 30 seconds"),
+        "engine": engine_name,
+    }))
 }
 
 //jira ticket
@@ -11398,11 +11195,10 @@ pub async fn apply_update(
             "message": "No update available"
         })));
     }
-    // Flag file is at /scripts/.update-requested inside the container,
-    // which maps to ${INSTALL_DIR}/scripts/.update-requested on the host.
-    // The ndr-updater systemd service on the host watches this path.
-    let flag = "/scripts/.update-requested";
-    if let Err(e) = std::fs::write(flag, status.latest_version.as_deref().unwrap_or("")) {
+    // The ndr-updater service on the host watches ${INSTALL_DIR}/requests (older installs: scripts)
+    let flag = request_dir().map_or(std::path::PathBuf::from("/scripts/.update-requested"), |d| d.join(".update-requested"));
+    let flag = flag.display();
+    if let Err(e) = std::fs::write(flag.to_string(), status.latest_version.as_deref().unwrap_or("")) {
         tracing::error!("Failed to write update flag {}: {}", flag, e);
         return (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
             "status": "error",

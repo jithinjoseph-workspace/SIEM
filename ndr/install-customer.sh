@@ -1289,16 +1289,29 @@ fi
 # ── NDR Updater: host-side watcher that applies engine/UI updates ─────
 log "Installing NDR update watcher..."
 
+mkdir -p "$INSTALL_DIR/requests"
 cat > "$INSTALL_DIR/scripts/update-watcher.sh" << 'WATCHEREOF'
 #!/bin/bash
-# Host-side update watcher. Runs as a systemd service.
-# The ndr-engine container writes /scripts/.update-requested (same path as
-# ${INSTALL_DIR}/scripts/.update-requested on the host) to trigger an update.
+# Host-side watcher. Runs as a systemd service. The containers ask for what only the host
+# may do by writing a file in /requests (${INSTALL_DIR}/requests on the host):
+#   .update-requested  update to the version in it      .scale-requested  start or stop an engine
 INSTALL_DIR="$(dirname "$(dirname "$(realpath "$0")")")"
 envv() { grep "^$1=" "$INSTALL_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2-; }
-FLAG="$INSTALL_DIR/scripts/.update-requested"
+SCALE="$INSTALL_DIR/requests/.scale-requested"
 
 while true; do
+    FLAG="$INSTALL_DIR/requests/.update-requested"
+    # images from before 1.0.42 write it to scripts/
+    [ -f "$FLAG" ] || FLAG="$INSTALL_DIR/scripts/.update-requested"
+    if [ -f "$SCALE" ]; then
+        REQ=$(head -c 64 "$SCALE"); rm -f "$SCALE"
+        # written by a container: only these two forms are run
+        if [[ "$REQ" =~ ^(up|down\ ndr-engine-[0-9]+)$ ]]; then
+            bash "$INSTALL_DIR/scripts/scale-engines.sh" $REQ 2>&1 | logger -t ndr-scale
+        else
+            logger -t ndr-scale "ignored scale request: ${REQ:0:40}"
+        fi
+    fi
     if [ -f "$FLAG" ]; then
         TARGET_VERSION=$(cat "$FLAG" 2>/dev/null || echo "")
         rm -f "$FLAG"

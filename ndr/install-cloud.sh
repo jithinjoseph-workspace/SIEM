@@ -800,6 +800,7 @@ fi
 # to the last known-good image).
 step "Installing auto-update watcher (with rollback on failed health check)"
 
+mkdir -p "$INSTALL_DIR/requests"
 cat > "$INSTALL_DIR/scripts/update-watcher.sh" << WATCHEREOF
 #!/bin/bash
 REGISTRY="${REGISTRY}"
@@ -825,6 +826,16 @@ wait_healthy() {
 
 logger -t ndr-updater "NDR update watcher started — watching \$FLAG"
 while true; do
+    # the containers' requests (/requests): an update, or starting/stopping an engine
+    [ -f "\$INSTALL_DIR/requests/.update-requested" ] && mv -f "\$INSTALL_DIR/requests/.update-requested" "\$FLAG"
+    SCALE="\$INSTALL_DIR/requests/.scale-requested"
+    if [ -f "\$SCALE" ]; then
+        REQ=\$(head -c 64 "\$SCALE"); rm -f "\$SCALE"
+        # written by a container: only these two forms are run
+        if [[ "\$REQ" =~ ^(up|down\ ndr-engine-[0-9]+)\$ ]]; then
+            bash "\$INSTALL_DIR/scripts/scale-engines.sh" \$REQ 2>&1 | logger -t ndr-scale
+        fi
+    fi
     if [ -f "\$FLAG" ]; then
         rm -f "\$FLAG"
         logger -t ndr-updater "Update triggered"

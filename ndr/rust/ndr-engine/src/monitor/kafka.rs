@@ -1,134 +1,152 @@
+use std::sync::OnceLock;
+use std::time::Duration;
+
 use axum::{extract::State, Json};
+use rdkafka::consumer::{BaseConsumer, Consumer};
+use rdkafka::error::KafkaResult;
+use rdkafka::{ClientConfig, Offset, TopicPartitionList};
 use serde_json::{json, Value};
+
 use crate::api::AppState;
 
-pub async fn kafka_status(_state: State<AppState>) -> Json<Value> {
-    // Each of these shells out to a JVM-based Kafka CLI tool via `docker exec`
-    // (real cold-start cost, often 1-3s+ per call) - run sequentially and
-    // synchronously (std::process::Command, not tokio::process) this used to
-    // take ~12s total and, because it blocked the async runtime instead of
-    // yielding, could stall unrelated concurrent requests on the same
-    // ndr-engine instance for that whole window. spawn_blocking moves each
-    // call onto Tokio's dedicated blocking thread pool, and running all 5
-    // concurrently cuts wall time to whichever single call is slowest
-    // instead of their sum.
-    let topics_task = tokio::task::spawn_blocking(|| {
-        std::process::Command::new("docker")
-            .args(["exec", "kafka1", "/opt/kafka/bin/kafka-topics.sh",
-                   "--bootstrap-server", "localhost:9092",
-                   "--describe", "--topic", "ndr-events"])
-            .output()
-    });
+const TOPIC: &str = "ndr-events";
+const GROUP: &str = "ndr-engine-group";
+const WAIT: Duration = Duration::from_secs(3);
 
-    let groups_task = tokio::task::spawn_blocking(|| {
-        std::process::Command::new("docker")
-            .args(["exec", "kafka1", "/opt/kafka/bin/kafka-consumer-groups.sh",
-                   "--bootstrap-server", "localhost:9092",
-                   "--describe", "--group", "ndr-engine-group"])
-            .output()
-    });
+/// Reads Kafka's state straight from Kafka: this used `docker exec` into the brokers, which needed
+/// the Docker socket in every engine (root on the host for anyone who broke into one).
+/// Never subscribes, so it is not a member of the engines' group: it only reads the group's state.
+fn observer() -> &'static BaseConsumer {
+    static C: OnceLock<BaseConsumer> = OnceLock::new();
+    C.get_or_init(|| {
+        ClientConfig::new()
+            .set("bootstrap.servers", provigil_common::kafka::KafkaConfig::from_env().brokers)
+            .set("group.id", GROUP)
+            .set("enable.auto.commit", "false")
+            .create()
+            .expect("Kafka client creation failed")
+    })
+}
 
-    let broker_list = [("kafka1", 1u32), ("kafka2", 2u32), ("kafka3", 3u32)];
-    let mut broker_tasks = Vec::with_capacity(broker_list.len());
-    for (host, id) in broker_list {
-        broker_tasks.push(tokio::task::spawn_blocking(move || {
-            let healthy = std::process::Command::new("docker")
-                .args(["exec", host, "/opt/kafka/bin/kafka-broker-api-versions.sh",
-                       "--bootstrap-server", "localhost:9092"])
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false);
-            (host, id, healthy)
-        }));
-    }
+/// The engines reading ndr-events right now: each one's client id (ndr-engine-<n>) and its partitions.
+pub fn engines() -> KafkaResult<Vec<(String, Vec<i32>)>> {
+    let list = observer().fetch_group_list(Some(GROUP), WAIT)?;
+    let mut out: Vec<(String, Vec<i32>)> = list.groups().iter()
+        .flat_map(|g| g.members())
+        .map(|m| (m.client_id().to_string(), m.assignment().and_then(assigned).unwrap_or_default()))
+        .collect();
+    out.sort();
+    Ok(out)
+}
 
-    let (topics_result, groups_result) = tokio::join!(topics_task, groups_task);
-
-    // ── Topic describe ────────────────────────────────────────────────
-    let mut partitions: Vec<Value> = Vec::new();
-    let mut replication_factor = 0u32;
-    let mut partition_count    = 0u32;
-
-    if let Ok(Ok(out)) = topics_result {
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            if line.contains("PartitionCount:") {
-                for part in line.split('\t') {
-                    if let Some(v) = part.strip_prefix("PartitionCount:") {
-                        partition_count = v.trim().parse().unwrap_or(0);
-                    }
-                    if let Some(v) = part.strip_prefix("ReplicationFactor:") {
-                        replication_factor = v.trim().parse().unwrap_or(0);
-                    }
-                }
-            } else if line.trim_start().starts_with("Topic:") && line.contains("Partition:") {
-                let mut id = 0i32;
-                let mut leader = 0i32;
-                let mut replicas = String::new();
-                let mut isr = String::new();
-                for part in line.split('\t') {
-                    let part = part.trim();
-                    if let Some(v) = part.strip_prefix("Partition:")  { id = v.trim().parse().unwrap_or(0); }
-                    if let Some(v) = part.strip_prefix("Leader:")     { leader = v.trim().parse().unwrap_or(-1); }
-                    if let Some(v) = part.strip_prefix("Replicas:")   { replicas = v.trim().to_string(); }
-                    if let Some(v) = part.strip_prefix("Isr:")        { isr = v.trim().to_string(); }
-                }
-                let isr_count = isr.split(',').filter(|s| !s.trim().is_empty()).count();
-                partitions.push(json!({
-                    "partition":     id,
-                    "leader_broker": leader,
-                    "replicas":      replicas,
-                    "isr":           isr,
-                    "in_sync":       isr_count == replication_factor as usize,
-                }));
-            }
+/// ndr-events partitions in a member's assignment (Kafka consumer protocol: a version, then
+/// per topic its name and partitions, then user data).
+fn assigned(b: &[u8]) -> Option<Vec<i32>> {
+    let mut i = 2; // version
+    let mut take = |n: usize| { let s = b.get(i..i + n)?; i += n; Some(s) };
+    let mut out = Vec::new();
+    for _ in 0..i32::from_be_bytes(take(4)?.try_into().ok()?) {
+        let len = i16::from_be_bytes(take(2)?.try_into().ok()?).max(0) as usize;
+        let name = take(len)?.to_vec();
+        for _ in 0..i32::from_be_bytes(take(4)?.try_into().ok()?) {
+            let p = i32::from_be_bytes(take(4)?.try_into().ok()?);
+            if name == TOPIC.as_bytes() { out.push(p); }
         }
     }
+    Some(out)
+}
 
-    // ── Consumer group lag ────────────────────────────────────────────
-    let mut consumers: Vec<Value> = Vec::new();
-    let mut total_lag: i64 = 0;
+fn status() -> KafkaResult<Value> {
+    let c = observer();
+    let md = c.fetch_metadata(Some(TOPIC), WAIT)?;
+    let parts = md.topics().first().map(|t| t.partitions()).unwrap_or(&[]);
+    let replication_factor = parts.first().map(|p| p.replicas().len()).unwrap_or(0);
+    let ids = |v: &[i32]| v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
 
-    if let Ok(Ok(out)) = groups_result {
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            // GROUP TOPIC PARTITION CURRENT-OFFSET LOG-END-OFFSET LAG CONSUMER-ID HOST CLIENT-ID
-            let cols: Vec<&str> = line.split_whitespace().collect();
-            if cols.len() >= 7 && cols[0] == "ndr-engine-group" {
-                let partition: i32 = cols[2].parse().unwrap_or(-1);
-                let lag: i64       = cols[5].parse().unwrap_or(0);
-                let client_id = cols.get(8).unwrap_or(&"-").to_string();
-                total_lag += lag;
-                consumers.push(json!({
-                    "partition":      partition,
-                    "current_offset": cols[3],
-                    "log_end_offset": cols[4],
-                    "lag":            lag,
-                    "engine":         client_id,
-                }));
-            }
-        }
-    }
+    // brokers: those Kafka lists are up; one that holds a replica but is not listed is down
+    let up: Vec<i32> = md.brokers().iter().map(|b| b.id()).collect();
+    let mut brokers: Vec<(i32, Value)> = md.brokers().iter()
+        .map(|b| (b.id(), json!({ "id": b.id(), "host": b.host(), "status": "healthy" })))
+        .collect();
+    let mut down: Vec<i32> = parts.iter().flat_map(|p| p.replicas().iter().copied()).filter(|id| !up.contains(id)).collect();
+    down.sort();
+    down.dedup();
+    brokers.extend(down.into_iter().map(|id| (id, json!({ "id": id, "host": format!("broker {id}"), "status": "unreachable" }))));
+    brokers.sort_by_key(|(id, _)| *id);
 
-    // ── Broker health ─────────────────────────────────────────────────
-    let mut brokers: Vec<Value> = Vec::with_capacity(broker_tasks.len());
-    for task in broker_tasks {
-        if let Ok((host, id, healthy)) = task.await {
-            brokers.push(json!({
-                "id":     id,
-                "host":   host,
-                "status": if healthy { "healthy" } else { "unreachable" },
-            }));
-        }
-    }
+    let partitions: Vec<Value> = parts.iter().map(|p| json!({
+        "partition":     p.id(),
+        "leader_broker": p.leader(),
+        "replicas":      ids(p.replicas()),
+        "isr":           ids(p.isr()),
+        "in_sync":       p.isr().len() == p.replicas().len(),
+    })).collect();
 
-    Json(json!({
-        "topic":              "ndr-events",
-        "partition_count":    partition_count,
+    // the engines' read position per partition against the end of the partition
+    let members = engines().unwrap_or_default();
+    let mut tpl = TopicPartitionList::new();
+    for p in parts { tpl.add_partition(TOPIC, p.id()); }
+    let committed = c.committed_offsets(tpl, WAIT)?;
+    let mut total_lag = 0i64;
+    let consumers: Vec<Value> = committed.elements().iter().map(|e| {
+        let end = c.fetch_watermarks(TOPIC, e.partition(), WAIT).map(|(_, high)| high).ok();
+        let at = match e.offset() { Offset::Offset(n) => Some(n), _ => None };
+        let lag = match (at, end) { (Some(a), Some(h)) => (h - a).max(0), _ => 0 };
+        total_lag += lag;
+        let engine = members.iter().find(|(_, ps)| ps.contains(&e.partition())).map(|(n, _)| n.as_str()).unwrap_or("-");
+        json!({
+            "partition":      e.partition(),
+            "current_offset": at.map_or(json!("-"), |n| json!(n)),
+            "log_end_offset": end.map_or(json!("-"), |n| json!(n)),
+            "lag":            lag,
+            "engine":         engine,
+        })
+    }).collect();
+
+    Ok(json!({
+        "topic":              TOPIC,
+        "partition_count":    parts.len(),
         "replication_factor": replication_factor,
-        "brokers":            brokers,
+        "brokers":            brokers.into_iter().map(|(_, b)| b).collect::<Vec<_>>(),
         "partitions":         partitions,
         "consumers":          consumers,
         "total_lag":          total_lag,
     }))
+}
+
+pub async fn kafka_status(_state: State<AppState>) -> Json<Value> {
+    // librdkafka calls block: off the async runtime
+    let r = tokio::task::spawn_blocking(status).await.map_err(|e| e.to_string()).and_then(|r| r.map_err(|e| e.to_string()));
+    Json(r.unwrap_or_else(|e| {
+        tracing::warn!("Kafka status: {e}");
+        json!({ "topic": TOPIC, "partition_count": 0, "replication_factor": 0, "brokers": [],
+                "partitions": [], "consumers": [], "total_lag": 0, "error": e })
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assignment(topics: &[(&str, &[i32])]) -> Vec<u8> {
+        let mut b = vec![0, 1];
+        b.extend((topics.len() as i32).to_be_bytes());
+        for (t, ps) in topics {
+            b.extend((t.len() as i16).to_be_bytes());
+            b.extend(t.as_bytes());
+            b.extend((ps.len() as i32).to_be_bytes());
+            for p in *ps { b.extend(p.to_be_bytes()); }
+        }
+        b.extend(0i32.to_be_bytes()); // empty user data
+        b
+    }
+
+    #[test]
+    fn a_members_partitions_are_read_from_its_assignment() {
+        assert_eq!(assigned(&assignment(&[("ndr-events", &[0, 2])])), Some(vec![0, 2]));
+        assert_eq!(assigned(&assignment(&[("other", &[5]), ("ndr-events", &[1])])), Some(vec![1]));
+        assert_eq!(assigned(&assignment(&[])), Some(vec![]));
+        let full = assignment(&[("ndr-events", &[0, 2])]);
+        assert_eq!(assigned(&full[..full.len() - 9]), None, "a cut-off assignment is not read");
+    }
 }

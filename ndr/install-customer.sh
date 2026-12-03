@@ -1313,7 +1313,13 @@ while true; do
         done
         docker compose -f docker-compose.yml -f docker-compose.customer.yml \
             --profile onpremise up -d --no-build ${SERVICES//,/ } 2>&1 | logger -t ndr-updater
-        logger -t ndr-updater "Update complete"
+        UP=${PIPESTATUS[0]}
+        # the install's version, or the console keeps offering this update; written in place:
+        # siem-api has the file mounted, a new file would not reach it
+        if [ "$UP" = 0 ] && [[ "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf '%s\n' "$TARGET_VERSION" > "$INSTALL_DIR/VERSION"
+        fi
+        logger -t ndr-updater "Update complete (exit $UP, version ${TARGET_VERSION:-unchanged})"
     fi
     sleep 30
 done

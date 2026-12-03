@@ -193,7 +193,7 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const pq = (s: string) => `"${s.replace(/[`"$]/g, m => '`' + m)}"`;
 
 /** An address of the manager on the host the console is reached at (its scheme and port stay). */
-function onConsoleHost(url: string, consoleUrl: string): string {
+export function onConsoleHost(url: string, consoleUrl: string): string {
   try {
     const host = new URL(consoleUrl).hostname;
     return url.replace(/^(\w+:\/\/).*(:\d+)$/, (_, scheme, port) => scheme + host + port);

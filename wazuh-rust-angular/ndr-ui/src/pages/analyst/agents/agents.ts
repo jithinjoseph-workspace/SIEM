@@ -13,7 +13,7 @@ import {
 } from 'lucide-angular';
 import { SiemService } from '../../../services/siem/siem.service';
 import { AuthService } from '../../../services/auth/auth';
-import { defaultManagerUrl, fetchManagerUrl, downloadText } from '../../../services/siem/agent-deploy';
+import { defaultManagerUrl, fetchManagerUrl, fetchServerInfo, onConsoleHost, downloadText } from '../../../services/siem/agent-deploy';
 import { AgentDeploy } from '../../../components/agent-deploy/agent-deploy';
 import { Agent, AgentInventory, ScaCheckResult, RawEvent, LiveResponseRequest, TamperStatus } from '../../../services/siem/siem.models';
 
@@ -442,7 +442,8 @@ export class Agents implements OnInit {
       error: () => {}
     });
     // Resolve the real LAN IP from the backend so deploy commands work from any client
-    fetchManagerUrl().then(url => this.deployManagerUrl.set(url));
+    // the address agents use: the gateway (TLS) on the host this console is reached at
+    Promise.all([fetchManagerUrl(), fetchServerInfo()]).then(([url, info]) => this.deployManagerUrl.set(info ? onConsoleHost(info.https_url, url) : url));
   }
 
   loadAgents() {

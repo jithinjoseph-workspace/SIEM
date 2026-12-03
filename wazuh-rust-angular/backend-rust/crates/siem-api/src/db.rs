@@ -144,7 +144,7 @@ pub fn event_is_network(source: &str, location: &str) -> bool {
 }
 
 /// Columns added to an existing table (every tenant database, at start and provisioning).
-pub const ADDED_COLUMNS: [&str; 7] = [
+pub const ADDED_COLUMNS: [&str; 11] = [
     "ALTER TABLE siem_alerts ADD COLUMN IF NOT EXISTS alert_json String DEFAULT ''",
     // the flow hash Zeek and Suricata write: joins a host's network event to the sensor's record
     "ALTER TABLE siem_events ADD COLUMN IF NOT EXISTS community_id String DEFAULT ''",
@@ -154,6 +154,13 @@ pub const ADDED_COLUMNS: [&str; 7] = [
     "ALTER TABLE xdr_incidents ADD COLUMN IF NOT EXISTS confidence UInt8 DEFAULT 0",
     "ALTER TABLE xdr_incidents ADD COLUMN IF NOT EXISTS process String DEFAULT ''",
     "ALTER TABLE xdr_incidents ADD COLUMN IF NOT EXISTS evidence String DEFAULT ''",
+    // lookups of one alert or one agent: without these each read the whole table (sorted by level and
+    // time, or id), per new case or per agent; with 1,000 agents that was most of ClickHouse's CPU
+    // (load test 2026-12-03). New parts get them; old ones as they merge.
+    "ALTER TABLE siem_alerts ADD INDEX IF NOT EXISTS idx_id id TYPE bloom_filter GRANULARITY 4",
+    "ALTER TABLE siem_alerts ADD INDEX IF NOT EXISTS idx_manager_alert_id JSONExtractString(alert_json, 'data', 'wazuh_alert_id') TYPE bloom_filter GRANULARITY 4",
+    "ALTER TABLE siem_events ADD INDEX IF NOT EXISTS idx_agent_id agent_id TYPE bloom_filter GRANULARITY 4",
+    "ALTER TABLE siem_vulnerability_state ADD INDEX IF NOT EXISTS idx_agent_id agent_id TYPE bloom_filter GRANULARITY 4",
 ];
 
 /// The Community ID of a host network event (Sysmon event 3: protocol, addresses and ports), so it

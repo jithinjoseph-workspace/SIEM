@@ -10,6 +10,7 @@ pub mod kafka;
 pub mod migrations;
 pub mod modules;
 pub mod normalizer;
+pub mod process;
 pub mod siem;
 pub mod secrets;
 #[cfg(feature = "soar")]

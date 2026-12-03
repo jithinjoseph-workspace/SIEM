@@ -103,6 +103,8 @@ async fn main() {
         .init();
 
     info!("NDR Engine starting");
+    // each agent or sensor connection is an open file: Docker starts containers at 1024
+    info!("Open files limit: {}", provigil_common::process::raise_open_files_limit());
 
     // What this process is for: all (default) | ingest | process | ui - see role.rs
     let role = role::EngineRole::from_env();

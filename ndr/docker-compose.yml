@@ -9,6 +9,9 @@ services:
     image: apache/kafka:4.2.0
     container_name: kafka1
     mem_limit: 1g
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     ports:
       - "127.0.0.1:9092:9092"
     environment:
@@ -43,6 +46,9 @@ services:
     image: apache/kafka:4.2.0
     container_name: kafka2
     mem_limit: 1g
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     environment:
       KAFKA_NODE_ID: 2
       KAFKA_PROCESS_ROLES: broker,controller
@@ -75,6 +81,9 @@ services:
     image: apache/kafka:4.2.0
     container_name: kafka3
     mem_limit: 1g
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     environment:
       KAFKA_NODE_ID: 3
       KAFKA_PROCESS_ROLES: broker,controller
@@ -194,6 +203,9 @@ services:
   ndr-engine-1:
     build: { context: .., dockerfile: ndr/rust/Dockerfile }
     container_name: ndr-engine-1
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     hostname: ndr-engine-1
     restart: unless-stopped
     mem_limit: 1536m
@@ -270,6 +282,9 @@ services:
   ndr-engine-2:
     build: { context: .., dockerfile: ndr/rust/Dockerfile }
     container_name: ndr-engine-2
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     hostname: ndr-engine-2
     restart: unless-stopped
     mem_limit: 1536m
@@ -346,6 +361,9 @@ services:
   ndr-engine-3:
     build: { context: .., dockerfile: ndr/rust/Dockerfile }
     container_name: ndr-engine-3
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     hostname: ndr-engine-3
     restart: unless-stopped
     mem_limit: 1536m
@@ -442,6 +460,9 @@ services:
   siem-api:
     build: { context: .., dockerfile: wazuh-rust-angular/backend-rust/docker/siem-api.Dockerfile }
     container_name: siem-api
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     restart: unless-stopped
     # the first start on a new database builds the whole schema (about 2 minutes): without the grace
     # period it is called unhealthy and ndr-nginx (which waits for it) never starts
@@ -517,6 +538,9 @@ services:
   nginx:
     image: nginx:alpine
     container_name: ndr-nginx
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     ports:
       - "443:443"    # HTTPS — standard port
       - "3000:443"   # HTTPS — legacy port (keep for existing bookmarks)

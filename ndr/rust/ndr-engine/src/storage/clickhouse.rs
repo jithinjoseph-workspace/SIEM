@@ -8474,17 +8474,10 @@ use provigil_common::threat_intel::{ThreatCollectorStore, ThreatIntelEntry};
 #[async_trait::async_trait]
 impl ThreatCollectorStore for ClickhouseStorage {
     async fn fetch_existing_iocs(&self) -> std::collections::HashSet<(String, String)> {
-        #[derive(clickhouse::Row, serde::Deserialize)]
-        struct Row { source: String, ioc_value: String }
-
-        self.client
-            .query("SELECT source, ioc_value FROM ndr.threat_intel FINAL WHERE expires_at > now()")
-            .fetch_all::<Row>()
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|r| (r.source, r.ioc_value))
-            .collect()
+        self.stored_iocs().await.unwrap_or_else(|e| {
+            tracing::warn!("Stored threat indicators not read: {e}");
+            Default::default()
+        })
     }
 
     async fn get_api_keys(&self) -> (String, String) {
@@ -8499,40 +8492,47 @@ impl ThreatCollectorStore for ClickhouseStorage {
         existing: &std::collections::HashSet<(String, String)>,
         entries: Vec<ThreatIntelEntry>,
     ) -> usize {
-        let mut saved = 0;
-        for e in entries {
-            if existing.contains(&(e.source.clone(), e.ioc_value.clone())) { continue; }
-            let q = format!(
-                "INSERT INTO ndr.threat_intel \
-                 (source, attack_type, severity, ioc_type, ioc_value, description, threat_pattern) \
-                 VALUES ('{}','{}','{}','{}','{}','{}','{}')",
-                sql_escape(&e.source), sql_escape(&e.attack_type), sql_escape(&e.severity),
-                sql_escape(&e.ioc_type), sql_escape(&e.ioc_value), sql_escape(&e.description), sql_escape(&e.threat_pattern)
-            );
-            if self.client.query(&q).execute().await.is_ok() { saved += 1; }
-        }
-        saved
+        self.insert_new_iocs(existing, entries).await.unwrap_or_else(|e| {
+            tracing::warn!("Threat indicators not stored: {e}");
+            0
+        })
     }
 }
 
 impl ClickhouseStorage {
-    pub async fn persist_threat_intel_entries(&self, entries: Vec<ThreatIntelEntry>) -> anyhow::Result<usize> {
-        let existing = self.fetch_existing_iocs().await;
-        let mut saved = 0usize;
+    /// The indicators stored and not expired. (`FINAL` is refused on this plain MergeTree table; the
+    /// refusal used to read as "nothing stored", so every refresh stored the whole feed again.)
+    async fn stored_iocs(&self) -> anyhow::Result<std::collections::HashSet<(String, String)>> {
+        Ok(self.client
+            .query("SELECT source, ioc_value FROM ndr.threat_intel WHERE expires_at > now()")
+            .fetch_all::<(String, String)>()
+            .await?
+            .into_iter()
+            .collect())
+    }
 
-        for e in entries {
-            if existing.contains(&(e.source.clone(), e.ioc_value.clone())) { continue; }
-            let q = format!(
-                "INSERT INTO ndr.threat_intel \
-                 (source, attack_type, severity, ioc_type, ioc_value, description, threat_pattern) \
-                 VALUES ('{}','{}','{}','{}','{}','{}','{}')",
+    /// Stores the entries not in `existing` (nor repeated in `entries`), 5,000 rows per insert.
+    async fn insert_new_iocs(&self, existing: &std::collections::HashSet<(String, String)>, entries: Vec<ThreatIntelEntry>) -> anyhow::Result<usize> {
+        let mut seen = std::collections::HashSet::new();
+        let rows: Vec<String> = entries.iter()
+            .filter(|e| !existing.contains(&(e.source.clone(), e.ioc_value.clone())) && seen.insert((e.source.clone(), e.ioc_value.clone())))
+            .map(|e| format!("('{}','{}','{}','{}','{}','{}','{}')",
                 sql_escape(&e.source), sql_escape(&e.attack_type), sql_escape(&e.severity),
-                sql_escape(&e.ioc_type), sql_escape(&e.ioc_value), sql_escape(&e.description), sql_escape(&e.threat_pattern)
-            );
-            if self.client.query(&q).execute().await.is_ok() { saved += 1; }
+                sql_escape(&e.ioc_type), sql_escape(&e.ioc_value), sql_escape(&e.description), sql_escape(&e.threat_pattern)))
+            .collect();
+        for chunk in rows.chunks(5000) {
+            self.client.query(&format!(
+                "INSERT INTO ndr.threat_intel \
+                 (source, attack_type, severity, ioc_type, ioc_value, description, threat_pattern) VALUES {}",
+                chunk.join(","))).execute().await?;
         }
+        Ok(rows.len())
+    }
 
-        Ok(saved)
+    pub async fn persist_threat_intel_entries(&self, entries: Vec<ThreatIntelEntry>) -> anyhow::Result<usize> {
+        // unread stored indicators: skip this refresh rather than store the whole feed again
+        let existing = self.stored_iocs().await?;
+        self.insert_new_iocs(&existing, entries).await
     }
 }
 

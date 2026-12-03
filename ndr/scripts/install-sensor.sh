@@ -249,6 +249,16 @@ sleep 2
 # ── Install dependencies ──────────────────────────
 step "Installing Dependencies"
 log "Updating package lists..."
+# A Zeek repo from an earlier install: its signing key is renewed, not replaced, so the copy kept
+# here expires (EXPKEYSIG) and apt-get update fails before Agent-Z ever fetches the new one.
+if [ -f /etc/apt/sources.list.d/security:zeek.list ]; then
+    ZV=$(grep -o 'xUbuntu_[0-9.]*' /etc/apt/sources.list.d/security:zeek.list | head -1 || true)
+    if [ -n "$ZV" ] && curl -fsSL --max-time 20 "https://download.opensuse.org/repositories/security:zeek/$ZV/Release.key" 2>/dev/null \
+        | gpg --dearmor > /tmp/ndr_zeek_key.gpg 2>/dev/null && [ -s /tmp/ndr_zeek_key.gpg ]; then
+        mv /tmp/ndr_zeek_key.gpg /etc/apt/trusted.gpg.d/security_zeek.gpg && log "Agent-Z repo key refreshed"
+    fi
+    rm -f /tmp/ndr_zeek_key.gpg
+fi
 # Foundational step — curl/wget/docker installed here are required by nearly
 # everything downstream, so a hard stop is correct if this fails, but it
 # needs a clear reason instead of a silent set -e death.

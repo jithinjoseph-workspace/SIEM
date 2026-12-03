@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { map, Observable } from 'rxjs';
+import { catchError, forkJoin, map, Observable, of } from 'rxjs';
 
 export interface SensorAssignment {
   user_id: string;
@@ -676,8 +676,15 @@ export class Api {
     return this.http.delete(`${this.baseUrl}/announcements/${id}`);
   }
 
+  /** The SIEM's services and, when NDR runs, its analysis engines (siem-api only knows the first). */
   getEngines(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/admin/engines`);
+    return forkJoin([
+      this.http.get<any>(`${this.baseUrl}/admin/engines`),
+      this.http.get<any>(`${this.ndrUrl}/admin/engines`).pipe(catchError(() => of({ engines: [] }))),
+    ]).pipe(map(([siem, ndr]) => {
+      const engines = [...(siem?.engines ?? []), ...(ndr?.engines ?? [])];
+      return { ...siem, engines, count: engines.length };
+    }));
   }
 
   getPlatformTelemetry(): Observable<any> {
@@ -713,19 +720,20 @@ export class Api {
   }
 
 
+  /** Kafka is the NDR engines' (the SIEM has none: its answer is shown when NDR does not run). */
   getKafkaStatus(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/monitor/kafka`);
+    return this.http.get(`${this.ndrUrl}/monitor/kafka`)
+      .pipe(catchError(() => this.http.get(`${this.baseUrl}/monitor/kafka`)));
   }
 
   getLeaderStatus(): Observable<any> {
     return this.http.get(`${this.baseUrl}/admin/leader-status`);
   }
 
+  /** Only the NDR engines scale (the host starts or stops them); without NDR, siem-api says so. */
   scaleEngines(action: string, engine?: string): Observable<any> {
-    return this.http.post(
-      `${this.baseUrl}/admin/engines/scale`,
-      { action, engine }
-    );
+    return this.http.post(`${this.ndrUrl}/admin/engines/scale`, { action, engine })
+      .pipe(catchError(() => this.http.post(`${this.baseUrl}/admin/engines/scale`, { action, engine })));
   }
 
   getSensorKeys(): Observable<SensorKey[]> {

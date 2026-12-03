@@ -205,7 +205,7 @@ pub async fn run_focused(state: &AppState, tenant: &str, q: &str, days: u32, foc
     // ── alerts and events ──
     let alerts = tc
         .query(&format!(
-            "SELECT id, JSONExtractString(alert_json, 'data', 'wazuh_alert_id') AS wazuh_id, timestamp, agent_name, rule_id, rule_level, rule_description, mitre_id, mitre_tactic, src_ip, dst_ip, user, location \
+            "SELECT id, manager_alert_id AS wazuh_id, timestamp, agent_name, rule_id, rule_level, rule_description, mitre_id, mitre_tactic, src_ip, dst_ip, user, location \
              FROM siem_alerts WHERE timestamp >= ? AND timestamp <= ? AND {}{rule_clause} ORDER BY timestamp DESC LIMIT {MAX_ALERTS}",
             alert_filter(&kind)
         ))

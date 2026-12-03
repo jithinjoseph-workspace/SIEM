@@ -212,13 +212,17 @@ pub async fn investigate_case(state: &AppState, tenant: &str, case_id: &str) -> 
     let first = if first_id.is_empty() {
         None
     } else {
-        tc.query("SELECT agent_id, user FROM siem_alerts WHERE id = ? OR JSONExtractString(alert_json, 'data', 'wazuh_alert_id') = ? ORDER BY timestamp LIMIT 1")
-            .bind(&first_id)
-            .bind(&first_id)
-            .fetch_optional::<FirstAlert>()
-            .await
-            .ok()
-            .flatten()
+        // by our id, else by the manager's: two lookups, each on its own index (ClickHouse does
+        // not combine two indexes for an OR, which read the whole table per new case)
+        let by = |col: &'static str| {
+            tc.query(&format!("SELECT agent_id, user FROM siem_alerts WHERE {col} = ? ORDER BY timestamp LIMIT 1"))
+                .bind(first_id.clone())
+                .fetch_optional::<FirstAlert>()
+        };
+        match by("id").await {
+            Ok(Some(a)) => Some(a),
+            _ => by("manager_alert_id").await.ok().flatten(),
+        }
     };
 
     // ── the evidence about each subject ──

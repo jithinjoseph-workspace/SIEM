@@ -146,6 +146,31 @@ if [ -z "$CLOUD_URL" ] || \
   exit 1
 fi
 
+# The platform's certificate: an all-in-one or on-premise platform has its own self-signed one,
+# which nothing here trusted (curl, Vector and the agent all failed: "self-signed certificate").
+# shortcut: pinned on first contact (fingerprint logged); add a --ca-file option if remote sensors need it
+CURL_CA=(); VECTOR_TLS=""; AGENT_CA_ENV=""
+case "$CLOUD_URL" in https://*)
+  mkdir -p /etc/ndr
+  _RC=0; curl -sS -o /dev/null --max-time 15 "$CLOUD_URL/" 2>/dev/null || _RC=$?
+  if [ "$_RC" = 60 ]; then
+    _HP=$(echo "$CLOUD_URL" | sed -E 's|https://([^/]+).*|\1|'); _H=${_HP%%:*}; _P=443
+    [ "$_HP" != "$_H" ] && _P=${_HP##*:}
+    if echo | openssl s_client -connect "$_H:$_P" -servername "$_H" 2>/dev/null | openssl x509 > /etc/ndr/platform-ca.pem 2>/dev/null \
+        && curl -sS -o /dev/null --max-time 15 --cacert /etc/ndr/platform-ca.pem "$CLOUD_URL/" 2>/dev/null; then
+      log "Platform certificate pinned: $(openssl x509 -in /etc/ndr/platform-ca.pem -noout -fingerprint -sha256)"
+      # the agent also reaches other sites: the system's trusted roots plus the platform's certificate
+      cat /etc/ssl/certs/ca-certificates.crt /etc/ndr/platform-ca.pem > /etc/ndr/ca-bundle.pem
+      CURL_CA=(--cacert /etc/ndr/platform-ca.pem)
+      VECTOR_TLS='tls.ca_file = "/etc/ndr/platform-ca.pem"'
+      AGENT_CA_ENV='Environment=REQUESTS_CA_BUNDLE=/etc/ndr/ca-bundle.pem'
+    else
+      rm -f /etc/ndr/platform-ca.pem
+      warn "The certificate of $CLOUD_URL is not trusted and could not be pinned: the sensor will not reach the platform"
+    fi
+  fi
+esac
+
 # Derive Kafka bootstrap from cloud-url
 # if not explicitly provided
 if [ -z "$KAFKA_BOOTSTRAP" ]; then
@@ -600,26 +625,12 @@ log "Starting local OpenSearch for Arkime..."
 
 OS_PORT=9200
 
-# Check if something is already on port 9200
-if ss -tlnp 2>/dev/null | grep -q ":9200 " || \
-   nc -z 127.0.0.1 9200 2>/dev/null; then
-  echo ""
-  echo "⚠️  Port 9200 is already in use."
-  echo "   1) Kill whatever is on port 9200 and use it"
-  echo "   2) Use a different port"
-  read -rp "   Choice [1/2]: " _PORT_CHOICE < /dev/tty
-  if [ "$_PORT_CHOICE" = "1" ]; then
-    log "Killing process on port 9200..."
-    fuser -k 9200/tcp 2>/dev/null || \
-      lsof -ti:9200 2>/dev/null | xargs -r kill -9 || true
-    sleep 2
-    OS_PORT=9200
-  else
-    read -rp "   Enter port number [default 9201]: " _NEW_PORT < /dev/tty
-    OS_PORT="${_NEW_PORT:-9201}"
-    log "Using port $OS_PORT for OpenSearch"
-  fi
-fi
+# Port taken (on an all-in-one box it is the platform's own OpenSearch): never kill it,
+# and never prompt (the install also runs unattended) - take the next free port
+while ss -tlnH "sport = :${OS_PORT}" 2>/dev/null | grep -q . || nc -z 127.0.0.1 "$OS_PORT" 2>/dev/null; do
+  OS_PORT=$((OS_PORT+1))
+done
+[ "$OS_PORT" != 9200 ] && log "Port 9200 is in use, OpenSearch for Arkime uses port $OS_PORT"
 
 # Remove old container if exists
 docker rm -f opensearch-arkime 2>/dev/null || true
@@ -1440,6 +1451,7 @@ framing.method = "newline_delimited"
 # the platform. 1000 events or 5 s (whichever first) is ~5x fewer requests, and
 # gzip cuts the bytes sent (the platform decompresses request bodies).
 compression = "gzip"
+${VECTOR_TLS}
 
 [sinks.cloud_http.batch]
 max_events = 1000
@@ -3129,6 +3141,7 @@ RestartSec=10
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1
+${AGENT_CA_ENV}
 AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
 [Install]
@@ -3147,13 +3160,13 @@ systemctl enable \
 
 # ── Start all services ────────────────────────────
 log "Starting Packet Recorder..."
-systemctl start arkime-capture 2>/dev/null || true
+systemctl restart arkime-capture 2>/dev/null || true
 
 log "Starting Log Collector..."
-systemctl start ndr-vector 2>/dev/null || true
+systemctl restart ndr-vector 2>/dev/null || true
 
 log "Starting Sensor Agent..."
-systemctl start ndr-agent 2>/dev/null || true
+systemctl restart ndr-agent 2>/dev/null || true
 
 # ── Register with cloud ───────────────────────────
 log "Registering sensor with cloud..."
@@ -3164,7 +3177,7 @@ sleep 3
 # from `set -e` (only if/while/&&/|| guards are), so a bare assignment here
 # would silently kill the script on a DNS/connectivity hiccup with no message
 # at all, right after everything else already succeeded.
-REG=$(curl -sS -X POST \
+REG=$(curl -sS "${CURL_CA[@]}" -X POST \
   "$CLOUD_URL/api/sensor/register" \
   -H "X-Sensor-Key: $API_KEY" \
   -H "Content-Type: application/json" \

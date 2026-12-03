@@ -1,4 +1,13 @@
 <clickhouse>
+    <profiles>
+        <default>
+            <!-- most programs write a row or a few at a time: ClickHouse gathers the writes of up to
+                 200 ms into one part (far fewer parts to write, sync and merge) and answers each
+                 writer once its rows are stored -->
+            <async_insert>1</async_insert>
+            <wait_for_async_insert>1</wait_for_async_insert>
+        </default>
+    </profiles>
     <users>
         <ndr>
             <password from_env="CLICKHOUSE_PASSWORD"/>

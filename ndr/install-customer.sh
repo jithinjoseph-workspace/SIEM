@@ -337,7 +337,6 @@ DEPLOY_MODE=${DEPLOY_MODE}
 LOCAL_SENSOR_ID=local-central
 TENANT_ID=default
 CLICKHOUSE_URL=http://ndr-nginx:8123
-CLICKHOUSE_URL_SECONDARY=http://clickhouse2:8123
 CLICKHOUSE_USER=ndr
 CLICKHOUSE_PASSWORD=$(openssl rand -hex 16 2>/dev/null || echo "$(date +%s%N | sha256sum | head -c 32)")
 KAFKA_BROKERS=kafka1:9092,kafka2:9092,kafka3:9092
@@ -545,7 +544,7 @@ if [ -n "${PV_DATALAKE_URL:-}" ]; then
     # master role: the data lake PC holds every event (install-datalake.sh printed these)
     CLOUD_CLICKHOUSE="$PV_DATALAKE_URL"; CLOUD_CH_USER="${PV_DATALAKE_USER:-provigil}"; CLOUD_CH_PASS="$PV_DATALAKE_PASSWORD"
     CLOUD_KAFKA="kafka1:9092,kafka2:9092,kafka3:9092"
-    CLICKHOUSE_URL="$PV_DATALAKE_URL"; CLICKHOUSE_URL_SECONDARY="$PV_DATALAKE_URL"
+    CLICKHOUSE_URL="$PV_DATALAKE_URL"
     log "Data lake: $PV_DATALAKE_URL (user $CLOUD_CH_USER); no local ClickHouse"
 elif [ "$DEPLOY_MODE" = "local" ]; then
     log "ClickHouse — Docker container cluster (2 nodes, bridge network)"
@@ -614,7 +613,6 @@ elif [ "$DEPLOY_MODE" = "local" ]; then
     fi
 
     CLICKHOUSE_URL="http://localhost:8123"
-    CLICKHOUSE_URL_SECONDARY="http://localhost:8123"
     CLOUD_CH_USER="ndr"
     # Use the random password already written to .env earlier in this run. It was
     # previously forced to a hardcoded "ndr123" here, giving every install the same
@@ -926,7 +924,6 @@ DEPLOY_MODE=$DEPLOY_MODE
 LOCAL_SENSOR_ID=local-central
 TENANT_ID=$TENANT_ID
 CLICKHOUSE_URL=$CLICKHOUSE_URL
-CLICKHOUSE_URL_SECONDARY=$CLICKHOUSE_URL_SECONDARY
 CLICKHOUSE_USER=$CLOUD_CH_USER
 CLICKHOUSE_PASSWORD=$CLOUD_CH_PASS
 KAFKA_BROKERS=$CLOUD_KAFKA
@@ -1154,10 +1151,15 @@ datalake_deps() {
 
 # the services of the licensed modules (one list, also used by start.sh and the updater)
 PV_SERVICES="ndr-valkey provigil-auth siem-api ndr-ui nginx"
-[ -z "${PV_DATALAKE_URL:-}" ] && PV_SERVICES="clickhouse-keeper clickhouse1 clickhouse2 clickhouse-init $PV_SERVICES"
+[ -z "${PV_DATALAKE_URL:-}" ] && PV_SERVICES="clickhouse-keeper clickhouse1 clickhouse-init $PV_SERVICES"
 [ "$HAS_NDR" = 1 ] && PV_SERVICES="$PV_SERVICES kafka1 kafka2 kafka3 kafka-init ndr-engine-1 ndr-engine-2 ndr-engine-3 qdrant opensearch vector"
 [ "$DEPLOY_MODE" = "hybrid" ] && PV_SERVICES="vector ndr-engine-1 nginx ndr-ui"
 echo "PV_SERVICES=${PV_SERVICES// /,}" >> "$INSTALL_DIR/.env"
+# memory caps from this PC's RAM (ClickHouse 30%, at least 3 GB; siem-api 25%, at least 8 GB); a value
+# already in .env (set by hand or by an earlier install) is kept
+MEM_GB=$(awk '/^MemTotal:/ {print int($2/1048576)}' /proc/meminfo)
+grep -q "^CH_MEM=" "$INSTALL_DIR/.env" || echo "CH_MEM=$(( MEM_GB*30/100 > 3 ? MEM_GB*30/100 : 3 ))g" >> "$INSTALL_DIR/.env"
+grep -q "^SIEM_API_MEM=" "$INSTALL_DIR/.env" || echo "SIEM_API_MEM=$(( MEM_GB/4 > 8 ? MEM_GB/4 : 8 ))g" >> "$INSTALL_DIR/.env"
 
 if [ "$DEPLOY_MODE" = "hybrid" ]; then log "Hybrid mode — using cloud: $CLOUD_KAFKA"; else log "Starting: $PV_SERVICES"; fi
 # The other images (Kafka, ClickHouse, ...) are downloaded here; a broken download (a layer whose

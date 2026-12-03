@@ -274,8 +274,6 @@ services:
         condition: service_healthy
       clickhouse1:
         condition: service_healthy
-      clickhouse2:
-        condition: service_healthy
       clickhouse-init:
         condition: service_completed_successfully
 
@@ -353,8 +351,6 @@ services:
         condition: service_healthy
       clickhouse1:
         condition: service_healthy
-      clickhouse2:
-        condition: service_healthy
       clickhouse-init:
         condition: service_completed_successfully
 
@@ -431,8 +427,6 @@ services:
       ndr-valkey:
         condition: service_healthy
       clickhouse1:
-        condition: service_healthy
-      clickhouse2:
         condition: service_healthy
       clickhouse-init:
         condition: service_completed_successfully
@@ -659,39 +653,7 @@ services:
       retries: 10
       start_period: 30s
 
-  clickhouse2:
-    image: clickhouse/clickhouse-server:24.8
-    container_name: clickhouse2
-    mem_limit: ${CH_MEM:-3g}
-    networks:
-      - ndr-internal
-    ulimits:
-      nofile:
-        soft: 262144
-        hard: 262144
-    environment:
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}
-    volumes:
-      - clickhouse2-data:/var/lib/clickhouse
-      - clickhouse2-logs:/var/log/clickhouse-server
-      - ${INSTALL_DIR}/config/clickhouse/cluster/ch2-config.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
-      - ${INSTALL_DIR}/config/clickhouse/cluster/z-ndr-listen.xml:/etc/clickhouse-server/config.d/z-ndr-listen.xml:ro
-      - ${INSTALL_DIR}/config/clickhouse/cluster/users.xml:/etc/clickhouse-server/users.d/ndr-users.xml:ro
-    entrypoint: [""]
-    command: ["/bin/sh", "-c", "chown -R 0:0 /var/lib/clickhouse /var/log/clickhouse-server && exec clickhouse-server --config-file=/etc/clickhouse-server/config.xml"]
-    restart: unless-stopped
-    depends_on:
-      clickhouse-keeper:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-
-
-  # ── One-shot schema initialiser — runs after both nodes are healthy ──────────
+  # ── One-shot schema initialiser — runs once ClickHouse is healthy ──────────
   clickhouse-init:
     image: clickhouse/clickhouse-server:24.8
     container_name: clickhouse-init
@@ -701,8 +663,6 @@ services:
       - ${INSTALL_DIR}/config/clickhouse/init.sql:/init.sql:ro
     depends_on:
       clickhouse1:
-        condition: service_healthy
-      clickhouse2:
         condition: service_healthy
     entrypoint: ["bash", "-c", "clickhouse-client --host clickhouse1 --port 9000 --user ndr --password ${CLICKHOUSE_PASSWORD} --multiquery < /init.sql && echo '[NDR] ClickHouse schema ready'"]
     restart: on-failure
@@ -716,8 +676,6 @@ volumes:
   kafka3-data:
   clickhouse1-data:
   clickhouse1-logs:
-  clickhouse2-data:
-  clickhouse2-logs:
   keeper-data:
   keeper-logs:
   siem-tls:

@@ -97,7 +97,6 @@ for f in [
     "config/clickhouse/init.sql",
     "config/clickhouse/cluster/keeper-config.xml",
     "config/clickhouse/cluster/ch1-config.xml",
-    "config/clickhouse/cluster/ch2-config.xml",
     "config/clickhouse/cluster/z-ndr-listen.xml",
     "config/clickhouse/cluster/users.xml",
     "config/nginx/nginx.conf",
@@ -492,7 +491,6 @@ DEPLOY_MODE=cloud
 LOCAL_SENSOR_ID=local-central
 TENANT_ID=default
 CLICKHOUSE_URL=http://clickhouse1:8123
-CLICKHOUSE_URL_SECONDARY=http://clickhouse2:8123
 CLICKHOUSE_USER=ndr
 CLICKHOUSE_PASSWORD=$CLICKHOUSE_PASSWORD
 KAFKA_BROKERS=kafka1:9092,kafka2:9092,kafka3:9092
@@ -945,11 +943,6 @@ if curl -s http://localhost:8123/ping > /dev/null 2>&1; then
 else
     warn "  ⚠️  ClickHouse ch1 — NOT READY"
 fi
-if sudo docker inspect --format='{{.State.Health.Status}}' clickhouse2 2>/dev/null | grep -q "^healthy$"; then
-    log "  ✅ ClickHouse ch2 — OK"
-else
-    warn "  ⚠️  ClickHouse ch2 — NOT READY"
-fi
 
 # Kafka container
 if sudo docker ps --format '{{.Names}}' | grep -q "^kafka1$"; then
@@ -1053,7 +1046,7 @@ echo -e "${BLUE}  Public IP   :${NC} $PUBLIC_IP"
 echo -e "${BLUE}  API (HTTP)  :${NC} http://$PUBLIC_IP (port 80)"
 echo -e "${BLUE}  API (HTTPS) :${NC} https://$PUBLIC_IP (port 443, self-signed cert)"
 [ -n "$PUBLIC_URL" ] && echo -e "${BLUE}  Public URL  :${NC} $PUBLIC_URL"
-echo -e "${BLUE}  ClickHouse  :${NC} internal only (clickhouse1:8123, clickhouse2:8123)"
+echo -e "${BLUE}  ClickHouse  :${NC} internal only (clickhouse1:8123)"
 echo -e "${BLUE}  Kafka       :${NC} internal only (sensors use HTTP POST to /api/ingest)"
 echo -e "${BLUE}  Redis       :${NC} internal only (ndr-redis:6379)"
 echo -e "${BLUE}  SSL certs   :${NC} $INSTALL_DIR/config/nginx/ssl/ndr.crt + ndr.key (self-signed, already active)"

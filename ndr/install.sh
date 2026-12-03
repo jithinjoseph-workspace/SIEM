@@ -328,7 +328,6 @@ DEPLOY_MODE=${DEPLOY_MODE}
 LOCAL_SENSOR_ID=local-central
 TENANT_ID=default
 CLICKHOUSE_URL=http://ndr-nginx:8123
-CLICKHOUSE_URL_SECONDARY=http://clickhouse2:8123
 CLICKHOUSE_USER=ndr
 CLICKHOUSE_PASSWORD=$(openssl rand -hex 16 2>/dev/null || echo "$(date +%s%N | sha256sum | head -c 32)")
 KAFKA_BROKERS=kafka1:9092,kafka2:9092,kafka3:9092
@@ -659,7 +658,6 @@ if [ "$DEPLOY_MODE" = "local" ]; then
     fi
 
     CLICKHOUSE_URL="http://localhost:8123"
-    CLICKHOUSE_URL_SECONDARY="http://localhost:8123"
     CLOUD_CH_USER="ndr"
     # Use the random password already written to .env earlier in this run. It was
     # previously forced to a hardcoded "ndr123" here, giving every install the same
@@ -1057,7 +1055,6 @@ DEPLOY_MODE=$DEPLOY_MODE
 LOCAL_SENSOR_ID=local-central
 TENANT_ID=$TENANT_ID
 CLICKHOUSE_URL=$CLICKHOUSE_URL
-CLICKHOUSE_URL_SECONDARY=$CLICKHOUSE_URL_SECONDARY
 CLICKHOUSE_USER=$CLOUD_CH_USER
 CLICKHOUSE_PASSWORD=$CLOUD_CH_PASS
 KAFKA_BROKERS=$CLOUD_KAFKA
@@ -1397,9 +1394,9 @@ log "Starting Docker stack — product: ${PRODUCT_MODE}, mode: ${DEPLOY_MODE}"
 
 if [ "$PRODUCT_MODE" = "siem" ]; then
     # SIEM only — no ndr-engine, no Agent-Z/S profile
-    # clickhouse2 + clickhouse-init required: init.sql creates ndr DB + users/tenants tables for auth
+    # clickhouse-init required: init.sql creates ndr DB + users/tenants tables for auth
     sudo docker compose --profile siem up -d --build \
-        clickhouse-keeper clickhouse1 clickhouse2 clickhouse-init \
+        clickhouse-keeper clickhouse1 clickhouse-init \
         ndr-valkey \
         kafka1 kafka2 kafka3 kafka-init \
         provigil-auth siem-api ndr-ui nginx

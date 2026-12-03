@@ -1,6 +1,6 @@
 [package]
 name = "provigil-common"
-version = "1.0.42"
+version = "1.0.43"
 edition = "2021"
 description = "Shared types, JWT, SOAR, threat-intel, ClickHouse, Kafka, and tenant utilities for Provigil AI XDR services"
 
@@ -33,3 +33,6 @@ sha2         = "0.10"
 sha1         = "0.10"
 base64       = "0.22"
 regex        = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc         = "0.2"

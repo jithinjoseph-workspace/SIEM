@@ -204,7 +204,8 @@ impl Spool {
             last = first;
             if let Ok(f) = File::open(dir.join(format!("{first:020}.wal"))) {
                 let mut r = BufReader::new(f);
-                while let Some(f) = read_frame(&mut r) {
+                // a power cut can leave the file's end as zeros: a frame too short is its end
+                while let Some(f) = read_frame(&mut r).filter(|f| f.len() >= HEADER) {
                     last = seq(&f);
                 }
             }
@@ -683,5 +684,18 @@ mod tests {
         let mut c = accept(&l);
         assert_eq!(lines(&mut c, 2).0, numbers(1..3));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "spool")).count(), 0);
+    }
+
+    #[test]
+    fn a_file_ending_in_zeros_after_a_power_cut_is_read_up_to_them() {
+        // what ext4 leaves after a power cut: the file grew, its last block was never written
+        let dir = tempfile::tempdir().unwrap();
+        let wal = [frame(EVENT, 5, b"{\"n\":0}"), frame(EVENT, 6, b"{\"n\":1}"), vec![0u8; 2427]].concat();
+        std::fs::write(dir.path().join(format!("{:020}.wal", 5)), wal).unwrap();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut s = Stream::start(l.local_addr().unwrap().to_string(), "t0k".into(), dir.path(), SPOOL_MAX).unwrap();
+        assert!(s.send(EVENT, b"{\"n\":2}").is_none());
+        let mut c = accept(&l);
+        assert_eq!(lines(&mut c, 3).0, numbers(0..3), "the lines before the zeros, then the new one");
     }
 }

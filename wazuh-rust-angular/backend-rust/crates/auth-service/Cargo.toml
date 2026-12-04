@@ -1,6 +1,6 @@
 [package]
 name = "auth-service"
-version = "1.0.49"
+version = "1.0.50"
 edition = "2021"
 description = "Provigil AI XDR — identity service (login, JWT, MFA, refresh, logout)"
 

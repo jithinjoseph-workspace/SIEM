@@ -7237,11 +7237,11 @@ pub async fn get_ioc_hits(
         let escaped = sql_escape(ip);
         let ja3: Option<String> = self.client
             .query(&format!(
-                "SELECT JSONExtractString(raw, 'ja3') as ja3h \
+                "SELECT if(JSONExtractString(raw, 'ja3') != '', JSONExtractString(raw, 'ja3'), JSONExtractString(raw, 'tls', 'ja3', 'hash')) as ja3h \
                  FROM {db}.ndr_events \
                  WHERE src_ip = '{escaped}' \
                  AND event_type IN ('ssl', 'tls') \
-                 AND JSONExtractString(raw, 'ja3') != '' \
+                 AND ja3h != '' \
                  AND timestamp > now() - INTERVAL 7 DAY \
                  GROUP BY ja3h ORDER BY count() DESC LIMIT 1",
                 db = db, escaped = escaped

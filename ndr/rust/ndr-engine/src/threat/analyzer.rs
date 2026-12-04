@@ -131,7 +131,7 @@ pub async fn match_iocs(
 
     let sni_domains: Vec<DomainRow> = ch.client
         .query(&format!(
-            "SELECT DISTINCT lower(JSONExtractString(raw, 'server_name')) AS domain \
+            "SELECT DISTINCT lower(if(JSONExtractString(raw, 'server_name') != '', JSONExtractString(raw, 'server_name'), JSONExtractString(raw, 'tls', 'sni'))) AS domain \
              FROM {db}.ndr_events \
              WHERE timestamp >= now() - INTERVAL 6 HOUR \
                AND event_type IN ('ssl', 'tls') AND domain != '' AND domain != '-'"

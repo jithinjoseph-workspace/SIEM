@@ -737,12 +737,18 @@ pub async fn sync_tenants(state: &AppState) {
             }
         }
     };
+    // tables are set up once per tenant per start, not every 30 s (each run is ~100 statements, and
+    // a schema change in it was a mutation of the tenant's tables twice a minute); a tenant that is
+    // removed or deactivated is set up again when it returns
+    static PROVISIONED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    PROVISIONED.lock().unwrap().retain(|id| rows.iter().any(|r| &r.id == id && r.active == 1));
     let mut list = Vec::with_capacity(rows.len());
     for r in rows {
         let db = tenant_db_name(&r.id);
-        if r.active == 1 {
-            if let Err(e) = state.db.provision_tenant_db(&r.id).await {
-                tracing::warn!("Tenant '{}': SIEM tables in {} not ready: {}", r.id, db, e);
+        if r.active == 1 && !PROVISIONED.lock().unwrap().contains(&r.id) {
+            match state.db.provision_tenant_db(&r.id).await {
+                Ok(_) => PROVISIONED.lock().unwrap().push(r.id.clone()),
+                Err(e) => tracing::warn!("Tenant '{}': SIEM tables in {} not ready: {}", r.id, db, e),
             }
         }
         list.push(crate::TenantRecord {

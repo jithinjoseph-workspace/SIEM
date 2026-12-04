@@ -144,7 +144,7 @@ pub fn event_is_network(source: &str, location: &str) -> bool {
 }
 
 /// Columns added to an existing table (every tenant database, at start and provisioning).
-pub const ADDED_COLUMNS: [&str; 13] = [
+pub const ADDED_COLUMNS: [&str; 12] = [
     "ALTER TABLE siem_alerts ADD COLUMN IF NOT EXISTS alert_json String DEFAULT ''",
     // the flow hash Zeek and Suricata write: joins a host's network event to the sensor's record
     "ALTER TABLE siem_events ADD COLUMN IF NOT EXISTS community_id String DEFAULT ''",
@@ -159,7 +159,6 @@ pub const ADDED_COLUMNS: [&str; 13] = [
     // (load test 2026-12-03). New parts get them; old ones as they merge.
     "ALTER TABLE siem_alerts ADD INDEX IF NOT EXISTS idx_id id TYPE bloom_filter GRANULARITY 4",
     // the manager's alert id as a column: an index on the JSON expression was never matched
-    "ALTER TABLE siem_alerts DROP INDEX IF EXISTS idx_manager_alert_id",
     "ALTER TABLE siem_alerts ADD COLUMN IF NOT EXISTS manager_alert_id String MATERIALIZED JSONExtractString(alert_json, 'data', 'wazuh_alert_id')",
     "ALTER TABLE siem_alerts ADD INDEX IF NOT EXISTS idx_manager_alert_id_col manager_alert_id TYPE bloom_filter GRANULARITY 4",
     "ALTER TABLE siem_events ADD INDEX IF NOT EXISTS idx_agent_id agent_id TYPE bloom_filter GRANULARITY 4",

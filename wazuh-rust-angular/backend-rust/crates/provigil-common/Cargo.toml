@@ -1,6 +1,6 @@
 [package]
 name = "provigil-common"
-version = "1.0.46"
+version = "1.0.47"
 edition = "2021"
 description = "Shared types, JWT, SOAR, threat-intel, ClickHouse, Kafka, and tenant utilities for Provigil AI XDR services"
 

@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS ndr.rules_state ON CLUSTER ndr_cluster (
 ORDER BY id;
 
 -- Correctly tenant-scoped overrides. The legacy rules_state table is migrated
--- at engine startup; its ORDER BY id cannot isolate overrides across tenants.
+-- at engine startup (its ORDER BY id cannot isolate overrides across tenants).
 CREATE TABLE IF NOT EXISTS ndr.rules_state_tenant ON CLUSTER ndr_cluster (
     id        String,
     enabled   UInt8    DEFAULT 1,

@@ -1050,7 +1050,7 @@ async fn detect_tls_cert_anomaly(ch: &ClickhouseStorage, tenant: &str, sup: &Sha
          FROM {db}.ndr_events \
          WHERE timestamp > now() - INTERVAL 10 MINUTE \
            AND tenant_id = '{t}' \
-           AND log_source = 'ssl' \
+           AND event_type IN ('ssl', 'tls') \
            AND JSONExtractString(raw, 'validation_status') IN (\
                'self signed certificate', \
                'certificate expired', \
@@ -1092,8 +1092,8 @@ async fn detect_protocol_misuse(ch: &ClickhouseStorage, tenant: &str, sup: &Shar
            AND tenant_id = '{t}' \
            AND src_ip != '' AND dst_ip != '' \
            AND (\
-               (log_source = 'ssl' AND dst_port = 80) \
-               OR (log_source = 'http' AND dst_port = 443)\
+               (event_type IN ('ssl', 'tls') AND dst_port = 80) \
+               OR (event_type = 'http' AND dst_port = 443)\
            ) \
          GROUP BY src_ip, dst_ip, dst_port \
          HAVING cnt > 3"

@@ -134,7 +134,7 @@ pub async fn match_iocs(
             "SELECT DISTINCT lower(JSONExtractString(raw, 'server_name')) AS domain \
              FROM {db}.ndr_events \
              WHERE timestamp >= now() - INTERVAL 6 HOUR \
-               AND log_source = 'ssl' AND domain != '' AND domain != '-'"
+               AND event_type IN ('ssl', 'tls') AND domain != '' AND domain != '-'"
         ))
         .fetch_all().await.unwrap_or_default();
 

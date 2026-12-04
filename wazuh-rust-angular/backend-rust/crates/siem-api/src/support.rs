@@ -169,11 +169,16 @@ pub async fn reply(State(state): State<AppState>, Extension(ctx): Extension<Auth
     if !can_manage(&ctx, &tenant, fwd) {
         return error("Forbidden");
     }
-    let sql = "ALTER TABLE ndr.support_messages UPDATE admin_reply = ?, replied_by = ?, replied_at = now(), status = 'replied' WHERE id = ? SETTINGS mutations_sync=1";
-    match mutate(&state, sql, &[text, &ctx.username, &id], "reply").await {
+    // the time is a value: ClickHouse refuses now() in an update of a replicated table
+    let sql = "ALTER TABLE ndr.support_messages UPDATE admin_reply = ?, replied_by = ?, replied_at = toDateTime(?, 'UTC'), status = 'replied' WHERE id = ? SETTINGS mutations_sync=1";
+    match mutate(&state, sql, &[text, &ctx.username, &utc_now(), &id], "reply").await {
         Ok(()) => Json(json!({ "status": "ok", "message": "Reply sent" })),
         Err(e) => e,
     }
+}
+
+fn utc_now() -> String {
+    chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 /// `POST /api/support/messages/:id/forward`: a tenant admin passes a request to the super admin.
@@ -188,8 +193,8 @@ pub async fn forward(State(state): State<AppState>, Extension(ctx): Extension<Au
     if tenant != ctx.tenant_id {
         return error("Forbidden");
     }
-    let sql = "ALTER TABLE ndr.support_messages UPDATE forwarded = 1, forwarded_by = ?, forwarded_at = now(), status = 'forwarded' WHERE id = ? SETTINGS mutations_sync=1";
-    match mutate(&state, sql, &[&ctx.username, &id], "forward").await {
+    let sql = "ALTER TABLE ndr.support_messages UPDATE forwarded = 1, forwarded_by = ?, forwarded_at = toDateTime(?, 'UTC'), status = 'forwarded' WHERE id = ? SETTINGS mutations_sync=1";
+    match mutate(&state, sql, &[&ctx.username, &utc_now(), &id], "forward").await {
         Ok(()) => Json(json!({ "status": "ok", "message": "Support request forwarded to super admin" })),
         Err(e) => e,
     }

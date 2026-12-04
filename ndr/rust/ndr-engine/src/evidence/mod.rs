@@ -783,7 +783,7 @@ pub async fn fetch_live_investigation(
              toString(tags) as tags, toString(timestamp) as timestamp \
              FROM {}.ndr_hits \
              WHERE src_ip = '{}' AND community_id != '{}' \
-             AND timestamp BETWEEN \
+             AND ndr_hits.timestamp BETWEEN \
                  parseDateTimeBestEffort('{}') - INTERVAL 30 MINUTE \
                  AND parseDateTimeBestEffort('{}') + INTERVAL 30 MINUTE \
              ORDER BY timestamp ASC LIMIT 20",
@@ -1434,7 +1434,7 @@ async fn build_evidence_bundle_inner(
              toString(tags) as tags, toString(timestamp) as timestamp \
              FROM {}.ndr_hits \
              WHERE src_ip = '{}' \
-             AND timestamp BETWEEN \
+             AND ndr_hits.timestamp BETWEEN \
                  parseDateTimeBestEffort('{}') - INTERVAL 30 MINUTE \
                  AND parseDateTimeBestEffort('{}') + INTERVAL 30 MINUTE \
              AND community_id != '{}' \

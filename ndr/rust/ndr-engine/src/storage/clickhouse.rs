@@ -7215,7 +7215,7 @@ pub async fn get_ioc_hits(
         // Unique protocol count
         let proto_count: u64 = self.client
             .query(&format!(
-                "SELECT uniqExact(log_type) FROM {db}.ndr_events \
+                "SELECT uniqExact(event_type) FROM {db}.ndr_events \
                  WHERE (src_ip = '{escaped_ip}' OR dst_ip = '{escaped_ip}') \
                  AND timestamp > now() - INTERVAL {hours} HOUR",
                 db = db, escaped_ip = escaped_ip, hours = hours
@@ -7240,7 +7240,7 @@ pub async fn get_ioc_hits(
                 "SELECT JSONExtractString(raw, 'ja3') as ja3h \
                  FROM {db}.ndr_events \
                  WHERE src_ip = '{escaped}' \
-                 AND log_type = 'ssl' \
+                 AND event_type IN ('ssl', 'tls') \
                  AND JSONExtractString(raw, 'ja3') != '' \
                  AND timestamp > now() - INTERVAL 7 DAY \
                  GROUP BY ja3h ORDER BY count() DESC LIMIT 1",
@@ -8360,7 +8360,7 @@ pub async fn get_ioc_hits(
         struct TenantRow { tenant_id: String }
         self.client
             .query(
-                "SELECT tenant_id FROM ndr.tenants \
+                "SELECT id AS tenant_id FROM ndr.tenants FINAL \
                  WHERE active = 1 AND positionCaseInsensitive(features, 'ndr') > 0"
             )
             .fetch_all::<TenantRow>()

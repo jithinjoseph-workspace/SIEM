@@ -182,12 +182,13 @@ async fn build_asset_map(
     tenant_id: &str,
     ips:       &[String],
 ) -> std::collections::HashMap<String, String> {
-    if ips.is_empty() { return Default::default(); }
     let db = crate::storage::clickhouse::tenant_db_pub(tenant_id);
     let ip_list = ips.iter()
         .filter(|ip| ip.parse::<std::net::IpAddr>().is_ok())
         .map(|ip| format!("'{}'", ip))
         .collect::<Vec<_>>().join(",");
+    // checked after the filter: only invalid addresses made `IN ()`, which ClickHouse refuses
+    if ip_list.is_empty() { return Default::default(); }
     #[derive(clickhouse::Row, serde::Deserialize)]
     struct Row { ip: String, hostname: String, custom_name: String, device_type: String }
     let rows = ch.client.query(&format!(
@@ -404,10 +405,14 @@ async fn run_prediction(
 
     // Retain only last 30 days — prevents unbounded table growth
     let retention_db = crate::storage::clickhouse::tenant_db_pub(tenant_id);
-    let _ = ch.client.query(&format!(
-        "DELETE FROM {db}.threat_predictions WHERE predicted_at < now() - INTERVAL 30 DAY",
+    // a fixed cut-off: ClickHouse refuses now() in a delete on a replicated table
+    let cutoff = (chrono::Utc::now() - chrono::Duration::days(30)).format("%Y-%m-%d %H:%M:%S");
+    if let Err(e) = ch.client.query(&format!(
+        "DELETE FROM {db}.threat_predictions WHERE predicted_at < toDateTime('{cutoff}', 'UTC')",
         db = retention_db
-    )).execute().await;
+    )).execute().await {
+        tracing::warn!("Old predictions of tenant {tenant_id} not removed: {e}");
+    }
 
     info!("Predictions saved for tenant {} ({} attack types)", tenant_id, attack_types.len());
     Ok(())

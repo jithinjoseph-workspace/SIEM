@@ -8339,19 +8339,21 @@ pub async fn get_ioc_hits(
     /// Return all active server IPs and ports seen in recent traffic (last 24 h),
     /// one row per unique (tenant_id, server_ip, server_port).
     pub async fn get_active_tls_servers(&self, tenant_id: &str) -> anyhow::Result<Vec<(String, u16)>> {
+        // the tenant's own events table (there is no ndr.network_logs), TLS connections only
         let rows = self.client
-            .query(
+            .query(&format!(
                 "SELECT DISTINCT dst_ip, dst_port \
-                 FROM ndr.network_logs \
+                 FROM {db}.ndr_events \
                  WHERE tenant_id = ? \
+                   AND event_type IN ('ssl', 'tls') \
                    AND timestamp > now() - INTERVAL 24 HOUR \
                    AND dst_port IN (443, 8443, 8080, 4443, 9443, 2083, 2087, 2096, 7443) \
-                 LIMIT 5000"
-            )
+                 LIMIT 5000",
+                db = tenant_db(tenant_id)
+            ))
             .bind(tenant_id)
             .fetch_all::<(String, u16)>()
-            .await
-            .unwrap_or_default();
+            .await?;
         Ok(rows)
     }
 

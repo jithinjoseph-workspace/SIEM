@@ -7686,7 +7686,7 @@ pub async fn pcap_upload_failed(
         None => return axum::Json(json!({"status":"error","message":"Unauthorized"})),
     };
     let community_id = payload["community_id"].as_str().unwrap_or("");
-    let error_msg    = payload["error"].as_str().unwrap_or("unknown").replace('\'', "\\'");
+    let error_msg    = payload["error"].as_str().unwrap_or("unknown");
     if community_id.is_empty() {
         return axum::Json(json!({"status":"error","message":"missing community_id"}));
     }
@@ -7698,10 +7698,12 @@ pub async fn pcap_upload_failed(
              UPDATE \
                retry_count = retry_count + 1, \
                error_message = '{}', \
-               last_retry = now(), \
+               last_retry = toDateTime('{}', 'UTC'), \
                fulfilled = if(retry_count >= 2, 2, 0) \
              WHERE community_id = '{}' AND tenant_id = '{}' AND fulfilled = 0",
-            db, error_msg,
+            db, sql_escape(error_msg),
+            // a value, not now(): ClickHouse refuses now() in an update of a replicated table
+            chrono::Utc::now().format("%Y-%m-%d %H:%M:%S"),
             sql_escape(community_id),
             sql_escape(&tenant_id)
         ))

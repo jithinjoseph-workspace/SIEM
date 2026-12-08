@@ -25,9 +25,9 @@ export class Retention implements OnInit, OnDestroy {
   archive = signal<any>(null);
   form: any = { endpoint: '', region: 'us-east-1', bucket: '', access_key: '', secret_key: '', archive_days: 365, enabled: false };
   chain = signal<{ chain_ok: boolean; broken: string[]; files: any[] } | null>(null);
-  retention = signal<{ defaults: any; clients: any[] } | null>(null);
+  retention = signal<{ defaults: any; clients: any[]; warm_volume: boolean; disks?: any[] } | null>(null);
   /** policy rows being edited: '' keeps the default */
-  edits: Record<string, { events_days: string; alerts_days: string; archive_days: string }> = {};
+  edits: Record<string, { events_days: string; alerts_days: string; warm_days: string; archive_days: string }> = {};
   restores = signal<{ keep_days: number; max_gb: number; restores: any[] } | null>(null);
   ask: any = { tables: { siem_events: true } as Record<string, boolean>, from: '', to: '', db: '' };
   busy = signal(false);
@@ -62,7 +62,7 @@ export class Retention implements OnInit, OnDestroy {
         this.retention.set(r);
         const s = (v: any) => (v === null || v === undefined ? '' : String(v));
         this.edits = {};
-        for (const c of r.clients) this.edits[c.db] = { events_days: s(c.policy.events_days), alerts_days: s(c.policy.alerts_days), archive_days: s(c.policy.archive_days) };
+        for (const c of r.clients) this.edits[c.db] = { events_days: s(c.policy.events_days), alerts_days: s(c.policy.alerts_days), warm_days: s(c.policy.warm_days), archive_days: s(c.policy.archive_days) };
         if (!this.ask.db && r.clients.length) this.ask.db = r.clients[0].db;
       },
       error: this.fail,
@@ -97,7 +97,7 @@ export class Retention implements OnInit, OnDestroy {
   savePolicy(db: string) {
     const e = this.edits[db];
     const n = (v: string) => (String(v ?? '').trim() === '' ? null : Number(v));
-    this.http.put<any>(`/api/admin/retention/${encodeURIComponent(db)}`, { events_days: n(e.events_days), alerts_days: n(e.alerts_days), archive_days: n(e.archive_days) }).subscribe({
+    this.http.put<any>(`/api/admin/retention/${encodeURIComponent(db)}`, { events_days: n(e.events_days), alerts_days: n(e.alerts_days), warm_days: n(e.warm_days), archive_days: n(e.archive_days) }).subscribe({
       next: () => { this.note.set(`Retention of ${db} saved.`); this.load(); },
       error: this.fail,
     });

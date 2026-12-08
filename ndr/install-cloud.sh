@@ -97,6 +97,7 @@ for f in [
     "config/clickhouse/init.sql",
     "config/clickhouse/cluster/keeper-config.xml",
     "config/clickhouse/cluster/ch1-config.xml",
+    "config/clickhouse/cluster/provigil-storage.xml",
     "config/clickhouse/cluster/z-ndr-listen.xml",
     "config/clickhouse/cluster/users.xml",
     "config/nginx/nginx.conf",

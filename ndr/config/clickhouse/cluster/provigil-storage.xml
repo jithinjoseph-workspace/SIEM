@@ -1,0 +1,30 @@
+<clickhouse>
+    <!-- The warm tier (specs/provigil-retention.md, R2): after its hot days a day moves to the warm
+         disk and stays searchable there. siem-api switches siem_events and siem_alerts to this
+         policy only when warm days are set (SIEM_WARM_DAYS or a client's policy).
+         The hot volume keeps the name `default`: ClickHouse lets a table on the default policy switch
+         only to a policy that keeps that volume. Never remove this file once tables use the policy:
+         ClickHouse would not start. The warm path is a second disk mounted at /var/lib/clickhouse-warm
+         (CH_WARM_DIR in .env); without one it is a folder on the hot disk. -->
+    <storage_configuration>
+        <disks>
+            <warm>
+                <path>/var/lib/clickhouse-warm/</path>
+            </warm>
+        </disks>
+        <policies>
+            <provigil_tiered>
+                <volumes>
+                    <default>
+                        <disk>default</disk>
+                    </default>
+                    <warm>
+                        <disk>warm</disk>
+                    </warm>
+                </volumes>
+                <!-- moves by TTL only, never because the hot disk fills -->
+                <move_factor>0</move_factor>
+            </provigil_tiered>
+        </policies>
+    </storage_configuration>
+</clickhouse>

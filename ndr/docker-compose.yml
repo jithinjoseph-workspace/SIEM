@@ -637,11 +637,14 @@ services:
     volumes:
       - clickhouse1-data:/var/lib/clickhouse
       - clickhouse1-logs:/var/log/clickhouse-server
+      # the warm tier's disk: a second disk's folder (CH_WARM_DIR=/mnt/warm in .env) or a volume
+      - ${CH_WARM_DIR:-clickhouse1-warm}:/var/lib/clickhouse-warm
       - ${INSTALL_DIR}/config/clickhouse/cluster/ch1-config.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ${INSTALL_DIR}/config/clickhouse/cluster/provigil-storage.xml:/etc/clickhouse-server/config.d/provigil-storage.xml:ro
       - ${INSTALL_DIR}/config/clickhouse/cluster/z-ndr-listen.xml:/etc/clickhouse-server/config.d/z-ndr-listen.xml:ro
       - ${INSTALL_DIR}/config/clickhouse/cluster/users.xml:/etc/clickhouse-server/users.d/ndr-users.xml:ro
     entrypoint: [""]
-    command: ["/bin/sh", "-c", "chown -R 0:0 /var/lib/clickhouse /var/log/clickhouse-server && exec clickhouse-server --config-file=/etc/clickhouse-server/config.xml"]
+    command: ["/bin/sh", "-c", "chown -R 0:0 /var/lib/clickhouse /var/lib/clickhouse-warm /var/log/clickhouse-server && exec clickhouse-server --config-file=/etc/clickhouse-server/config.xml"]
     restart: unless-stopped
     depends_on:
       clickhouse-keeper:
@@ -676,6 +679,7 @@ volumes:
   kafka3-data:
   clickhouse1-data:
   clickhouse1-logs:
+  clickhouse1-warm:
   keeper-data:
   keeper-logs:
   siem-tls:

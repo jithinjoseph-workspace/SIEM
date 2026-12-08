@@ -62,12 +62,13 @@
   <div *ngIf="retention() as r" class="rounded-xl border border-slate-800 overflow-x-auto">
     <div class="p-3 text-sm">
       <span class="font-semibold text-white">Retention</span>
-      <span class="text-slate-400 text-xs ml-2">Defaults: events {{ days(r.defaults.events_days) }}, alerts {{ days(r.defaults.alerts_days) }} hot; archive {{ r.defaults.archive_days }} days{{ r.defaults.archive_enabled ? '' : ' (archiving off)' }}.
+      <span class="text-slate-400 text-xs ml-2">Defaults: events {{ days(r.defaults.events_days) }}, alerts {{ days(r.defaults.alerts_days) }} hot, then {{ r.defaults.warm_days }} days warm; archive {{ r.defaults.archive_days }} days{{ r.defaults.archive_enabled ? '' : ' (archiving off)' }}.
+        Warm days stay searchable on the warm disk{{ r.warm_volume ? '' : ' (no warm disk configured: they stay on the hot disk)' }}.
         <ng-container *ngIf="admin">An empty field keeps the default; 0 hot days keeps data for ever.</ng-container></span>
     </div>
     <table class="w-full text-sm">
       <thead class="bg-slate-900 text-slate-400 text-xs uppercase">
-        <tr><th class="text-left p-3">Client</th><th class="text-left p-3">Events hot</th><th class="text-left p-3">Alerts hot</th><th class="text-left p-3">Archive</th><th *ngIf="admin" class="p-3"><span class="sr-only">Actions</span></th></tr>
+        <tr><th class="text-left p-3">Client</th><th class="text-left p-3">Events hot</th><th class="text-left p-3">Alerts hot</th><th class="text-left p-3">Warm</th><th class="text-left p-3">Archive</th><th *ngIf="admin" class="p-3"><span class="sr-only">Actions</span></th></tr>
       </thead>
       <tbody>
         <tr *ngFor="let c of r.clients" class="border-t border-slate-800">
@@ -75,15 +76,35 @@
           <ng-container *ngIf="admin; else readOnly">
             <td class="p-3"><input type="number" min="0" class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="edits[c.db].events_days" [placeholder]="r.defaults.events_days" [attr.aria-label]="'Events hot days of ' + c.db"></td>
             <td class="p-3"><input type="number" min="0" class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="edits[c.db].alerts_days" [placeholder]="r.defaults.alerts_days" [attr.aria-label]="'Alerts hot days of ' + c.db"></td>
+            <td class="p-3"><input type="number" min="0" class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="edits[c.db].warm_days" [placeholder]="r.defaults.warm_days" [attr.aria-label]="'Warm days of ' + c.db"></td>
             <td class="p-3"><input type="number" min="1" class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="edits[c.db].archive_days" [placeholder]="r.defaults.archive_days" [attr.aria-label]="'Archive days of ' + c.db"></td>
             <td class="p-3"><button type="button" class="px-3 py-1 rounded border border-slate-700 text-xs" (click)="savePolicy(c.db)">Save</button></td>
           </ng-container>
           <ng-template #readOnly>
-            <td class="p-3">{{ days(c.events_days) }}</td><td class="p-3">{{ days(c.alerts_days) }}</td><td class="p-3">{{ c.archive_days }} days</td>
+            <td class="p-3">{{ days(c.events_days) }}</td><td class="p-3">{{ days(c.alerts_days) }}</td><td class="p-3">{{ c.warm_days }} days</td><td class="p-3">{{ c.archive_days }} days</td>
           </ng-template>
         </tr>
       </tbody>
     </table>
+  </div>
+
+  <!-- disk use per tier (super admin) -->
+  <div *ngIf="retention()?.disks?.length" class="rounded-xl border border-slate-800 overflow-x-auto">
+    <div class="p-3 text-sm font-semibold text-white">Disks</div>
+    <table class="w-full text-sm">
+      <thead class="bg-slate-900 text-slate-400 text-xs uppercase">
+        <tr><th class="text-left p-3">Tier</th><th class="text-left p-3">Path</th><th class="text-right p-3">ProVigil data</th><th class="text-right p-3">Free</th><th class="text-right p-3">Size</th></tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let d of retention()!.disks" class="border-t border-slate-800">
+          <td class="p-3">{{ d.name === 'default' ? 'hot' : d.name }}</td><td class="p-3 font-mono text-xs">{{ d.path }}</td>
+          <td class="p-3 text-right">{{ gb(d.data) }}</td>
+          <td class="p-3 text-right" [class.text-amber-300]="d.total && d.free / d.total < 0.15">{{ gb(d.free) }}</td>
+          <td class="p-3 text-right">{{ gb(d.total) }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="p-3 text-xs text-slate-500">A warm folder on the same drive as hot shows the same free space: the warm tier saves money only on its own disk.</p>
   </div>
 
   <!-- restores -->

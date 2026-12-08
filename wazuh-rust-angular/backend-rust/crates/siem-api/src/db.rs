@@ -397,28 +397,50 @@ pub fn retention_days() -> (u32, u32) {
     )
 }
 
-/// The ALTER giving `db.table` (its `create` query) a retention of `days`; None when it has it.
-fn retention_sql(db: &str, table: &str, days: u32, create: &str) -> Option<String> {
-    let has_ttl = create.contains(" TTL ");
-    if days == 0 {
-        return has_ttl.then(|| format!("ALTER TABLE `{db}`.`{table}` REMOVE TTL"));
+/// The storage policy with a `warm` volume (the ClickHouse config `provigil-storage.xml`); its hot
+/// volume is named `default`, so a table on the default policy may switch to it.
+pub const TIERED_POLICY: &str = "provigil_tiered";
+
+/// The TTL clause of a `create_table_query` (without `TTL `), as ClickHouse prints it.
+fn ttl_clause(create: &str) -> Option<&str> {
+    let rest = &create[create.find(" TTL ")? + 5..];
+    Some(rest.find(" SETTINGS ").map_or(rest, |i| &rest[..i]).trim())
+}
+
+/// The ALTERs giving `db.table` (its `create` query) a retention of `days` (0: for ever), moving
+/// rows to the warm volume after `move_at` days; empty when it has it already.
+fn retention_sql(db: &str, table: &str, days: u32, move_at: Option<u32>, create: &str) -> Vec<String> {
+    let t = format!("`{db}`.`{table}`");
+    let mut out = Vec::new();
+    // a policy cannot be switched back: the move needs it, nothing else does
+    let move_at = move_at.filter(|_| days > 0);
+    if move_at.is_some() && !create.contains(&format!("storage_policy = '{TIERED_POLICY}'")) {
+        out.push(format!("ALTER TABLE {t} MODIFY SETTING storage_policy = '{TIERED_POLICY}'"));
     }
-    if has_ttl && create.contains(&format!("toIntervalDay({days})")) {
-        return None;
+    let at = |d: u32| format!("toDateTime(intDiv(timestamp, 1000)) + toIntervalDay({d})");
+    let want = match (days, move_at) {
+        (0, _) => None,
+        (d, Some(m)) => Some(format!("{} TO VOLUME 'warm', {}", at(m), at(d))),
+        (d, None) => Some(at(d)),
+    };
+    match (ttl_clause(create), want) {
+        (Some(_), None) => out.push(format!("ALTER TABLE {t} REMOVE TTL")),
+        (have, Some(w)) if have != Some(w.as_str()) => out.push(format!("ALTER TABLE {t} MODIFY TTL {w}")),
+        _ => {}
     }
-    Some(format!("ALTER TABLE `{db}`.`{table}` MODIFY TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay({days})"))
+    out
 }
 
 /// Gives siem_events and siem_alerts of `ndr` and every tenant database their retention.
 /// A new tenant's tables are copies of `ndr`'s, so they get it too. After a change
 /// ClickHouse drops the old rows in the background (one rewrite of the table's parts).
 pub async fn apply_retention(root: &Client) {
-    let (events, alerts) = retention_days();
     // while archiving is on, the archive drops archived days; the TTL only backs it up later
     let margin = crate::archive::hot_margin(root).await;
     let plus = |d: u32| if d == 0 { 0 } else { d + margin };
     // a client's own policy (retention.rs) wins over the global days
     let policies = crate::retention::policies(root).await;
+    let tiered = crate::retention::tiered(root).await;
     let rows = root
         // a split table's data and retention are in its `_local` table (provigil_common::ddl)
         .query("SELECT database, name, create_table_query FROM system.tables WHERE name IN ('siem_events', 'siem_alerts', 'siem_events_local', 'siem_alerts_local') AND engine != 'Distributed' AND (database = ? OR startsWith(database, 'ndr_'))")
@@ -430,17 +452,33 @@ pub async fn apply_retention(root: &Client) {
         Err(e) => return warn!("Retention not applied: {e}"),
     };
     let mut changed = 0;
+    let mut no_warm = false;
     for (db, table, create) in &rows {
-        let (e, a, _) = crate::retention::days(&policies, db, 0);
-        let days = plus(if table.starts_with("siem_events") { e } else { a });
-        if let Some(sql) = retention_sql(db, table, days, create) {
-            match run_ddl(&root, &sql).await {
-                Ok(()) => changed += 1,
-                Err(e) => warn!("Retention of {db}.{table} not set: {e}"),
+        let d = crate::retention::days(&policies, db, 0);
+        let hot = if table.starts_with("siem_events") { d.events } else { d.alerts };
+        // without the warm volume the warm days stay on the hot disk: still searchable, never lost
+        no_warm |= d.warm > 0 && !tiered;
+        let move_at = (d.warm > 0 && tiered && hot > 0).then_some(hot);
+        let days = plus(if hot == 0 { 0 } else { hot + d.warm });
+        let sqls = retention_sql(db, table, days, move_at, create);
+        if sqls.is_empty() {
+            continue;
+        }
+        let mut ok = true;
+        for sql in sqls {
+            if let Err(e) = run_ddl(root, &sql).await {
+                warn!("Retention of {db}.{table} not set ({sql}): {e}");
+                ok = false;
+                break;
             }
         }
+        changed += ok as usize;
     }
-    info!("Retention: events {} days, alerts {} days by default (0 = kept for ever), {} client policies; {changed} of {} table(s) changed", plus(events), plus(alerts), policies.len(), rows.len());
+    if no_warm {
+        warn!("Retention: warm days are set but ClickHouse has no '{TIERED_POLICY}' storage policy (provigil-storage.xml): the warm days stay on the hot disk");
+    }
+    let (events, alerts) = retention_days();
+    info!("Retention: events {} days, alerts {} days, warm {} days by default (0 = kept for ever), {} client policies; {changed} of {} table(s) changed", plus(events), plus(alerts), crate::retention::warm_days(), policies.len(), rows.len());
 }
 
 /// A Replicated* table whose Keeper metadata is gone (Keeper started over, as on
@@ -2134,31 +2172,63 @@ mod tests {
         );
     }
 
+    /// Against a ClickHouse with provigil-storage.xml (PV_WARM_CH=http://127.0.0.1:18123):
+    /// `cargo test --bin siem-api db::tests::warm_tier_end_to_end -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn warm_tier_end_to_end() {
+        let Ok(url) = std::env::var("PV_WARM_CH") else { return };
+        let root = clickhouse::Client::default().with_url(url);
+        for q in [
+            "DROP DATABASE IF EXISTS ndr_pvwarm",
+            "CREATE DATABASE ndr_pvwarm",
+            "CREATE TABLE ndr_pvwarm.siem_events (id String, timestamp UInt64) ENGINE = MergeTree PARTITION BY toDate(toDateTime(intDiv(timestamp, 1000), 'UTC')) ORDER BY timestamp TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(7) SETTINGS ttl_only_drop_parts = 1",
+            "INSERT INTO ndr_pvwarm.siem_events SELECT toString(number), (toUnixTimestamp(now()) - number * 3600) * 1000 FROM numbers(120)",
+        ] {
+            root.query(q).execute().await.unwrap();
+        }
+        std::env::set_var("SIEM_EVENTS_RETENTION_DAYS", "1");
+        std::env::set_var("SIEM_WARM_DAYS", "3");
+        assert!(crate::retention::tiered(&root).await);
+        let create = || async { root.query("SELECT create_table_query FROM system.tables WHERE database = 'ndr_pvwarm' AND name = 'siem_events'").fetch_one::<String>().await.unwrap() };
+        super::apply_retention(&root).await;
+        let c = create().await;
+        assert!(c.contains("toIntervalDay(1) TO VOLUME 'warm', toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(4)") && c.contains("storage_policy = 'provigil_tiered'"), "{c}");
+        assert!(super::retention_sql("ndr_pvwarm", "siem_events", 4, Some(1), &c).is_empty(), "a second run changes nothing");
+        root.query("SYSTEM START MOVES").execute().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let warm: u64 = root.query("SELECT count() FROM system.parts WHERE database = 'ndr_pvwarm' AND active AND disk_name = 'warm'").fetch_one().await.unwrap();
+        assert!(warm > 0, "older days moved to the warm disk");
+        let n: u64 = root.query("SELECT count() FROM ndr_pvwarm.siem_events").fetch_one().await.unwrap();
+        assert_eq!(n, 96, "4 days searchable (hot + warm), older dropped");
+        root.query("DROP DATABASE ndr_pvwarm").execute().await.unwrap();
+    }
+
     #[test]
     fn retention_only_when_it_changes() {
         let none = "CREATE TABLE ndr.siem_events (`id` String, `timestamp` UInt64) ENGINE = MergeTree ORDER BY (timestamp, agent_id) SETTINGS index_granularity = 8192";
         let ninety = "CREATE TABLE ndr.siem_events (`id` String, `timestamp` UInt64) ENGINE = MergeTree ORDER BY (timestamp, agent_id) TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(90) SETTINGS index_granularity = 8192";
+        // as ClickHouse 24.8 prints a table with the warm move
+        let tiered = "CREATE TABLE ndr.siem_events (`id` String, `timestamp` UInt64) ENGINE = MergeTree ORDER BY timestamp TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(7) TO VOLUME 'warm', toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(90) SETTINGS ttl_only_drop_parts = 1, index_granularity = 8192, storage_policy = 'provigil_tiered'";
+        let r = |days, m, c| super::retention_sql("ndr", "siem_events", days, m, c);
+        assert_eq!(r(90, None, none), vec!["ALTER TABLE `ndr`.`siem_events` MODIFY TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(90)"]);
+        assert!(r(90, None, ninety).is_empty(), "already set");
+        assert!(r(30, None, ninety)[0].contains("toIntervalDay(30)"));
+        assert_eq!(r(0, None, ninety), vec!["ALTER TABLE `ndr`.`siem_events` REMOVE TTL"]);
+        assert!(r(0, None, none).is_empty(), "kept for ever already");
+        // the warm move: the policy first, then the TTL
         assert_eq!(
-            super::retention_sql("ndr", "siem_events", 90, none).as_deref(),
-            Some("ALTER TABLE `ndr`.`siem_events` MODIFY TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(90)")
+            r(90, Some(7), ninety),
+            vec![
+                "ALTER TABLE `ndr`.`siem_events` MODIFY SETTING storage_policy = 'provigil_tiered'".to_string(),
+                "ALTER TABLE `ndr`.`siem_events` MODIFY TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(7) TO VOLUME 'warm', toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(90)".to_string(),
+            ]
         );
-        assert_eq!(
-            super::retention_sql("ndr", "siem_events", 90, ninety),
-            None,
-            "already set"
-        );
-        assert!(super::retention_sql("ndr", "siem_events", 30, ninety)
-            .unwrap()
-            .contains("toIntervalDay(30)"));
-        assert_eq!(
-            super::retention_sql("ndr", "siem_events", 0, ninety).as_deref(),
-            Some("ALTER TABLE `ndr`.`siem_events` REMOVE TTL")
-        );
-        assert_eq!(
-            super::retention_sql("ndr", "siem_events", 0, none),
-            None,
-            "kept for ever already"
-        );
+        assert!(r(90, Some(7), tiered).is_empty(), "already tiered");
+        // warm switched off: the move goes, the policy stays
+        assert_eq!(r(90, None, tiered), vec!["ALTER TABLE `ndr`.`siem_events` MODIFY TTL toDateTime(intDiv(timestamp, 1000)) + toIntervalDay(90)"]);
+        // the same hot days without the move are not "already set"
+        assert_eq!(r(7, None, tiered).len(), 1);
     }
 }
 

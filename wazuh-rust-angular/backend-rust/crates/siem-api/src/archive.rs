@@ -367,7 +367,8 @@ async fn pass(state: &AppState, force: bool) {
     let last_closed = (now - CDuration::hours(24 + GRACE_HOURS)).date_naive();
     let policies = crate::retention::policies(state.db.root()).await;
     for (db, tbl, clock, by_day, distributed) in tables(state).await {
-        let (events, alerts, archive_days) = crate::retention::days(&policies, &db, cfg.archive_days);
+        let days = crate::retention::days(&policies, &db, cfg.archive_days);
+        let archive_days = days.archive;
         let first = now.date_naive() - CDuration::days(archive_days as i64);
         let since = day_filter(clock, first).split(" AND ").next().unwrap_or("1").to_string();
         let counts: Vec<(String, u64)> = state
@@ -395,7 +396,8 @@ async fn pass(state: &AppState, force: bool) {
         // archived and verified days past their hot period leave the hot disk
         if by_day && !distributed {
             let lat = latest(state, &db, &tbl).await;
-            let hot = hot_days(&tbl, events, alerts);
+            // a day leaves ClickHouse after its hot and warm days (warm days stay searchable)
+            let hot = hot_days(&tbl, days.searchable(days.events), days.searchable(days.alerts));
             let hot_end = now.date_naive() - CDuration::days(hot as i64);
             for (day, n) in &counts {
                 if hot > 0 && *day < hot_end && lat.get(day).is_some_and(|l| l.verified && l.rows >= *n) {

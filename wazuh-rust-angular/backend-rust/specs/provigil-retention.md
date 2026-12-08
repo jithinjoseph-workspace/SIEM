@@ -1,6 +1,6 @@
 # ProVigil data retention: hot, warm, archive and restore
 
-Status (8 Dec 2026): **R0, R1, R3 and R4 built** in siem-api and the console, and tested end to end against a local ClickHouse and an S3 store with Object Lock. R2 (warm tier) is still a plan.
+Status (8 Dec 2026): **R0 to R4 all built** in siem-api, the console and the installers. Tested end to end against a local ClickHouse and an S3 store with Object Lock; the warm tier against ClickHouse 24.8, the production version.
 
 What is built and where:
 - **R0, day partitions:**
@@ -38,6 +38,15 @@ What is built and where:
   - API: `GET /api/admin/retention`, `PUT /api/admin/retention/{db}` (super admin); `GET /api/siem/retention` (own client, read only);
   - console: **Retention & Archive** page, at `/admin/retention` (archive settings with Test and Save, archived tables, chain state, every client's policy, restores) and `/tenant-admin/retention` (own policy read only, own restores);
   - sizing: the warm-disk and archive-box lines are in the sizing calculator (ProVigil Sizing Calculator 2027 - measured.xlsx).
+- **R2, warm tier:**
+  - the ClickHouse config `provigil-storage.xml` defines the `provigil_tiered` policy: volume `default` on the hot disk (the name must stay `default`: ClickHouse lets a table on the default policy switch only to a policy that keeps that volume) and volume `warm` on the `warm` disk at `/var/lib/clickhouse-warm`;
+    - master in containers: `docker-compose.yml` mounts the file and the warm folder (`CH_WARM_DIR` in `.env`: a second disk's folder, else a Docker volume); `install-cloud.sh` downloads it;
+    - data lake nodes: `install-datalake.sh --warm-dir /mnt/warm` writes the same policy on every node (default folder `/var/lib/clickhouse-warm`); nodes installed before must run the installer again;
+  - warm days: `SIEM_WARM_DAYS` (default 0: no warm tier) or a client's policy (`warm_days` in `retention_policies`);
+  - with warm days, `apply_retention` (`db.rs`) switches `siem_events` and `siem_alerts` to the policy, then sets `TTL … + hot days TO VOLUME 'warm', … + hot + warm days`; rows stay searchable for hot + warm days. Without the policy on the server, the warm days stay on the hot disk (a warning in the log): still searchable, never lost;
+  - the archive pass drops a day after hot + warm days; the day-partition move keeps hot + warm days;
+  - the Retention & Archive page shows warm days per client and disk use per tier (ProVigil data, free, size);
+  - tested (`db::tests::warm_tier_end_to_end`, on demand): the switch, the move of the older days to the warm disk, hot + warm days kept, a second run changing nothing.
 - **Fixed on the way:** with events kept for ever (0 hot days), the archive pass would have dropped every archived day from hot. It now never drops when the hot period is "for ever".
 
 Differences from the plan below:
@@ -48,6 +57,8 @@ Differences from the plan below:
 - **R0 does not move split tables** (`_local` + Distributed) **or tables with a fixed copy path.** They keep deleting by TTL.
 
 Known limits:
+- Once a table uses `provigil_tiered`, `provigil-storage.xml` must stay on every node: without it ClickHouse does not start. Switching warm off removes the move but keeps the policy.
+- `ndr_events` and `ndr_hits` have no warm tier (they are not partitioned by day yet).
 - A restore checks row counts against the manifest, not the file's SHA-256 (ClickHouse reads the file; siem-api never downloads it). The chain state is shown on the page.
 - On a split cluster the restored tables live on the node siem-api's ClickHouse client reaches; search on them works there only.
 - Restored alerts, NDR events and hits are loaded but only events have a search view; the others are reachable by SQL.

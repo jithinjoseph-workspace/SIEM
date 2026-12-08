@@ -1,8 +1,12 @@
 #!/bin/sh
 # ProVigil data lake (PC 2): installs ClickHouse on Ubuntu 22.04/24.04, open only to the master.
 #
-#   sudo ./install-datalake.sh --master-ip 192.168.1.10 [--password-file FILE] [--keep-days 14] [--no-firewall] [--with-valkey] [--joining]
+#   sudo ./install-datalake.sh --master-ip 192.168.1.10 [--password-file FILE] [--keep-days 14] [--no-firewall] [--with-valkey] [--joining] [--warm-dir /mnt/warm]
 #
+# --warm-dir: the warm tier's disk (specs/provigil-retention.md, R2), a second, cheaper disk mounted
+# there; default /var/lib/clickhouse-warm on the main disk. Every data lake node gets the same storage
+# policy, so tables can switch to it on all of them. Run again with it to add or move the warm disk
+# (move the folder's contents first).
 # --joining: one more data lake node of a running system (with --password-file: the same password as
 # the first). It creates no tables: once the master's layout is applied, the master gives it the
 # tables and they fill from the other nodes (specs/provigil-nodes.md, N4d).
@@ -16,7 +20,7 @@
 # a SHA-256 hash in ClickHouse's settings. Run again safely: every step checks what is there.
 set -eu
 
-MASTER_IP=""; PASSWORD_FILE=""; KEEP_DAYS=14; FIREWALL=1; VALKEY=0
+MASTER_IP=""; PASSWORD_FILE=""; KEEP_DAYS=14; FIREWALL=1; VALKEY=0; WARM_DIR=/var/lib/clickhouse-warm
 while [ $# -gt 0 ]; do
     case "$1" in
         --master-ip) MASTER_IP="${2:-}"; shift 2 ;;
@@ -25,6 +29,7 @@ while [ $# -gt 0 ]; do
         --no-firewall) FIREWALL=0; shift ;;
         --with-valkey) VALKEY=1; shift ;;
         --joining) JOINING=1; shift ;;
+        --warm-dir) WARM_DIR="${2:-}"; shift 2 ;;
         *) echo "unknown option $1"; exit 2 ;;
     esac
 done
@@ -39,6 +44,9 @@ die() { echo "[provigil] ERROR: $*" >&2; exit 1; }
 echo "$MASTER_IP" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || die "--master-ip must be the master's IPv4 address"
 for p in $(echo "$MASTER_IP" | tr . ' '); do [ "$p" -le 255 ] || die "--master-ip is not a valid address"; done
 case "$KEEP_DAYS" in ''|*[!0-9]*) die "--keep-days must be a number";; esac
+# an absolute path, no XML or shell specials (it goes into the ClickHouse config)
+echo "$WARM_DIR" | grep -Eq '^/[A-Za-z0-9._/-]+$' || die "--warm-dir must be an absolute path"
+WARM_DIR="${WARM_DIR%/}/"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 FILES="$HERE"; [ -f "$FILES/init.sql" ] || FILES="$HERE/../../../clickhouse"
@@ -75,6 +83,28 @@ cat > /etc/clickhouse-server/config.d/provigil-listen.xml <<'EOF'
 <clickhouse>
     <!-- reachable from the master; the firewall and the user's networks limit who connects -->
     <listen_host>0.0.0.0</listen_host>
+</clickhouse>
+EOF
+# the warm tier: the same policy on every node; the hot volume keeps the name `default` so tables on
+# the default policy may switch to it. Never remove this file once tables use it: ClickHouse would not start.
+mkdir -p "$WARM_DIR"
+chown clickhouse:clickhouse "$WARM_DIR"
+cat > /etc/clickhouse-server/config.d/provigil-storage.xml <<EOF
+<clickhouse>
+    <storage_configuration>
+        <disks>
+            <warm><path>$WARM_DIR</path></warm>
+        </disks>
+        <policies>
+            <provigil_tiered>
+                <volumes>
+                    <default><disk>default</disk></default>
+                    <warm><disk>warm</disk></warm>
+                </volumes>
+                <move_factor>0</move_factor>
+            </provigil_tiered>
+        </policies>
+    </storage_configuration>
 </clickhouse>
 EOF
 if [ -n "$PASSWORD" ]; then

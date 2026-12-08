@@ -235,8 +235,8 @@ pub fn spawn(root: Client) {
             if !pkey.is_empty() && !started {
                 continue;
             }
-            let (events, alerts, _) = crate::retention::days(&policies, &db, 0);
-            let keep = if tbl == TABLES[0] { events } else { alerts };
+            let d = crate::retention::days(&policies, &db, 0);
+            let keep = d.searchable(if tbl == TABLES[0] { d.events } else { d.alerts });
             let keep = if keep == 0 { 3650 } else { keep };
             if let Err(e) = migrate(&root, &db, &tbl, &create, keep).await {
                 warn!("day partitions: {db}.{tbl} not moved yet: {e}");

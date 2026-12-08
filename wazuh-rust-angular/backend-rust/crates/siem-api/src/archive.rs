@@ -47,7 +47,7 @@ fn now_ms() -> u64 {
     Utc::now().timestamp_millis() as u64
 }
 
-fn sql_str(s: &str) -> String {
+pub(crate) fn sql_str(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
@@ -65,7 +65,7 @@ pub struct Config {
 }
 
 impl Config {
-    fn target(&self) -> Target {
+    pub(crate) fn target(&self) -> Target {
         Target { endpoint: self.endpoint.trim_end_matches('/').into(), region: self.region.clone(), bucket: self.bucket.clone(), access_key: self.access_key.clone(), secret_key: self.secret.clone() }
     }
 }
@@ -83,6 +83,16 @@ async fn config_with(c: &clickhouse::Client) -> Option<Config> {
     let (endpoint, region, bucket, access_key, secret, archive_days, enabled) =
         c.query(&q).fetch_optional::<(String, String, String, String, String, u32, u8)>().await.ok().flatten()?;
     Some(Config { endpoint, region, bucket, access_key, secret: crate::secrets::open(&secret), archive_days, enabled: enabled == 1 })
+}
+
+/// The stored settings (restore.rs reads the files with them).
+pub async fn current(root: &clickhouse::Client) -> Option<Config> {
+    config_with(root).await.filter(|c| !c.bucket.is_empty())
+}
+
+/// (archiving on, the archive period) for the retention views.
+pub async fn settings_summary(root: &clickhouse::Client) -> (bool, u32) {
+    config_with(root).await.map(|c| (c.enabled, c.archive_days)).unwrap_or((false, 365))
 }
 
 /// The extra hot days while archiving is on (db.rs `apply_retention`).
@@ -231,9 +241,9 @@ async fn last_chain(state: &AppState, db: &str) -> String {
 }
 
 /// Archives one day as `version` (a later free version when that key is already taken).
-async fn archive_day(state: &AppState, cfg: &Config, db: &str, tbl: &str, clock: Clock, day: NaiveDate, mut version: u16) -> Result<(), String> {
+async fn archive_day(state: &AppState, cfg: &Config, archive_days: u32, db: &str, tbl: &str, clock: Clock, day: NaiveDate, mut version: u16) -> Result<(), String> {
     let t = cfg.target();
-    let until = retain_until(day, cfg.archive_days);
+    let until = retain_until(day, archive_days);
     // a key left by an interrupted run is locked: it cannot be replaced, the next version is used
     let mut key = object_key(db, tbl, day, version);
     while t.head(&key).await?.is_some() {
@@ -321,9 +331,8 @@ async fn tables(state: &AppState) -> Vec<(String, String, Clock, bool, bool)> {
         .collect()
 }
 
-/// The hot days of a table.
-fn hot_days(tbl: &str) -> u32 {
-    let (events, alerts) = crate::db::retention_days();
+/// The hot days of a table, with the client's events and alerts days.
+fn hot_days(tbl: &str, events: u32, alerts: u32) -> u32 {
     match tbl {
         "siem_events" => events,
         "siem_alerts" => alerts,
@@ -356,8 +365,10 @@ async fn pass(state: &AppState, force: bool) {
     }
     let mut complete = true;
     let last_closed = (now - CDuration::hours(24 + GRACE_HOURS)).date_naive();
-    let first = now.date_naive() - CDuration::days(cfg.archive_days as i64);
+    let policies = crate::retention::policies(state.db.root()).await;
     for (db, tbl, clock, by_day, distributed) in tables(state).await {
+        let (events, alerts, archive_days) = crate::retention::days(&policies, &db, cfg.archive_days);
+        let first = now.date_naive() - CDuration::days(archive_days as i64);
         let since = day_filter(clock, first).split(" AND ").next().unwrap_or("1").to_string();
         let counts: Vec<(String, u64)> = state
             .db
@@ -372,7 +383,7 @@ async fn pass(state: &AppState, force: bool) {
         let todo = due(&counts, &done, first, last_closed);
         let mut st = TableStatus { db: db.clone(), tbl: tbl.clone(), pending_days: todo.len(), last_error: String::new(), last_run: now_ms() };
         for (day, version) in todo {
-            match archive_day(state, &cfg, &db, &tbl, clock, day, version).await {
+            match archive_day(state, &cfg, archive_days, &db, &tbl, clock, day, version).await {
                 Ok(()) => st.pending_days -= 1,
                 Err(e) => {
                     warn!("archive: {db}.{tbl} {day}: {e}");
@@ -384,9 +395,10 @@ async fn pass(state: &AppState, force: bool) {
         // archived and verified days past their hot period leave the hot disk
         if by_day && !distributed {
             let lat = latest(state, &db, &tbl).await;
-            let hot_end = now.date_naive() - CDuration::days(hot_days(&tbl) as i64);
+            let hot = hot_days(&tbl, events, alerts);
+            let hot_end = now.date_naive() - CDuration::days(hot as i64);
             for (day, n) in &counts {
-                if *day < hot_end && lat.get(day).is_some_and(|l| l.verified && l.rows >= *n) {
+                if hot > 0 && *day < hot_end && lat.get(day).is_some_and(|l| l.verified && l.rows >= *n) {
                     let sql = provigil_common::ddl::on_cluster(format!("ALTER TABLE `{db}`.`{tbl}` DROP PARTITION ID '{}'", day.format("%Y%m%d")));
                     if let Err(e) = state.db.root().query(&sql).execute().await {
                         warn!("archive: {db}.{tbl} {day} not dropped from the hot disk: {e}");
@@ -442,8 +454,12 @@ async fn sweep(state: &AppState, cfg: &Config) {
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(120)).await;
+        let mut first = true;
         loop {
             if state.db.is_connected() {
+                // restores past their date go even while archiving is off
+                crate::restore::expire(&state, first).await;
+                first = false;
                 pass(&state, false).await;
             }
             tokio::time::sleep(PASS_EVERY).await;
@@ -743,6 +759,19 @@ mod tests {
         assert!(t.delete_version(&key, &vid).await.is_err(), "a locked version was deleted");
         let mvid = t.put_locked(&format!("{db}/manifest/x.json"), b"{}".to_vec(), &until).await.unwrap();
         assert!(t.delete_version(&format!("{db}/manifest/x.json"), &mvid).await.is_err());
+
+        // R3: the day restored into its own table, a column added since the export gets its default
+        root.query(&format!("ALTER TABLE {db}.siem_events ADD COLUMN extra String DEFAULT 'new'")).execute().await.unwrap();
+        root.query(&crate::restore::create_sql(db, "siem_events", "0123456789ab")).execute().await.unwrap();
+        let dest = format!("`{db}`.`{}`", crate::restore::events_table("0123456789ab"));
+        root.query(&crate::restore::load_sql(&dest, &t, &env("PV_S3_FROM_CH"), &key)).execute().await.unwrap();
+        let (n, extra): (u64, String) = root.query(&format!("SELECT count(), any(extra) FROM {dest}")).fetch_one().await.unwrap();
+        assert_eq!((n, extra.as_str()), (2000, "new"));
+        let ttl: String = root.query("SELECT create_table_query FROM system.tables WHERE database = ? AND name = 'siem_events_restored_0123456789ab'").bind(db).fetch_one().await.unwrap();
+        assert!(!ttl.contains(" TTL "), "{ttl}");
+        // the manifest lookup binds the table list as an array
+        let has: u8 = root.query("SELECT has(?, 'siem_events')").bind(vec!["siem_alerts".to_string(), "siem_events".to_string()]).fetch_one().await.unwrap();
+        assert_eq!(has, 1);
         root.query(&format!("DROP DATABASE {db}")).execute().await.unwrap();
     }
 

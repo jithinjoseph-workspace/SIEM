@@ -229,12 +229,13 @@ pub fn spawn(root: Client) {
             .fetch_all::<(String, String, String, String)>()
             .await
             .unwrap_or_default();
-        let (events, alerts) = crate::db::retention_days();
+        let policies = crate::retention::policies(&root).await;
         for (db, tbl, create, pkey) in rows {
             let started = state(&root, &db, &tbl).await.is_some_and(|s| s.0 == "swapping" || s.0 == "swapped");
             if !pkey.is_empty() && !started {
                 continue;
             }
+            let (events, alerts, _) = crate::retention::days(&policies, &db, 0);
             let keep = if tbl == TABLES[0] { events } else { alerts };
             let keep = if keep == 0 { 3650 } else { keep };
             if let Err(e) = migrate(&root, &db, &tbl, &create, keep).await {

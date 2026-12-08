@@ -416,7 +416,9 @@ pub async fn apply_retention(root: &Client) {
     let (events, alerts) = retention_days();
     // while archiving is on, the archive drops archived days; the TTL only backs it up later
     let margin = crate::archive::hot_margin(root).await;
-    let (events, alerts) = (if events == 0 { 0 } else { events + margin }, if alerts == 0 { 0 } else { alerts + margin });
+    let plus = |d: u32| if d == 0 { 0 } else { d + margin };
+    // a client's own policy (retention.rs) wins over the global days
+    let policies = crate::retention::policies(root).await;
     let rows = root
         // a split table's data and retention are in its `_local` table (provigil_common::ddl)
         .query("SELECT database, name, create_table_query FROM system.tables WHERE name IN ('siem_events', 'siem_alerts', 'siem_events_local', 'siem_alerts_local') AND engine != 'Distributed' AND (database = ? OR startsWith(database, 'ndr_'))")
@@ -429,11 +431,8 @@ pub async fn apply_retention(root: &Client) {
     };
     let mut changed = 0;
     for (db, table, create) in &rows {
-        let days = if table.starts_with("siem_events") {
-            events
-        } else {
-            alerts
-        };
+        let (e, a, _) = crate::retention::days(&policies, db, 0);
+        let days = plus(if table.starts_with("siem_events") { e } else { a });
         if let Some(sql) = retention_sql(db, table, days, create) {
             match run_ddl(&root, &sql).await {
                 Ok(()) => changed += 1,
@@ -441,7 +440,7 @@ pub async fn apply_retention(root: &Client) {
             }
         }
     }
-    info!("Retention: events {events} days, alerts {alerts} days (0 = kept for ever); {changed} of {} table(s) changed", rows.len());
+    info!("Retention: events {} days, alerts {} days by default (0 = kept for ever), {} client policies; {changed} of {} table(s) changed", plus(events), plus(alerts), policies.len(), rows.len());
 }
 
 /// A Replicated* table whose Keeper metadata is gone (Keeper started over, as on
@@ -1698,22 +1697,27 @@ impl ClickHouseDb {
         limit: usize,
         source: &str,
         q: &str,
+        restore: Option<(&str, &str)>,
     ) -> Option<Vec<ClickHouseEventRow>> {
         if !self.is_connected() {
             return None;
         }
         // source: the console's filter names ("windowsevent", "fim", "registry"...) against the
-        // stored source ("windows_event", "fim"...); q: an agent ID, a host name or any text
+        // stored source ("windows_event", "fim"...); q: an agent ID, a host name or any text;
+        // restore: (db, id) of a restore from the archive (restore.rs), read instead of the live events
+        let (client, table) = match restore {
+            Some((db, id)) => (self.root().clone(), format!("`{db}`.`{}`", crate::restore::events_table(id))),
+            None => (self.tenant_client(tenant_id), "siem_events".to_string()),
+        };
         let query = format!(
-            "SELECT * FROM siem_events WHERE (? = '' OR positionCaseInsensitive(replaceAll(source, '_', ''), ?) > 0 \
+            "SELECT * FROM {table} WHERE (? = '' OR positionCaseInsensitive(replaceAll(source, '_', ''), ?) > 0 \
              OR (? = 'registry' AND source = 'fim' AND positionCaseInsensitive(message, 'registry') > 0)) \
              AND (? = '' OR agent_id = ? OR positionCaseInsensitive(message, ?) > 0 OR positionCaseInsensitive(raw_metadata, ?) > 0 OR positionCaseInsensitive(location, ?) > 0) \
              ORDER BY timestamp DESC LIMIT {}",
             limit.min(1000)
         );
 
-        match self
-            .tenant_client(tenant_id)
+        match client
             .query(&query)
             .bind(source).bind(source).bind(source)
             .bind(q).bind(q).bind(q).bind(q).bind(q)

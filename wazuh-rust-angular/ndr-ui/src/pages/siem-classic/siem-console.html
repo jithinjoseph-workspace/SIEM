@@ -327,6 +327,10 @@
           <p class="page-head-sub">The raw events your computers send, before any rule: search them or follow them live.</p>
         </div>
       </div>
+      <div *ngIf="restoreId()" class="p-3 mb-3 rounded-lg border border-amber-700 bg-amber-950/40 text-amber-200 text-sm flex items-center gap-3">
+        <span>Showing events restored from the archive (restore {{ restoreId() }}), not live events.</span>
+        <button type="button" class="px-2 py-1 rounded border border-amber-600 text-xs" (click)="backToLive()">Back to live events</button>
+      </div>
       <div class="toolbar">
         <div class="search-box">
           <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>

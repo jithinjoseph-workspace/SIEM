@@ -62,6 +62,8 @@ export class SiemConsole implements OnInit, OnDestroy {
   // Telemetry signals
   selectedSource = signal<string>('all');
   telemetryQuery = signal<string>('');
+  /** ?restore=<id>: the events of a restore from the archive instead of the live ones */
+  restoreId = signal<string>(this.route.snapshot.queryParamMap.get('restore') ?? '');
   selectedRawEvent = signal<RawEvent | null>(null);
   autoRefreshTelemetry = signal<boolean>(true);
 
@@ -220,10 +222,16 @@ export class SiemConsole implements OnInit, OnDestroy {
   }
 
   loadRawEvents() {
-    this.siemService.getRawEvents(150, this.selectedSource(), this.telemetryQuery()).subscribe({
+    this.siemService.getRawEvents(150, this.selectedSource(), this.telemetryQuery(), this.restoreId()).subscribe({
       next: (data) => this.rawEvents.set(data),
       error: (e) => console.warn('Could not fetch raw events', e)
     });
+  }
+
+  backToLive() {
+    this.restoreId.set('');
+    this.router.navigate([], { queryParams: { restore: null }, queryParamsHandling: 'merge' });
+    this.loadRawEvents();
   }
 
   openRawEventDetails(event: RawEvent) {

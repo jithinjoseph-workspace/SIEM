@@ -1,0 +1,129 @@
+<div class="p-6 space-y-6 text-slate-200">
+  <div>
+    <h1 class="text-2xl font-bold text-white">Retention &amp; Archive</h1>
+    <p class="text-sm text-slate-400">How long data stays searchable on the hot disk, how long it is kept in the locked archive, and restores of archived days.</p>
+  </div>
+
+  <div *ngIf="error()" class="p-4 rounded-xl border border-rose-800 bg-rose-950/40 text-rose-300 text-sm">{{ error() }}</div>
+  <div *ngIf="note()" class="p-4 rounded-xl border border-emerald-800 bg-emerald-950/40 text-emerald-300 text-sm">{{ note() }}</div>
+
+  <!-- archive settings (super admin) -->
+  <div *ngIf="admin" class="p-4 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
+    <div class="flex items-center gap-3">
+      <div class="text-sm font-semibold text-white">Archive store</div>
+      <span class="px-2 py-0.5 rounded text-xs" [class.bg-emerald-900]="archive()?.enabled" [class.text-emerald-300]="archive()?.enabled" [class.bg-slate-800]="!archive()?.enabled">{{ archive()?.enabled ? 'archiving on' : 'archiving off' }}</span>
+    </div>
+    <p class="text-xs text-slate-400">S3-compatible storage with Object Lock. Each closed day is written as a locked file (COMPLIANCE mode) and checked; archived days leave the hot disk after their hot period. While archiving is on, the hot copy is still dropped {{ archive()?.backstop_days ?? 14 }} days later if the archive could not take it.</p>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+      <label class="space-y-1"><span class="text-slate-400 text-xs">Endpoint</span>
+        <input class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="form.endpoint" placeholder="https://archive.local:9000"></label>
+      <label class="space-y-1"><span class="text-slate-400 text-xs">Region</span>
+        <input class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="form.region"></label>
+      <label class="space-y-1"><span class="text-slate-400 text-xs">Bucket</span>
+        <input class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="form.bucket"></label>
+      <label class="space-y-1"><span class="text-slate-400 text-xs">Access key</span>
+        <input class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="form.access_key" autocomplete="off"></label>
+      <label class="space-y-1"><span class="text-slate-400 text-xs">Secret key {{ archive()?.has_secret ? '(stored: empty keeps it)' : '' }}</span>
+        <input type="password" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="form.secret_key" autocomplete="new-password"></label>
+      <label class="space-y-1"><span class="text-slate-400 text-xs">Archive period (days, default for every client)</span>
+        <input type="number" min="1" max="3650" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="form.archive_days"></label>
+    </div>
+    <div class="flex flex-wrap items-center gap-3 text-sm">
+      <label class="flex items-center gap-2"><input type="checkbox" [(ngModel)]="form.enabled"> Archiving on</label>
+      <button type="button" class="px-3 py-1.5 rounded border border-slate-700" [disabled]="busy()" (click)="testArchive()">Test</button>
+      <button type="button" class="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white" [disabled]="busy()" (click)="saveArchive()">Save</button>
+    </div>
+  </div>
+
+  <!-- archive state (super admin) -->
+  <div *ngIf="admin && archive()" class="rounded-xl border border-slate-800 overflow-x-auto">
+    <div class="p-3 flex items-center gap-3 text-sm">
+      <span class="font-semibold text-white">Archived tables</span>
+      <span *ngIf="chain() as c" class="px-2 py-0.5 rounded text-xs" [class.bg-emerald-900]="c.chain_ok" [class.text-emerald-300]="c.chain_ok" [class.bg-rose-900]="!c.chain_ok" [class.text-rose-300]="!c.chain_ok">
+        {{ c.chain_ok ? 'hash chain unbroken' : 'hash chain broken at ' + c.broken.length + ' file(s)' }}</span>
+    </div>
+    <table class="w-full text-sm">
+      <thead class="bg-slate-900 text-slate-400 text-xs uppercase">
+        <tr><th class="text-left p-3">Client</th><th class="text-left p-3">Table</th><th class="text-right p-3">Files</th><th class="text-right p-3">Size</th><th class="text-left p-3">Last day</th><th class="text-right p-3">Pending days</th><th class="text-left p-3">Problem</th></tr>
+      </thead>
+      <tbody>
+        <tr *ngIf="!archive().tables.length"><td colspan="7" class="p-4 text-slate-500">Nothing archived yet.</td></tr>
+        <tr *ngFor="let t of archive().tables" class="border-t border-slate-800">
+          <td class="p-3">{{ t.db }}</td><td class="p-3">{{ t.table }}</td>
+          <td class="p-3 text-right">{{ t.files }}</td><td class="p-3 text-right">{{ gb(t.bytes) }}</td>
+          <td class="p-3">{{ t.last_day }}</td><td class="p-3 text-right">{{ t.pending_days }}</td>
+          <td class="p-3 text-xs" [class.text-rose-300]="t.last_error || t.unverified">{{ t.last_error || (t.unverified ? t.unverified + ' file(s) not verified' : '') }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- policies -->
+  <div *ngIf="retention() as r" class="rounded-xl border border-slate-800 overflow-x-auto">
+    <div class="p-3 text-sm">
+      <span class="font-semibold text-white">Retention</span>
+      <span class="text-slate-400 text-xs ml-2">Defaults: events {{ days(r.defaults.events_days) }}, alerts {{ days(r.defaults.alerts_days) }} hot; archive {{ r.defaults.archive_days }} days{{ r.defaults.archive_enabled ? '' : ' (archiving off)' }}.
+        <ng-container *ngIf="admin">An empty field keeps the default; 0 hot days keeps data for ever.</ng-container></span>
+    </div>
+    <table class="w-full text-sm">
+      <thead class="bg-slate-900 text-slate-400 text-xs uppercase">
+        <tr><th class="text-left p-3">Client</th><th class="text-left p-3">Events hot</th><th class="text-left p-3">Alerts hot</th><th class="text-left p-3">Archive</th><th *ngIf="admin" class="p-3"><span class="sr-only">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let c of r.clients" class="border-t border-slate-800">
+          <td class="p-3">{{ c.db }}</td>
+          <ng-container *ngIf="admin; else readOnly">
+            <td class="p-3"><input type="number" min="0" class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="edits[c.db].events_days" [placeholder]="r.defaults.events_days" [attr.aria-label]="'Events hot days of ' + c.db"></td>
+            <td class="p-3"><input type="number" min="0" class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="edits[c.db].alerts_days" [placeholder]="r.defaults.alerts_days" [attr.aria-label]="'Alerts hot days of ' + c.db"></td>
+            <td class="p-3"><input type="number" min="1" class="w-24 bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="edits[c.db].archive_days" [placeholder]="r.defaults.archive_days" [attr.aria-label]="'Archive days of ' + c.db"></td>
+            <td class="p-3"><button type="button" class="px-3 py-1 rounded border border-slate-700 text-xs" (click)="savePolicy(c.db)">Save</button></td>
+          </ng-container>
+          <ng-template #readOnly>
+            <td class="p-3">{{ days(c.events_days) }}</td><td class="p-3">{{ days(c.alerts_days) }}</td><td class="p-3">{{ c.archive_days }} days</td>
+          </ng-template>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- restores -->
+  <div class="p-4 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
+    <div class="text-sm font-semibold text-white">Restore from the archive</div>
+    <p class="text-xs text-slate-400">Archived days are loaded into their own tables, separate from live data, and kept {{ restores()?.keep_days ?? 14 }} days. One restore reads at most {{ restores()?.max_gb ?? 100 }} GB of archive files and at most 366 days.</p>
+    <div class="flex flex-wrap items-end gap-3 text-sm">
+      <label *ngIf="admin" class="space-y-1"><span class="block text-slate-400 text-xs">Client</span>
+        <select class="bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="ask.db">
+          <option *ngFor="let c of retention()?.clients" [value]="c.db">{{ c.db }}</option>
+        </select></label>
+      <label class="space-y-1"><span class="block text-slate-400 text-xs">From</span>
+        <input type="date" class="bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="ask.from"></label>
+      <label class="space-y-1"><span class="block text-slate-400 text-xs">To</span>
+        <input type="date" class="bg-slate-950 border border-slate-700 rounded px-2 py-1" [(ngModel)]="ask.to"></label>
+      <fieldset class="flex items-center gap-3">
+        <legend class="sr-only">Tables</legend>
+        <label *ngFor="let t of tables" class="flex items-center gap-1"><input type="checkbox" [(ngModel)]="ask.tables[t]"> {{ t }}</label>
+      </fieldset>
+      <button type="button" class="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white" [disabled]="!ask.from || !ask.to" (click)="startRestore()">Restore</button>
+    </div>
+    <table class="w-full text-sm">
+      <thead class="text-slate-400 text-xs uppercase">
+        <tr><th class="text-left p-2">Id</th><th class="text-left p-2">Client</th><th class="text-left p-2">Days</th><th class="text-left p-2">Tables</th><th class="text-right p-2">Rows</th><th class="text-left p-2">State</th><th class="text-left p-2">By</th><th class="text-left p-2">Until</th><th class="p-2"><span class="sr-only">Actions</span></th></tr>
+      </thead>
+      <tbody>
+        <tr *ngIf="!restores()?.restores?.length"><td colspan="9" class="p-3 text-slate-500">No restores.</td></tr>
+        <tr *ngFor="let x of restores()?.restores" class="border-t border-slate-800">
+          <td class="p-2 font-mono text-xs">{{ x.id }}</td><td class="p-2">{{ x.db }}</td>
+          <td class="p-2">{{ x.from_day }} – {{ x.to_day }}</td><td class="p-2 text-xs">{{ x.tbls }}</td>
+          <td class="p-2 text-right">{{ x.rows | number }}</td>
+          <td class="p-2"><span [class.text-emerald-400]="x.status === 'ready'" [class.text-rose-300]="x.status === 'failed'" [class.text-amber-300]="x.status === 'running'" [title]="x.error">{{ x.status }}</span>
+            <div *ngIf="x.error" class="text-[11px] text-rose-300">{{ x.error }}</div></td>
+          <td class="p-2">{{ x.requested_by }}</td><td class="p-2 text-xs">{{ x.expires_at }}</td>
+          <td class="p-2 whitespace-nowrap">
+            <a *ngIf="x.status === 'ready' && x.tbls.includes('siem_events')" class="text-sky-400 text-xs mr-3" [routerLink]="['/analyst/siem-classic/console/telemetry']" [queryParams]="{ restore: x.id }">Search events</a>
+            <button *ngIf="x.status === 'ready' || x.status === 'failed'" type="button" class="px-2 py-1 rounded border border-slate-700 text-xs" (click)="removeRestore(x.id)">Remove</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>

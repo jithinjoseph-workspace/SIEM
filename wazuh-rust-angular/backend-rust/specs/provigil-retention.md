@@ -1,6 +1,6 @@
 # ProVigil data retention: hot, warm, archive and restore
 
-Status (8 Dec 2026): **R0 and R1 built** in siem-api and tested end to end against a local ClickHouse and an S3 store with Object Lock. R2, R3 and R4 are still plans.
+Status (8 Dec 2026): **R0, R1, R3 and R4 built** in siem-api and the console, and tested end to end against a local ClickHouse and an S3 store with Object Lock. R2 (warm tier) is still a plan.
 
 What is built and where:
 - **R0, day partitions:**
@@ -24,6 +24,22 @@ What is built and where:
   The local ClickHouse is 26.9; production runs 24.8.
 - **Archive box candidate:** Versity S3 Gateway (Apache-2.0) passed this test, Object Lock included. MinIO images are no longer published on Docker Hub.
 
+- **R3, restore** (`restore.rs`):
+  - a restore names a client, tables and a range of days (at most 366 days and `ARCHIVE_RESTORE_MAX_GB` of files, default 100 GB; one running restore per client);
+  - each day's newest file is read by ClickHouse from the store into `{table}_restored_{id}` in the client's database: the live table's columns and day partitions, never its TTL; a column added since the export gets its default;
+  - each file's row count must match the manifest, or the restore fails and its tables are dropped;
+  - a restore is kept `ARCHIVE_RESTORE_DAYS` (default 14), then dropped by the archive loop (even while archiving is off); a restore cut short by a restart is marked failed;
+  - `archive_restores` records who restored what and when (the audit record);
+  - API: `POST /api/siem/archive/restore`, `GET /api/siem/archive/restores`, `DELETE /api/siem/archive/restores/{id}`; a super admin restores any client, a tenant admin only their own;
+  - search: `GET /api/events?restore={id}` searches a restore's events instead of live events; the console's Telemetry page opens it from the restore list.
+- **R4, per-client policies** (`retention.rs`):
+  - `retention_policies`: events hot days, alerts hot days and archive days per client database; an empty value keeps the global one;
+  - used by the hot TTL (`db.rs`, `apply_retention`), the archive pass (first day, lock date, hot drop) and the day-partition move;
+  - API: `GET /api/admin/retention`, `PUT /api/admin/retention/{db}` (super admin); `GET /api/siem/retention` (own client, read only);
+  - console: **Retention & Archive** page, at `/admin/retention` (archive settings with Test and Save, archived tables, chain state, every client's policy, restores) and `/tenant-admin/retention` (own policy read only, own restores);
+  - sizing: the warm-disk and archive-box lines are in the sizing calculator (ProVigil Sizing Calculator 2027 - measured.xlsx).
+- **Fixed on the way:** with events kept for ever (0 hot days), the archive pass would have dropped every archived day from hot. It now never drops when the hot period is "for ever".
+
 Differences from the plan below:
 - **siem-api drops a hot day itself,** once it is archived and verified. The hot TTL stays only as a backstop, 14 days later, so a broken archive never silently loses data.
 - **A key left by an interrupted run is locked and cannot be replaced,** so the next version number is used. The orphan file stays locked until its date.
@@ -32,6 +48,9 @@ Differences from the plan below:
 - **R0 does not move split tables** (`_local` + Distributed) **or tables with a fixed copy path.** They keep deleting by TTL.
 
 Known limits:
+- A restore checks row counts against the manifest, not the file's SHA-256 (ClickHouse reads the file; siem-api never downloads it). The chain state is shown on the page.
+- On a split cluster the restored tables live on the node siem-api's ClickHouse client reaches; search on them works there only.
+- Restored alerts, NDR events and hits are loaded but only events have a search view; the others are reachable by SQL.
 - R0 can repeat a few seconds of rows if siem-api stops between the final copy after the swap and its progress row.
 - The store must be reachable at the same address from siem-api and from ClickHouse (for the read-back). Otherwise files are archived but marked "not verified", and are not dropped from hot.
 

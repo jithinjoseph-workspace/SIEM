@@ -35,6 +35,8 @@ pub mod licence_issue;
 pub mod log_intake;
 pub mod microsoft;
 pub mod archive;
+pub mod restore;
+pub mod retention;
 pub mod day_partitions;
 pub mod s3;
 pub mod support;
@@ -516,6 +518,8 @@ async fn main() {
     deploy_tokens::load(&state).await;
     microsoft::load(&state).await;
     archive::load(&state).await;
+    restore::load(&state).await;
+    retention::load(&state).await;
     endpoint_policy::load(&state).await;
 
     // Tenants come from the shared auth-service registry (ndr.tenants).
@@ -1160,6 +1164,12 @@ async fn main() {
         .route("/api/admin/archive", get(archive::get_config).put(archive::put_config))
         .route("/api/admin/archive/test", post(archive::test))
         .route("/api/admin/archive/manifest", get(archive::manifest))
+        .route("/api/admin/retention", get(retention::list))
+        .route("/api/admin/retention/:db", put(retention::put))
+        .route("/api/siem/retention", get(retention::mine))
+        .route("/api/siem/archive/restore", post(restore::start))
+        .route("/api/siem/archive/restores", get(restore::list))
+        .route("/api/siem/archive/restores/:id", delete(restore::remove))
         .route("/api/admin/version", get(updates::version))
         .route("/api/admin/apply-update", post(updates::apply))
         .route("/api/cluster/tokens", post(nodes::create_token))
@@ -2347,6 +2357,8 @@ struct EventsQuery {
     limit: Option<usize>,
     source: Option<String>,
     q: Option<String>,
+    /// a restore id (restore.rs): search that restore's events
+    restore: Option<String>,
 }
 
 async fn get_events(
@@ -2367,11 +2379,23 @@ async fn get_events(
     if state.db.is_connected() {
         let source = if is_all_source { String::new() } else { params.source.clone().unwrap_or_default().to_lowercase() };
         let q = params.q.as_deref().unwrap_or("").trim().chars().take(200).collect::<String>();
-        if let Some(ch_rows) = state.db.fetch_events(&scope, limit, &source, &q).await {
-            if !ch_rows.is_empty() || !source.is_empty() || !q.is_empty() {
+        let restore = match params.restore.as_deref().filter(|r| !r.is_empty()) {
+            Some(id) => match crate::restore::db_of(&state, &ctx, id).await {
+                Some(db) => Some((db, id.to_string())),
+                None => return Json(Vec::new()),
+            },
+            None => None,
+        };
+        let restore_ref = restore.as_ref().map(|(db, id)| (db.as_str(), id.as_str()));
+        if let Some(ch_rows) = state.db.fetch_events(&scope, limit, &source, &q, restore_ref).await {
+            if !ch_rows.is_empty() || !source.is_empty() || !q.is_empty() || restore.is_some() {
                 let events: Vec<RawEvent> = ch_rows.into_iter().map(|r| r.to_raw_event()).collect();
                 return Json(events);
             }
+        }
+        if restore.is_some() {
+            // never the live events in place of an expired or unknown restore
+            return Json(Vec::new());
         }
     }
 

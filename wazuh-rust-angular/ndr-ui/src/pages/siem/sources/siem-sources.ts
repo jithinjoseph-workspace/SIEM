@@ -23,6 +23,17 @@ interface IngestSource {
   created_at: string;
 }
 
+/** The Microsoft 365 connector (Microsoft Graph): its settings and each log's state. */
+interface MsConnector {
+  configured:   boolean;
+  azure_tenant: string;
+  client_id:    string;
+  has_secret:   boolean;
+  enabled:      boolean;
+  permissions:  string[];
+  sources: { source: string; cursor: string; last_ok: number; last_error: string; fetched: number }[];
+}
+
 /**
  * The tenant's log sources: its ProVigil agents and syslog devices, with their
  * real event rate. Sources are added by deploying an agent, registering a
@@ -48,6 +59,11 @@ export class SiemSources implements OnInit {
   created     = signal<{ key: string; name: string } | null>(null);
   ingestError = signal<string | null>(null);
   readonly host = location.hostname;
+  /** Microsoft 365 connector: shown to tenant admins (the server refuses others). */
+  ms        = signal<MsConnector | null>(null);
+  msForm    = { azure_tenant: '', client_id: '', client_secret: '', enabled: true };
+  msBusy    = signal(false);
+  msMessage = signal<{ ok: boolean; text: string } | null>(null);
 
   readonly PlusIcon    = Plus;
   readonly RadioIcon   = Radio;
@@ -58,7 +74,7 @@ export class SiemSources implements OnInit {
 
   constructor(private http: HttpClient) {}
 
-  ngOnInit() { this.load(); this.loadIngest(); }
+  ngOnInit() { this.load(); this.loadIngest(); this.loadMs(); }
 
   load() {
     this.loading.set(true);
@@ -92,6 +108,53 @@ export class SiemSources implements OnInit {
   revoke(src: IngestSource) {
     if (!confirm(`Revoke the key of "${src.name}"? That source stops being able to send logs.`)) return;
     this.http.delete(`/api/siem/ingest-keys/${encodeURIComponent(src.source_id)}`).subscribe({ next: () => this.loadIngest() });
+  }
+
+  loadMs() {
+    this.http.get<MsConnector>('/api/siem/connectors/microsoft').subscribe({
+      next: res => {
+        this.ms.set(res);
+        this.msForm = { azure_tenant: res.azure_tenant, client_id: res.client_id, client_secret: '', enabled: res.configured ? res.enabled : true };
+      },
+      error: () => this.ms.set(null),
+    });
+  }
+
+  private msError(e: any, fallback: string) {
+    this.msBusy.set(false);
+    this.msMessage.set({ ok: false, text: e?.error?.error || fallback });
+  }
+
+  testMs() {
+    this.msBusy.set(true);
+    this.msMessage.set(null);
+    this.http.post<{ ok: boolean; sign_in: string; sources: { source: string; ok: boolean; error: string }[] }>('/api/siem/connectors/microsoft/test', this.msForm).subscribe({
+      next: r => {
+        this.msBusy.set(false);
+        const bad = r.sources.filter(s => !s.ok).map(s => `${this.msSourceLabel(s.source)}: ${s.error}`);
+        const text = r.sign_in !== 'ok' ? `Sign-in failed: ${r.sign_in}` : r.ok ? 'Sign-in and all three logs readable.' : `Signed in, but ${bad.join('; ')}`;
+        this.msMessage.set({ ok: r.ok, text });
+      },
+      error: e => this.msError(e, 'The test could not run'),
+    });
+  }
+
+  saveMs() {
+    this.msBusy.set(true);
+    this.msMessage.set(null);
+    this.http.put('/api/siem/connectors/microsoft', this.msForm).subscribe({
+      next: () => { this.msBusy.set(false); this.msMessage.set({ ok: true, text: 'Saved. The first read starts now; logs show within a few minutes.' }); this.loadMs(); },
+      error: e => this.msError(e, 'The settings could not be saved'),
+    });
+  }
+
+  removeMs() {
+    if (!confirm('Remove the Microsoft 365 connector? Reading stops and the client secret is deleted.')) return;
+    this.http.delete('/api/siem/connectors/microsoft').subscribe({ next: () => { this.msMessage.set(null); this.loadMs(); } });
+  }
+
+  msSourceLabel(s: string): string {
+    return ({ signinlogs: 'Entra ID sign-ins', auditlogs: 'Entra ID audit', alerts: 'Defender alerts' } as Record<string, string>)[s] ?? s;
   }
 
   copy(text: string) { navigator.clipboard?.writeText(text); }

@@ -85,7 +85,8 @@ fn logsource_matches(p: &Prepared, event: &NormalizedEvent) -> bool {
             product == "aws" || product.is_empty()
         }
         EventSource::AzureAd => {
-            product == "azure" || product.is_empty()
+            // a service (signinlogs, auditlogs, ...) is the Azure log the rule reads
+            (product == "azure" && (service.is_empty() || event.log_source.as_deref() == Some(service.as_str()))) || product.is_empty()
         }
         EventSource::Okta => {
             product == "okta" || product.is_empty()

@@ -183,6 +183,9 @@ pub fn normalize(v: &Value) -> Option<NormalizedEvent> {
             raw.insert("User".into(), json!(u));
         }
         EventSource::Linux
+    } else if let Some(ms) = v["data"]["microsoft"].as_object() {
+        azure_fields(ms, &mut raw);
+        EventSource::AzureAd
     } else {
         // syslog lines: only keyword rules can match, on the message
         let log = s(&v["full_log"])?;
@@ -200,10 +203,55 @@ pub fn normalize(v: &Value) -> Option<NormalizedEvent> {
     let mut ev = NormalizedEvent::blank();
     ev.event_source = source;
     ev.log_source = s(&v["location"]);
+    if ev.event_source == EventSource::AzureAd {
+        // the Sigma service: signinlogs / auditlogs
+        ev.log_source = s(&v["data"]["microsoft"]["source"]);
+    }
     ev.source_ip = src;
     ev.dest_ip = dst;
     ev.raw = Value::Object(raw);
     Some(ev)
+}
+
+/// A Microsoft Graph sign-in or audit record under the Log Analytics names SigmaHQ's
+/// `product: azure` rules use (`ResultType`, `OperationName`, `DeviceDetail.isCompliant`, ...).
+fn azure_fields(ms: &Map<String, Value>, raw: &mut Map<String, Value>) {
+    let txt = |v: &Value| match v {
+        Value::String(x) => x.clone(),
+        Value::Null => String::new(),
+        o => o.to_string(),
+    };
+    let g = |k: &str| ms.get(k).cloned().unwrap_or(Value::Null);
+    let mut put = |k: &str, v: String| {
+        if !v.is_empty() {
+            raw.insert(k.into(), json!(v));
+        }
+    };
+    if ms.get("source").and_then(Value::as_str) == Some("signinlogs") {
+        let code = g("status")["errorCode"].as_i64().unwrap_or(0);
+        put("ResultType", code.to_string());
+        put("ResultDescription", txt(&g("status")["failureReason"]));
+        put("Status", if code == 0 { "Success".into() } else { "Failure".into() });
+        for (from, to) in [("userPrincipalName", "UserPrincipalName"), ("userDisplayName", "UserDisplayName"), ("appDisplayName", "AppDisplayName"), ("appId", "AppId"),
+                           ("ipAddress", "IPAddress"), ("clientAppUsed", "ClientAppUsed"), ("conditionalAccessStatus", "ConditionalAccessStatus"),
+                           ("riskState", "RiskState"), ("riskLevelDuringSignIn", "RiskLevelDuringSignIn"), ("riskLevelAggregated", "RiskLevelAggregated"),
+                           ("resourceDisplayName", "ResourceDisplayName"), ("authenticationRequirement", "AuthenticationRequirement"), ("userAgent", "UserAgent"),
+                           ("homeTenantId", "HomeTenantId"), ("resourceTenantId", "ResourceTenantId")] {
+            put(to, txt(&g(from)));
+        }
+        put("Location", txt(&g("location")["countryOrRegion"]));
+        put("Username", txt(&g("userPrincipalName")));
+        raw.insert("DeviceDetail".into(), g("deviceDetail"));
+        raw.insert("NetworkLocationDetails".into(), json!(txt(&g("networkLocationDetails"))));
+    } else {
+        for (from, to) in [("activityDisplayName", "OperationName"), ("activityDisplayName", "ActivityDisplayName"), ("category", "Category"), ("result", "Result"),
+                           ("resultReason", "ResultReason"), ("loggedByService", "LoggedByService"), ("operationType", "OperationType")] {
+            put(to, txt(&g(from)));
+        }
+        put("InitiatedBy", txt(&g("initiatedBy")));
+        put("TargetResources", txt(&g("targetResources")));
+        raw.insert("properties".into(), json!({ "message": txt(&g("activityDisplayName")) }));
+    }
 }
 
 /// The ProVigil alert level of a Sigma severity.
@@ -407,6 +455,56 @@ level: medium
         let mut other = ev.clone();
         other["data"]["win"]["eventdata"]["callerProcessName"] = json!("C:\\Windows\\explorer.exe");
         assert!(e.check_for_tenant(&normalize(&other).unwrap(), "default").is_empty());
+    }
+
+    /// SigmaHQ Azure rules on Microsoft connector events: the service picks the log.
+    #[test]
+    fn azure_sign_in_and_audit() {
+        let signin = parse_rule_content("title: Login To Disabled Account
+id: 908655e0-25cf-4ae1-b775-1c8ce9cf43d8
+logsource:
+    product: azure
+    service: signinlogs
+detection:
+    selection:
+        ResultType: 50057
+    condition: selection
+level: medium
+").unwrap();
+        let audit = parse_rule_content("title: Bitlocker Key Retrieval
+id: a0413867-daf3-43dd-9245-734b3a787942
+logsource:
+    product: azure
+    service: auditlogs
+detection:
+    selection:
+        Category: KeyManagement
+        OperationName: Read BitLocker key
+    condition: selection
+level: medium
+").unwrap();
+        let noncompliant = parse_rule_content("title: Non Compliant Device
+id: 4f77e1d7-3982-4ee0-8489-abf2d6b75284
+logsource:
+    product: azure
+    service: signinlogs
+detection:
+    selection:
+        DeviceDetail.isCompliant: 'false'
+    condition: selection
+level: medium
+").unwrap();
+        let mut e = DetectionEngine::new("");
+        e.set_rules(vec![signin, audit, noncompliant], HashMap::new());
+        let ev = |ms: Value| normalize(&json!({ "location": "microsoft:x", "data": { "microsoft": ms } })).unwrap();
+        let s = ev(json!({ "source": "signinlogs", "status": { "errorCode": 50057 }, "deviceDetail": { "isCompliant": true } }));
+        assert_eq!(s.log_source.as_deref(), Some("signinlogs"));
+        let titles = |n: &NormalizedEvent| e.check_for_tenant(n, "default").into_iter().map(|m| m.title).collect::<Vec<_>>();
+        assert_eq!(titles(&s), vec!["Login To Disabled Account"]);
+        let s2 = ev(json!({ "source": "signinlogs", "status": { "errorCode": 0 }, "deviceDetail": { "isCompliant": false } }));
+        assert_eq!(titles(&s2), vec!["Non Compliant Device"]);
+        let a = ev(json!({ "source": "auditlogs", "category": "KeyManagement", "activityDisplayName": "Read BitLocker key", "result": "success" }));
+        assert_eq!(titles(&a), vec!["Bitlocker Key Retrieval"], "an auditlogs rule never reads sign-ins and back");
     }
 
     /// SigmaHQ "WMI Event Subscription" (Sysmon 19/20/21) once matched every Security 4798.

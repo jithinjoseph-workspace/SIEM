@@ -15,6 +15,8 @@ const GITHUB_LINUX_API: &str =
     "https://api.github.com/repos/SigmaHQ/sigma/contents/rules/linux";
 const GITHUB_WINDOWS_API: &str =
     "https://api.github.com/repos/SigmaHQ/sigma/contents/rules/windows";
+const GITHUB_AZURE_API: &str =
+    "https://api.github.com/repos/SigmaHQ/sigma/contents/rules/cloud/azure";
 
 /// Rules permanently blocked from import regardless of DB state.
 pub const GLOBAL_RULE_BLOCKLIST: &[&str] = &[
@@ -60,7 +62,7 @@ pub async fn sync_now(ch: &Client, rules_dir: &str) -> anyhow::Result<usize> {
 // Core fetch + save logic
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Fetch network, linux, and windows rules from SigmaHQ; save new ones to
+/// Fetch network, linux, windows and Azure rules from SigmaHQ; save new ones to
 /// `ndr.sigma_rules` (tenant_id='*', source='community').
 /// Skips rules already in DB to preserve admin enable/disable state.
 pub async fn fetch_and_save(ch: &Client, rules_dir: &str) -> anyhow::Result<usize> {
@@ -81,6 +83,7 @@ pub async fn fetch_and_save(ch: &Client, rules_dir: &str) -> anyhow::Result<usiz
         ("network", GITHUB_NETWORK_API),
         ("linux",   GITHUB_LINUX_API),
         ("windows", GITHUB_WINDOWS_API),
+        ("azure",   GITHUB_AZURE_API),
     ] {
         match collect_yaml_urls(&client, api_url).await {
             Ok(urls) => {

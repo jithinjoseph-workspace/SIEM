@@ -326,3 +326,9 @@ p  { color: rgba(230,237,243,0.5); font-size: 13px; margin: 0; }
 .ingest-input { flex: 1 1 220px; min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(59,130,246,0.3); background: transparent; color: inherit; }
 .ingest-created { display: flex; flex-direction: column; gap: 8px; }
 .snippet { white-space: pre-wrap; word-break: break-all; font-size: 12px; padding: 8px 10px; border-radius: 6px; background: rgba(0,0,0,0.3); border: 1px solid rgba(59,130,246,0.15); margin: 0; }
+
+.ms-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; align-items: end; }
+.ms-form .form-label { display: flex; flex-direction: column; gap: 4px; }
+.ms-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #e6edf3; }
+.ms-ok { color: #3fb950; font-size: 12px; }
+.ms-err { flex-basis: 100%; color: #f85149; font-size: 12px; }

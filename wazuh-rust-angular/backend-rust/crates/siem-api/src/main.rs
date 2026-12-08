@@ -33,6 +33,7 @@ pub mod gateway_api;
 pub mod licence;
 pub mod licence_issue;
 pub mod log_intake;
+pub mod microsoft;
 pub mod support;
 pub mod ueba;
 pub mod updates;
@@ -510,6 +511,7 @@ async fn main() {
     load_agent_registry(&state).await;
     state.agent_keys.load_from(&state.db).await;
     deploy_tokens::load(&state).await;
+    microsoft::load(&state).await;
     endpoint_policy::load(&state).await;
 
     // Tenants come from the shared auth-service registry (ndr.tenants).
@@ -545,6 +547,7 @@ async fn main() {
     updates::spawn();
     ueba::spawn(state.clone());
     log_intake::serve_beats(state.clone());
+    microsoft::spawn(state.clone());
     // security memory: import the cases and triage decisions made before it existed
     org_memory::spawn(state.clone());
     // federated threat swarm (off until the platform admin and a tenant admin opt in)
@@ -1144,6 +1147,8 @@ async fn main() {
         // log intake with ingest keys (Beats has its own port: log_intake::serve_beats)
         .route("/api/siem/ingest-keys", get(log_intake::list_keys).post(log_intake::create_key))
         .route("/api/siem/ingest-keys/:source_id", axum::routing::delete(log_intake::revoke_key))
+        .route("/api/siem/connectors/microsoft", get(microsoft::get_config).put(microsoft::put_config).delete(microsoft::delete_config))
+        .route("/api/siem/connectors/microsoft/test", post(microsoft::test))
         .route("/api/siem/wec", post(log_intake::wec).layer(axum::extract::DefaultBodyLimit::max(log_intake::MAX_BODY)))
         .route("/api/siem/ingest", post(log_intake::rest).layer(axum::extract::DefaultBodyLimit::max(log_intake::MAX_BODY)))
         .route("/api/admin/version", get(updates::version))

@@ -77,6 +77,38 @@
     </div>
   </div>
 
+  <!-- Microsoft 365 connector (tenant admins) -->
+  <div *ngIf="ms() as m" class="ingest-list">
+    <div class="setup-section-label">Microsoft 365 (Entra ID sign-ins and audit, Defender alerts)</div>
+    <p class="muted">Register an app in Entra ID (App registrations → New registration), give it the application permissions
+      <code>{{ m.permissions.join(', ') }}</code> with admin consent, and create a client secret. Sign-in logs need Entra ID P1 or P2.
+      ProVigil reads every 5 minutes; sign-ins and audits get the Azure Sigma rules, Defender alerts become alerts as they are.</p>
+    <div class="ms-form">
+      <label class="form-label">Directory (tenant) ID
+        <input class="ingest-input" [(ngModel)]="msForm.azure_tenant" placeholder="GUID or contoso.onmicrosoft.com" maxlength="100" />
+      </label>
+      <label class="form-label">Application (client) ID
+        <input class="ingest-input" [(ngModel)]="msForm.client_id" placeholder="GUID" maxlength="36" />
+      </label>
+      <label class="form-label">Client secret
+        <input class="ingest-input" type="password" [(ngModel)]="msForm.client_secret" [placeholder]="m.has_secret ? 'stored: leave empty to keep it' : 'secret value'" autocomplete="off" />
+      </label>
+      <label class="ms-check"><input type="checkbox" [(ngModel)]="msForm.enabled" /> Reading on</label>
+    </div>
+    <div class="ingest-form">
+      <button class="btn-refresh" (click)="testMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Test</button>
+      <button class="btn-add" (click)="saveMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Save</button>
+      <button *ngIf="m.configured" class="btn-delete" (click)="removeMs()">Remove</button>
+    </div>
+    <div *ngIf="msMessage() as r" [class]="r.ok ? 'ms-ok' : 'error-banner'">{{ r.text }}</div>
+    <div *ngFor="let s of m.sources" class="ingest-row">
+      <div class="source-status-dot" [class]="s.last_error ? 'status-err' : 'status-ok'"></div>
+      <div class="ingest-name">{{ msSourceLabel(s.source) }}</div>
+      <div class="muted">{{ s.fetched }} read · up to {{ s.cursor || '—' }}<span *ngIf="s.last_ok"> · last success {{ s.last_ok * 1000 | date:'dd MMM HH:mm' }}</span></div>
+      <div *ngIf="s.last_error" class="ms-err">{{ s.last_error }}</div>
+    </div>
+  </div>
+
   <!-- How to add a source -->
   <div *ngIf="showModal()" class="modal-backdrop" (click)="closeModal()">
     <div class="modal" (click)="$event.stopPropagation()">

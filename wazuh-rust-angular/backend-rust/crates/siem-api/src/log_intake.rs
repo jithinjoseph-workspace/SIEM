@@ -86,7 +86,7 @@ async fn source_of(state: &AppState, key: &str) -> Option<Source> {
 }
 
 /// The client may send SIEM logs: the SIEM module in its licence (or its settings).
-fn has_siem(state: &AppState, tenant: &str) -> bool {
+pub(crate) fn has_siem(state: &AppState, tenant: &str) -> bool {
     let t = crate::tenancy::normalize_tenant(tenant);
     let features = crate::licence::features_for(&t).or_else(|| {
         state.tenants.read().unwrap().iter().find(|r| crate::tenancy::normalize_tenant(&r.id) == t).map(|r| r.features.clone())
@@ -353,11 +353,17 @@ fn agent_id(src: &Source) -> String {
 
 fn register(state: &AppState, src: &Source, os: &str) -> String {
     let id = agent_id(src);
-    state.agent_tenants.write().unwrap().insert(id.clone(), src.tenant.clone());
+    register_entry(state, &id, &src.name, &src.tenant, os);
+    id
+}
+
+/// A log source's computer-like entry of its client, kept active (the Microsoft connector too).
+pub(crate) fn register_entry(state: &AppState, id: &str, name: &str, tenant: &str, os: &str) {
+    state.agent_tenants.write().unwrap().insert(id.to_string(), tenant.to_string());
     let mut agents = state.agents.write().unwrap();
-    let a = agents.entry(id.clone()).or_insert_with(|| siem_core::Agent {
-        id: id.clone(),
-        name: src.name.clone(),
+    let a = agents.entry(id.to_string()).or_insert_with(|| siem_core::Agent {
+        id: id.to_string(),
+        name: name.to_string(),
         ip: "any".into(),
         os: os.into(),
         version: "ingest".into(),
@@ -367,7 +373,6 @@ fn register(state: &AppState, src: &Source, os: &str) -> String {
     });
     a.last_keepalive = chrono::Utc::now();
     a.status = siem_core::AgentStatus::Active;
-    id
 }
 
 /// Windows events into the analysis the agents' events go through.

@@ -6,6 +6,9 @@
                  writer once its rows are stored -->
             <async_insert>1</async_insert>
             <wait_for_async_insert>1</wait_for_async_insert>
+            <!-- the event tables are partitioned by day: an agent coming back after months sends
+                 one batch spanning many days (the default refuses more than 100) -->
+            <max_partitions_per_insert_block>1000</max_partitions_per_insert_block>
         </default>
     </profiles>
     <users>

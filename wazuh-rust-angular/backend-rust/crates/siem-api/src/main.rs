@@ -34,6 +34,9 @@ pub mod licence;
 pub mod licence_issue;
 pub mod log_intake;
 pub mod microsoft;
+pub mod archive;
+pub mod day_partitions;
+pub mod s3;
 pub mod support;
 pub mod ueba;
 pub mod updates;
@@ -512,6 +515,7 @@ async fn main() {
     state.agent_keys.load_from(&state.db).await;
     deploy_tokens::load(&state).await;
     microsoft::load(&state).await;
+    archive::load(&state).await;
     endpoint_policy::load(&state).await;
 
     // Tenants come from the shared auth-service registry (ndr.tenants).
@@ -548,6 +552,8 @@ async fn main() {
     ueba::spawn(state.clone());
     log_intake::serve_beats(state.clone());
     microsoft::spawn(state.clone());
+    archive::spawn(state.clone());
+    day_partitions::spawn(state.db.root().clone());
     // security memory: import the cases and triage decisions made before it existed
     org_memory::spawn(state.clone());
     // federated threat swarm (off until the platform admin and a tenant admin opt in)
@@ -1151,6 +1157,9 @@ async fn main() {
         .route("/api/siem/connectors/microsoft/test", post(microsoft::test))
         .route("/api/siem/wec", post(log_intake::wec).layer(axum::extract::DefaultBodyLimit::max(log_intake::MAX_BODY)))
         .route("/api/siem/ingest", post(log_intake::rest).layer(axum::extract::DefaultBodyLimit::max(log_intake::MAX_BODY)))
+        .route("/api/admin/archive", get(archive::get_config).put(archive::put_config))
+        .route("/api/admin/archive/test", post(archive::test))
+        .route("/api/admin/archive/manifest", get(archive::manifest))
         .route("/api/admin/version", get(updates::version))
         .route("/api/admin/apply-update", post(updates::apply))
         .route("/api/cluster/tokens", post(nodes::create_token))

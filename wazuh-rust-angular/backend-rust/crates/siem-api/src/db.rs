@@ -414,6 +414,9 @@ fn retention_sql(db: &str, table: &str, days: u32, create: &str) -> Option<Strin
 /// ClickHouse drops the old rows in the background (one rewrite of the table's parts).
 pub async fn apply_retention(root: &Client) {
     let (events, alerts) = retention_days();
+    // while archiving is on, the archive drops archived days; the TTL only backs it up later
+    let margin = crate::archive::hot_margin(root).await;
+    let (events, alerts) = (if events == 0 { 0 } else { events + margin }, if alerts == 0 { 0 } else { alerts + margin });
     let rows = root
         // a split table's data and retention are in its `_local` table (provigil_common::ddl)
         .query("SELECT database, name, create_table_query FROM system.tables WHERE name IN ('siem_events', 'siem_alerts', 'siem_events_local', 'siem_alerts_local') AND engine != 'Distributed' AND (database = ? OR startsWith(database, 'ndr_'))")
@@ -690,7 +693,9 @@ impl ClickHouseDb {
                 message String,
                 raw_metadata String
             ) ENGINE = MergeTree()
-            ORDER BY (timestamp, agent_id);
+            PARTITION BY toDate(toDateTime(intDiv(timestamp, 1000), 'UTC'))
+            ORDER BY (timestamp, agent_id)
+            SETTINGS ttl_only_drop_parts = 1;
         "#;
 
         // Create siem_alerts table
@@ -713,7 +718,9 @@ impl ClickHouseDb {
                 user String,
                 location String
             ) ENGINE = MergeTree()
-            ORDER BY (rule_level, timestamp);
+            PARTITION BY toDate(toDateTime(intDiv(timestamp, 1000), 'UTC'))
+            ORDER BY (rule_level, timestamp)
+            SETTINGS ttl_only_drop_parts = 1;
         "#;
 
         if let Err(e) = run_ddl(&client, &create_events_sql).await {

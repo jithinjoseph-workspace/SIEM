@@ -47,6 +47,13 @@ describe('agent install commands', () => {
     expect(s.indexOf('ServerCertificateValidationCallback')).toBeLessThan(s.indexOf('Invoke-WebRequest'));
   });
 
+  it('Windows: Sysmon comes from Microsoft with Windows trust, its configuration from the manager', () => {
+    const s = windowsInstallScript(params({ winSysmon: true }));
+    const reset = s.indexOf('ServerCertificateValidationCallback = $null');
+    expect(s.indexOf('/downloads/windows/sysmon.xml')).toBeLessThan(reset);
+    expect(reset).toBeLessThan(s.indexOf('Sysmon.zip'));
+  });
+
   it('Windows: does not enroll and handles no agent key', () => {
     const s = windowsInstallScript(params());
     expect(s).not.toContain('/api/v1/agents/enroll');

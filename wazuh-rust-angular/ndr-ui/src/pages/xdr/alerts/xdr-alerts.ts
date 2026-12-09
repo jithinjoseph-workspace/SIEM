@@ -98,7 +98,7 @@ export class XdrAlerts implements OnInit, OnDestroy {
   }
 
   sourceLabel(s: string): string {
-    return ({ ndr: 'NDR', siem: 'SIEM', corroborated: 'XDR: NDR+SIEM', threat_intel: 'Threat Intel' } as Record<string, string>)[s] ?? s;
+    return ({ ndr: 'NDR', siem: 'SIEM', corroborated: 'XDR incident', threat_intel: 'Threat Intel' } as Record<string, string>)[s] ?? s;
   }
 
   sourceClass(s: string): string {

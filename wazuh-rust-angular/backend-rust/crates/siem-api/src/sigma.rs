@@ -42,7 +42,7 @@ fn common_config() -> provigil_common::clickhouse::ClickHouseConfig {
         url: std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://localhost:8123".into()),
         database: "ndr".into(),
         user: std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into()),
-        password: std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_default(),
+        password: provigil_common::clickhouse::password(),
     }
 }
 

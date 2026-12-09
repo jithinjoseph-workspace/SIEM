@@ -27,7 +27,8 @@ export const homeGuard: CanActivateFn = () => {
 export const xdrGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  if (auth.hasFeature('ndr') && auth.hasFeature('siem')) return true;
+  // the correlation engine works on host alerts alone too; network detections join when NDR is on
+  if (auth.hasFeature('siem')) return true;
   return router.createUrlTree([auth.analystHomeRoute()]);
 };
 

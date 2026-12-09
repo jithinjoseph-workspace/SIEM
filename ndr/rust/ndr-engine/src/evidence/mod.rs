@@ -299,10 +299,10 @@ pub async fn fetch_live_investigation(
 
     let ch_url  = std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://localhost:8123".to_string());
     let ch_user = std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "ndr".to_string());
-    let ch_pass = std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_else(|_| {
+    let ch_pass = provigil_common::clickhouse::password();
+    if ch_pass.is_empty() {
         tracing::error!("CLICKHOUSE_PASSWORD not set");
-        String::new()
-    });
+    }
     let db = tenant_db(tenant_id);
 
     // ── Connection record — best available from either sensor ────────────────
@@ -1006,7 +1006,8 @@ async fn build_evidence_bundle_inner(
     // degrade to a hardcoded, well-known password ("ndr123") instead of
     // failing loudly, which would have quietly used a weak credential in
     // any deployment where this var wasn't wired up correctly.
-    let ch_pass = std::env::var("CLICKHOUSE_PASSWORD")
+    let ch_pass = Some(provigil_common::clickhouse::password())
+        .filter(|p| !p.is_empty())
         .context("CLICKHOUSE_PASSWORD must be set")?;
 
     let db = tenant_db(tenant_id);

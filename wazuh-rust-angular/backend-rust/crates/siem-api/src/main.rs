@@ -81,6 +81,9 @@ pub mod alert_mail;
 pub mod pdf;
 pub mod soar;
 pub mod soar_integrations;
+mod soar_identity;
+mod xdr_engine;
+mod node_tls;
 pub mod tenant_reports;
 // the ProVigil agent's inventory, FIM, SCA, rootcheck and keepalive written to provigil-db
 pub mod log_rotator;
@@ -257,6 +260,11 @@ async fn main() {
     provigil_common::soar::set_block_private_targets(!allow_private);
 
     let (broadcast_tx, _) = broadcast::channel::<Alert>(1000);
+    // The master's node client certificate first: an https:// CLICKHOUSE_URL needs it (E3).
+    provigil_common::clickhouse::tls::set_default_dir(node_tls::dir());
+    if let Err(e) = node_tls::client_identity() {
+        tracing::error!("Node certificates: {e}");
+    }
     wait_for_clickhouse().await;
     let db = ClickHouseDb::init().await;
 
@@ -545,6 +553,8 @@ async fn main() {
     removals::spawn(state.clone());
     // ProVigil nodes (AI and data lake boxes): their tables
     nodes::spawn(state.clone());
+    // the node CA and the master's client certificate for the nodes (specs/provigil-encryption.md, E2)
+    node_tls::spawn();
     // data lake nodes that joined get the tables they lack (N4d)
     nodes::spawn_schema_sync(state.clone());
     // new agents' registry rows in batches (mass enrollment)
@@ -659,6 +669,8 @@ async fn main() {
 
     // Start background NDR <-> SIEM cross-source corroboration worker
     corroboration::spawn_corroboration_worker(state.clone());
+    // XDR correlation (A2-A6); the corroboration above skips clients with it on
+    xdr_engine::spawn(state.clone());
 
     // Start background scheduled Threat Intelligence feed ingestion worker (refreshes external feeds every 60m)
     spawn_threat_intel_feed_scheduler(state.clone());
@@ -1009,6 +1021,13 @@ async fn main() {
         .route("/api/v1/agent/commands", post(queue_agent_command))
         .route("/api/v1/xdr/incidents", get(get_xdr_incidents))
         .route("/api/xdr/alerts", get(xdr::list))
+        .route("/api/xdr/engine/settings", get(xdr_engine::get_settings).put(xdr_engine::put_settings))
+        .route("/api/xdr/entities", get(xdr_engine::list_entities))
+        .route("/api/xdr/entities/:id", put(xdr_engine::put_entity))
+        .route("/api/xdr/exceptions", get(xdr_engine::list_exceptions).post(xdr_engine::add_exception))
+        .route("/api/xdr/exceptions/:id", delete(xdr_engine::delete_exception))
+        .route("/api/xdr/rule-health", get(xdr_engine::rule_health))
+        .route("/api/xdr/incidents/:id", get(xdr_engine::incident))
         .route("/api/tenant/features", get(get_tenant_features_handler))
         .route(
             "/api/v1/tenant/agent-key",
@@ -1176,6 +1195,7 @@ async fn main() {
         .route("/api/cluster/join", post(nodes::join))
         .route("/api/cluster/heartbeat", post(nodes::heartbeat))
         .route("/api/cluster/layout", get(nodes::layout))
+        .route("/api/cluster/cert", post(nodes::cert))
         .route("/api/cluster/nodes", get(nodes::list))
         .route("/api/cluster/nodes/:id", axum::routing::delete(nodes::remove))
         .route("/api/license/generate", post(licence_issue::generate))
@@ -1537,6 +1557,10 @@ async fn main() {
         .route("/api/soar/cases/:id/attachments", post(case_detail::add_attachment).layer(axum::extract::DefaultBodyLimit::max(15 * 1024 * 1024)))
         .route("/api/soar/cases/:id/attachments/:att", get(case_detail::get_attachment))
         .route("/api/soar/cases/:id/status", put(soar::update_case_status))
+        .route("/api/soar/cases/:id/ticket", post(soar::create_ticket))
+        .route("/api/v1/soar/email-quarantine", get(soar_identity::list))
+        .route("/api/v1/soar/email-quarantine/:id/restore", post(soar_identity::restore))
+        .route("/api/v1/soar/identity", post(soar_identity::manual))
         .route(
             "/api/soar/cases/:id/comments",
             get(soar::get_case_comments).post(soar::add_case_comment),
@@ -1640,13 +1664,16 @@ async fn main() {
 /// start empty until its next restart. `CLICKHOUSE_WAIT_SECS` (300) caps the wait.
 async fn wait_for_clickhouse() {
     let url = std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://localhost:8123".into());
-    let ping = format!("{}/ping", url.trim_end_matches('/'));
+    let ping = url.trim_end_matches('/').to_string();
     let limit = std::env::var("CLICKHOUSE_WAIT_SECS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(300);
-    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)).build() else { return };
+    // the same client as every query (mutual TLS for https://); any answer, even a refused
+    // password, means ClickHouse is up
+    let client = provigil_common::clickhouse::connect(&url, "", "");
     let start = std::time::Instant::now();
     let mut said = false;
     loop {
-        if client.get(&ping).send().await.is_ok_and(|r| r.status().is_success()) {
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(3), client.query("SELECT 1").execute()).await;
+        if matches!(answer, Ok(Ok(())) | Ok(Err(clickhouse::error::Error::BadResponse(_)))) {
             if said {
                 info!("ClickHouse is up after {} s", start.elapsed().as_secs());
             }

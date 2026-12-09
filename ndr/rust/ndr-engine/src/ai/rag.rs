@@ -192,7 +192,7 @@ mod tests {
     async fn rag_search_finds_the_closest_real_investigation_and_respects_sensor_and_tenant_scope() {
         let url  = std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://127.0.0.1:8123".into());
         let user = std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into());
-        let pass = std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_default();
+        let pass = provigil_common::clickhouse::password();
         let ch = clickhouse::Client::default().with_url(url).with_user(user).with_password(pass);
         let tenant = "zz_ragtest";
 

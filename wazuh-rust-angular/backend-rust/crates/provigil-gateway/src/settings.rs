@@ -107,7 +107,7 @@ impl Settings {
             tls_files,
             clickhouse_url: get("CLICKHOUSE_URL").unwrap_or_else(|| "http://localhost:8123".into()),
             clickhouse_user: get("CLICKHOUSE_USER").unwrap_or_else(|| "default".into()),
-            clickhouse_password: get("CLICKHOUSE_PASSWORD").unwrap_or_default(),
+            clickhouse_password: get("CLICKHOUSE_PASSWORD").unwrap_or_else(provigil_common::clickhouse::password),
             keys_secret,
             disconnection_secs: range(get, "GATEWAY_DISCONNECTION_SECS", 600u64, 30, 86_400)?,
             enroll_per_minute: range(get, "GATEWAY_ENROLL_PER_MINUTE", 5u32, 1, 1_000_000)?,

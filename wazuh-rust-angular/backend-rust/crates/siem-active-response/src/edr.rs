@@ -226,3 +226,39 @@ mod tests {
         assert!(!rules.iter().any(|r| r.iter().any(|a| a.contains("192.168.1.10,") || a.ends_with("-192.168.1.10"))));
     }
 }
+
+/// The account name `disable-account` acts on: a UPN (`jo@corp.com`) or `DOMAIN\jo` becomes `jo`.
+/// Refused: names `net user` could read as options or that are not account names, built-in
+/// accounts (disabling them locks admins out or breaks Kerberos), and computer accounts (`name$`).
+pub fn account_name(raw: &str) -> Result<String, String> {
+    let t = raw.trim();
+    let t = t.rsplit('\\').next().unwrap_or(t);
+    let t = t.split('@').next().unwrap_or(t).trim();
+    if t.is_empty() || t.len() > 20 {
+        return Err("An account name of 1 to 20 characters is required (user=<name>)".into());
+    }
+    if t.starts_with(['/', '-']) || t.ends_with('$') || !t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return Err(format!("{t} is not a user account name"));
+    }
+    if ["administrator", "krbtgt", "guest", "defaultaccount", "wdagutilityaccount"].contains(&t.to_ascii_lowercase().as_str()) {
+        return Err(format!("{t} is a built-in account: never disabled"));
+    }
+    Ok(t.to_string())
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::account_name;
+
+    #[test]
+    fn names() {
+        assert_eq!(account_name("jo@corp.com").unwrap(), "jo");
+        assert_eq!(account_name("CORP\\jo.smith").unwrap(), "jo.smith");
+        assert!(account_name("/delete").is_err());
+        assert!(account_name("DC01$").is_err());
+        assert!(account_name("krbtgt").is_err());
+        assert!(account_name("Administrator").is_err());
+        assert!(account_name("jo smith").is_err());
+        assert!(account_name("").is_err());
+    }
+}

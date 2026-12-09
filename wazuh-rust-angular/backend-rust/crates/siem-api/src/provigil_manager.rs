@@ -1766,6 +1766,16 @@ pub async fn tamper_window(agent_id: &str, window: &str, secs: u64) -> Result<()
     .await
 }
 
+/// SOAR identity: disables (or enables again) user `user` through the agent of `agent_id`: on a
+/// domain controller the domain account, elsewhere the local one (`disable-account`).
+pub async fn disable_account(agent_id: &str, user: &str, enable: bool) -> Result<(), String> {
+    let mut args = vec![format!("user={user}")];
+    if enable {
+        args.push("enable".into());
+    }
+    send_edr(agent_id, "disable-account0", &args).await
+}
+
 /// EDR: moves `path` into the agent's quarantine folder.
 pub async fn quarantine_file(agent_id: &str, path: &str) -> Result<(), String> {
     send_edr(agent_id, "quarantine-file0", &[format!("path={path}")]).await
@@ -1827,7 +1837,7 @@ pub async fn release_agent(agent_id: &str) -> Result<(), String> {
 /// The active responses the console can send: (command name, agent executable, takes
 /// a timeout). `route-null` and the EDR ones are Windows only; `release-host` is
 /// isolate-host run with `release`.
-const AR_COMMANDS: [(&str, &str, bool); 11] = [
+const AR_COMMANDS: [(&str, &str, bool); 12] = [
     ("firewall-drop", "firewall-drop", true),
     ("netsh", "netsh.exe", true),
     ("route-null", "route-null.exe", true),
@@ -1839,6 +1849,7 @@ const AR_COMMANDS: [(&str, &str, bool); 11] = [
     ("live-response", "live-response.exe", false),
     ("tamper-protect", "tamper-protect.exe", false),
     ("tamper-unlock", "tamper-protect.exe", true),
+    ("disable-account", "disable-account.exe", false),
 ];
 
 /// The `<command>` and `<active-response>` blocks of one console command in the

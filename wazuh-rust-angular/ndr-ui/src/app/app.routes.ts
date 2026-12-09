@@ -121,6 +121,12 @@ export const routes: Routes = [
         data: { permission: 'alerts' },
         loadComponent: () => import('../pages/xdr/alerts/xdr-alerts').then(m => m.XdrAlerts),
       },
+      {
+        path: 'tuning',
+        canActivate: [authGuard, xdrGuard],
+        data: { permission: 'alerts' },
+        loadComponent: () => import('../pages/xdr/tuning/xdr-tuning').then(m => m.XdrTuning),
+      },
     ],
   },
 

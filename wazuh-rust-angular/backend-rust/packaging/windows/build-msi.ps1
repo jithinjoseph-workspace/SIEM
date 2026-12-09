@@ -46,7 +46,7 @@ $Out = "$Here\out"
 
 # 1. programs
 $Server = 'auth-service', 'siem-api', 'provigil-gateway', 'provigil-db', 'provigil-analysisd', 'provigil-modulesd', 'provigil-mitredb', 'provigil-service'
-$Agent = 'provigil-agent', 'netsh', 'restart-agent', 'route-null', 'kill-process', 'quarantine-file', 'isolate-host', 'yara-scan', 'live-response', 'tamper-protect'
+$Agent = 'provigil-agent', 'netsh', 'restart-agent', 'route-null', 'kill-process', 'quarantine-file', 'isolate-host', 'yara-scan', 'live-response', 'tamper-protect', 'disable-account'
 if (-not $SkipBuild) {
     Say "building the programs (target\msi)..."
     $env:CARGO_TARGET_DIR = $Target

@@ -181,7 +181,7 @@ pub fn decide(t: &Threat, conns: &[HostConn], agents: &[Agent], alerts: &[HostAl
     None
 }
 
-fn is_private(ip: &str) -> bool {
+pub(crate) fn is_private(ip: &str) -> bool {
     match ip.parse::<std::net::IpAddr>() {
         Ok(std::net::IpAddr::V4(v)) => v.is_private() || v.is_loopback() || v.is_link_local(),
         Ok(std::net::IpAddr::V6(v)) => v.is_loopback() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80,
@@ -235,6 +235,10 @@ const ALERTS_SQL: &str = "SELECT id, timestamp AS ts, agent_id, rule_level AS le
      FROM siem_alerts WHERE has(?, agent_id) AND timestamp >= ? AND rule_level >= ? ORDER BY timestamp DESC LIMIT 5000";
 
 async fn correlate_tenant(state: &AppState, tenant: String) {
+    // replaced by the XDR engine (xdr_engine.rs) for clients that have it on
+    if crate::xdr_engine::enabled(state, &tenant).await {
+        return;
+    }
     let client = state.db.tenant_client(&tenant);
     let threats = match client.query(THREATS_SQL).bind(RECENT_MIN).fetch_all::<Threat>().await {
         Ok(t) => t,

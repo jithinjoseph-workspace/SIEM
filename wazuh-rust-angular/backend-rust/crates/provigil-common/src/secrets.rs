@@ -15,8 +15,9 @@ use tracing::warn;
 pub const PREFIX: &str = "enc:v1:";
 
 /// Integration config keys that hold secrets.
-pub const INTEGRATION_SECRET_KEYS: [&str; 9] = [
+pub const INTEGRATION_SECRET_KEYS: [&str; 10] = [
     "api_key",
+    "api_token",
     "routing_key",
     "smtp_pass",
     "bot_token",

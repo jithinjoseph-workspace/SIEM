@@ -1,0 +1,113 @@
+<section class="xa-shell">
+  <div class="xa-header">
+    <div>
+      <div class="xa-eyebrow">// XDR CORRELATION</div>
+      <h2 class="xa-title">Correlation Tuning</h2>
+      <p class="xa-sub">Signals add up to incidents by risk, attack chains, decisive detections and evidence links. Verdicts on cases teach each rule's fidelity. <a routerLink="/xdr/alerts">Back to incidents</a></p>
+    </div>
+  </div>
+
+  <div class="xa-filters">
+    <button type="button" class="xa-refresh-btn" [class.xt-on]="tab() === 'rules'" (click)="show('rules')">Rule health</button>
+    <button type="button" class="xa-refresh-btn" [class.xt-on]="tab() === 'exceptions'" (click)="show('exceptions')">Exceptions</button>
+    <button type="button" class="xa-refresh-btn" [class.xt-on]="tab() === 'machines'" (click)="show('machines')">Machines</button>
+    <button type="button" class="xa-refresh-btn" [class.xt-on]="tab() === 'settings'" (click)="show('settings')">Settings</button>
+  </div>
+
+  <p *ngIf="msg()" class="xt-msg" role="status">{{ msg() }}</p>
+
+  <!-- Rule health -->
+  <div *ngIf="tab() === 'rules'">
+    <p class="xt-help">The last 7 days. Fidelity is the share of verdicts that were true positives (with a prior, so one verdict does not swing it). Rules that are loud and wrong are marked for tuning.</p>
+    <div *ngIf="exRule" class="xt-form">
+      <strong>Exception for {{ exRule.rule_name }}</strong>
+      <label>Machine (agent id, empty = every machine) <input [(ngModel)]="exEntity" maxlength="200" /></label>
+      <label>Program (full path, empty = any) <input [(ngModel)]="exProcess" maxlength="1000" /></label>
+      <label>Days <input type="number" [(ngModel)]="exDays" min="1" max="365" /></label>
+      <label>Reason <input [(ngModel)]="exReason" maxlength="500" /></label>
+      <div>
+        <button type="button" class="xa-refresh-btn" [disabled]="busy() || !exReason.trim()" (click)="addException()">Add exception</button>
+        <button type="button" class="xa-refresh-btn" (click)="exRule = null">Cancel</button>
+      </div>
+    </div>
+    <table class="xt-table">
+      <thead><tr><th>Rule</th><th>Signals</th><th>Machines</th><th>Per machine a day</th><th>Fidelity</th><th>Verdicts (TP / FP / benign)</th><th>In incidents</th><th>Hidden</th><th></th></tr></thead>
+      <tbody>
+        <tr *ngFor="let r of rules()" [class.xt-bad]="r.loud_and_wrong">
+          <td><span class="xt-key">{{ r.rule_key }}</span> {{ r.rule_name }} <span *ngIf="r.loud_and_wrong" class="xt-tag">loud and wrong</span></td>
+          <td>{{ r.signals_7d }}</td><td>{{ r.hosts }}</td><td>{{ r.per_host_day }}</td><td>{{ pct(r.fidelity) }}</td>
+          <td>{{ r.verdicts.true_positive }} / {{ r.verdicts.false_positive }} / {{ r.verdicts.benign }}</td>
+          <td>{{ pct(r.incident_share) }}</td><td>{{ r.hidden }}</td>
+          <td><button type="button" class="xa-refresh-btn" (click)="openException(r)">Exception…</button></td>
+        </tr>
+        <tr *ngIf="!rules().length"><td colspan="9">No signals in the last 7 days yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Exceptions -->
+  <div *ngIf="tab() === 'exceptions'">
+    <p class="xt-help">A matching signal is still stored but adds no risk. Closing a case as Benign adds exceptions for its rules, machine and program for 90 days.</p>
+    <table class="xt-table">
+      <thead><tr><th>Rule</th><th>Machine</th><th>Program</th><th>Expires</th><th>Reason</th><th>By</th><th>Hits (30 days)</th><th></th></tr></thead>
+      <tbody>
+        <tr *ngFor="let x of exceptions()">
+          <td><span class="xt-key">{{ x.exception.rule_key }}</span> {{ x.exception.rule_name }}</td>
+          <td>{{ x.exception.entity || 'any' }}</td><td class="xt-path">{{ x.exception.process || 'any' }}</td>
+          <td>{{ date(x.exception.expires) }}</td><td>{{ x.exception.reason }}</td><td>{{ x.exception.by }}</td><td>{{ x.hits_30d }}</td>
+          <td><button type="button" class="xa-refresh-btn" (click)="removeException(x.exception.id)">Remove</button></td>
+        </tr>
+        <tr *ngIf="!exceptions().length"><td colspan="8">No exceptions.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Machines -->
+  <div *ngIf="tab() === 'machines'">
+    <p class="xt-help">Criticality multiplies every signal's risk on the machine. Roles are found automatically (Windows Server, domain controller); a value set here stays until reset. A machine's first 7 days are a learning period with half weight.</p>
+    <table class="xt-table">
+      <thead><tr><th>Machine</th><th>Role</th><th>Criticality</th><th>Risk (24 h)</th><th>Signals (24 h)</th><th></th></tr></thead>
+      <tbody>
+        <tr *ngFor="let e of entities()">
+          <td>{{ e.name }} <span class="xt-key">{{ e.entity }}</span> <span *ngIf="e.learning" class="xt-tag">learning</span></td>
+          <td><select [(ngModel)]="e.role" [attr.aria-label]="'Role of ' + e.name"><option *ngFor="let r of roles" [value]="r">{{ r }}</option></select></td>
+          <td><input type="number" [(ngModel)]="e.criticality" min="0.1" max="5" step="0.1" [attr.aria-label]="'Criticality of ' + e.name" /> <span *ngIf="e.manual" class="xt-tag">set by admin</span></td>
+          <td>{{ e.risk_24h | number: '1.0-0' }}</td><td>{{ e.signals_24h }}</td>
+          <td>
+            <button type="button" class="xa-refresh-btn" (click)="saveEntity(e)">Save</button>
+            <button *ngIf="e.manual" type="button" class="xa-refresh-btn" (click)="saveEntity(e, true)">Reset</button>
+          </td>
+        </tr>
+        <tr *ngIf="!entities().length"><td colspan="6">No machines yet (they appear within 10 minutes of the engine starting).</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Settings -->
+  <div *ngIf="tab() === 'settings' && settings() as s" class="xt-form">
+    <label><input type="checkbox" [(ngModel)]="s.enabled" /> Correlation engine on (off: the older IP-and-time corroboration runs instead)</label>
+    <label>Risk threshold (a machine's decayed risk that opens an incident) <input type="number" [(ngModel)]="s.threshold" min="10" max="100000" /></label>
+    <label>Half-life, hours (older signals count less) <input type="number" [(ngModel)]="s.half_life_hours" min="0.25" max="168" step="0.25" /></label>
+    <label>Signals counted per rule and machine <input type="number" [(ngModel)]="s.per_rule_cap" min="1" max="20" /></label>
+    <label>Response to an incident
+      <select [(ngModel)]="s.response_mode">
+        <option value="notify">Notify only (a case)</option>
+        <option value="approve">Isolate the machine after approval</option>
+        <option value="auto">Isolate automatically for chains and connection links with a critical signal (others after approval)</option>
+      </select>
+    </label>
+    <strong>Attack chains</strong>
+    <p class="xt-help">Tactics in order on one machine within the window, lower case with hyphens (initial-access, execution, persistence, privilege-escalation, defense-evasion, credential-access, discovery, lateral-movement, collection, command-and-control, exfiltration, impact).</p>
+    <div *ngFor="let c of s.chains; let i = index" class="xt-chain">
+      <input type="checkbox" [(ngModel)]="c.enabled" [attr.aria-label]="'Chain ' + c.name + ' on'" />
+      <input [(ngModel)]="c.name" class="xt-name" aria-label="Chain name" />
+      <input [(ngModel)]="chainText[i]" class="xt-tactics" aria-label="Tactics, comma separated" />
+      <input type="number" [(ngModel)]="c.window_minutes" min="1" max="10080" aria-label="Window in minutes" /> min
+      <button type="button" class="xa-refresh-btn" (click)="removeChain(i)">Remove</button>
+    </div>
+    <div>
+      <button type="button" class="xa-refresh-btn" (click)="addChain()">Add chain</button>
+      <button type="button" class="xa-refresh-btn" [disabled]="busy()" (click)="saveSettings()">Save settings</button>
+    </div>
+  </div>
+</section>

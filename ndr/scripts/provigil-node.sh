@@ -7,6 +7,8 @@
 #   provigil-node.sh run              # the heartbeat loop (the service runs this)
 #   provigil-node.sh install-service  # start at boot: systemd on Linux, launchd on macOS
 #   provigil-node.sh beat             # one heartbeat now, with the master's answer (troubleshooting)
+#   provigil-node.sh cert             # data lake: certificate from the master, ClickHouse TLS on (renewed hourly check)
+#   provigil-node.sh close-plain      # data lake: once the master uses TLS, close the plain port to it
 #   provigil-node.sh status
 set -euo pipefail
 
@@ -44,10 +46,15 @@ first_ip() {
     if [ "$OS" = Darwin ]; then ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true
     else ip -o -4 addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1; fi
 }
+# the model server's address: install-ainode.sh binds it to the address facing the master only
+ai_url() {
+    h=$(sed -n 's/.*OLLAMA_HOST=\([0-9.:]*\)".*/\1/p' /etc/systemd/system/ollama.service.d/provigil.conf 2>/dev/null | head -n1)
+    echo "http://${h:-127.0.0.1:11434}"
+}
 # the role's own service answers locally
 service_up() {
     case "$1" in
-        ai) curl -fsS --max-time 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1 ;;
+        ai) curl -fsS --max-time 3 "$(ai_url)/api/version" >/dev/null 2>&1 ;;
         datalake) [ "$(curl -fsS --max-time 3 'http://127.0.0.1:8123/?query=SELECT%201' 2>/dev/null)" = 1 ] ;;
         *) return 1 ;;
     esac
@@ -95,10 +102,10 @@ beat_once() {
     service_up "$ROLE" && up=true
     # an AI node: the model it serves (MODEL= in node.conf, else the first one installed)
     if [ "$ROLE" = ai ] && [ "$up" = true ]; then
-        model=${MODEL:-$(curl -fsS --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null | grep -o '"name":"[^"]*"' | head -1 | cut -d'"' -f4)}
+        model=${MODEL:-$(curl -fsS --max-time 3 "$(ai_url)/api/tags" 2>/dev/null | grep -o '"name":"[^"]*"' | head -1 | cut -d'"' -f4)}
         printf '%s' "$model" | grep -Eq '^[A-Za-z0-9._:/-]{0,100}$' || model=""
     fi
-    body=$(printf '{"mem_used":%s,"disk_used":%s,"load":%s,"detail":{"service_up":%s,"model":"%s","layout":"%s"}}' "$(mem_used)" "$(disk_used)" "$(load)" "$up" "$model" "$(cat "$CONF_DIR/layout.version" 2>/dev/null)")
+    body=$(printf '{"mem_used":%s,"disk_used":%s,"load":%s,"detail":{"service_up":%s,"model":"%s","layout":"%s","tls_until":%s}}' "$(mem_used)" "$(disk_used)" "$(load)" "$up" "$model" "$(cat "$CONF_DIR/layout.version" 2>/dev/null)" "$(cert_until)")
     time=$(date +%s)
     sig=$(hmac "$SECRET" "$(printf 'beat\n%s\n%s\n%s' "$NODE_ID" "$time" "$(sha256 "$body")")")
     post -H "X-Node-Id: $NODE_ID" -H "X-Time: $time" -H "X-Sig: $sig" --data-binary "$body" "$MASTER/api/cluster/heartbeat"
@@ -140,13 +147,117 @@ layout_once() {
       for ip in "$master_ip" 127.0.0.1 ::1 $peers; do printf '<ip>%s</ip>' "$ip"; done
       printf '</networks></provigil></users></clickhouse>\n'; } > "$tmp"
     install -m 640 -o root -g clickhouse "$tmp" "$PEERS_FILE"; rm -f "$tmp"
-    # the other data lake nodes reach this one: queries 9000, copies 9009, Keeper 9181
+    # the other data lake nodes reach this one: queries 9000 (9440 with TLS), copies 9009 (9010 with TLS), Keeper 9181
     if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
-        for ip in $peers; do ufw allow proto tcp from "$ip" to any port 9000,9009,9181 >/dev/null; done
+        for ip in $peers; do ufw allow proto tcp from "$ip" to any port 9000,9009,9010,9181,9440 >/dev/null; done
     fi
     systemctl restart clickhouse-server
     echo "$version" > "$CONF_DIR/layout.version"
     say "ClickHouse layout ${version:0:12} applied (other data lake nodes: $(echo $peers))"
+}
+
+# ── a data lake node: its certificate and ClickHouse over TLS (specs/provigil-encryption.md, E2/E3) ──
+CERT_DIR="$CH_ETC/certs"
+TLS_FILE="$CH_ETC/config.d/zz-provigil-tls.xml"
+
+master_addr() {
+    local host addr
+    host=$(printf '%s' "$MASTER" | sed -E 's#^[a-z]+://##; s#[:/].*$##')
+    addr=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1{print $1}' || true)
+    echo "${addr:-$host}"
+}
+
+# when the node certificate ends, as Unix time (0: none)
+cert_until() {
+    local end
+    end=$(openssl x509 -enddate -noout -in "$CERT_DIR/node.crt" 2>/dev/null | cut -d= -f2 || true)
+    [ -n "$end" ] && date -d "$end" +%s 2>/dev/null || echo 0
+}
+
+# ClickHouse also on 8443 (HTTPS) and 9440 (native), TLS 1.3 only, a client certificate from the node CA required;
+# copies between data lake nodes move from 9009 to 9010 (HTTPS; ClickHouse allows only one of the two)
+tls_config() {
+    local tmp; tmp=$(mktemp)
+    cat > "$tmp" <<EOF
+<clickhouse>
+    <https_port>8443</https_port>
+    <tcp_port_secure>9440</tcp_port_secure>
+    <interserver_http_port remove="1"/>
+    <interserver_https_port>9010</interserver_https_port>
+    <openSSL>
+        <server>
+            <certificateFile>$CERT_DIR/node.crt</certificateFile>
+            <privateKeyFile>$CERT_DIR/node.key</privateKeyFile>
+            <caConfig>$CERT_DIR/ca.crt</caConfig>
+            <verificationMode>strict</verificationMode>
+            <loadDefaultCAFile>false</loadDefaultCAFile>
+            <disableProtocols>sslv2,sslv3,tlsv1,tlsv1_1,tlsv1_2</disableProtocols>
+            <preferServerCiphers>true</preferServerCiphers>
+            <cacheSessions>true</cacheSessions>
+        </server>
+        <client>
+            <certificateFile>$CERT_DIR/node.crt</certificateFile>
+            <privateKeyFile>$CERT_DIR/node.key</privateKeyFile>
+            <caConfig>$CERT_DIR/ca.crt</caConfig>
+            <verificationMode>strict</verificationMode>
+            <loadDefaultCAFile>false</loadDefaultCAFile>
+            <disableProtocols>sslv2,sslv3,tlsv1,tlsv1_1,tlsv1_2</disableProtocols>
+            <invalidCertificateHandler><name>RejectCertificateHandler</name></invalidCertificateHandler>
+        </client>
+    </openSSL>
+</clickhouse>
+EOF
+    install -m 640 -o root -g clickhouse "$tmp" "$TLS_FILE"; rm -f "$tmp"
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+        ufw allow proto tcp from "$(master_addr)" to any port 8443 comment 'ProVigil master: ClickHouse TLS' >/dev/null
+    fi
+    systemctl restart clickhouse-server
+}
+
+cert_once() {
+    # shellcheck disable=SC1090
+    . "$CONF"
+    [ "$ROLE" = datalake ] && [ -d "$CH_ETC" ] || return 0
+    # renewed with 30 days left
+    if [ -f "$CERT_DIR/node.crt" ] && openssl x509 -checkend 2592000 -noout -in "$CERT_DIR/node.crt" >/dev/null 2>&1; then return 0; fi
+    local csr time sig answer c a mac tmp
+    install -d -m 750 -o root -g clickhouse "$CERT_DIR"
+    # the key is made here and never leaves this machine
+    if [ ! -f "$CERT_DIR/node.key" ]; then
+        (umask 077; openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$CERT_DIR/node.key" 2>/dev/null) || return 1
+        chown root:clickhouse "$CERT_DIR/node.key"; chmod 640 "$CERT_DIR/node.key"
+    fi
+    csr=$(openssl req -new -key "$CERT_DIR/node.key" -subj "/CN=$NODE_ID") || return 1
+    time=$(date +%s)
+    sig=$(hmac "$SECRET" "$(printf 'beat\n%s\n%s\n%s' "$NODE_ID" "$time" "$(sha256 "$csr")")")
+    answer=$(curl -sS -k --max-time 15 -X POST -H 'Content-Type: application/x-pem-file' -H "X-Node-Id: $NODE_ID" -H "X-Time: $time" -H "X-Sig: $sig" --data-binary "$csr" "$MASTER/api/cluster/cert") || return 1
+    c=$(json_field "$answer" cert); a=$(json_field "$answer" ca); mac=$(json_field "$answer" mac)
+    [ -n "$c" ] && [ -n "$a" ] || { say "no certificate: $answer"; return 1; }
+    [ "$mac" = "$(hmac "$SECRET" "$(printf 'cert-mac\n%s\n%s' "$c" "$a")")" ] || { say "certificate not signed with this node's key: ignored"; return 1; }
+    tmp=$(mktemp -d)
+    printf '%s' "$c" | openssl base64 -d -A > "$tmp/node.crt"
+    printf '%s' "$a" | openssl base64 -d -A > "$tmp/ca.crt"
+    # it chains to the node CA and carries this node's own key
+    if ! openssl verify -CAfile "$tmp/ca.crt" "$tmp/node.crt" >/dev/null 2>&1 \
+        || [ "$(openssl x509 -noout -pubkey -in "$tmp/node.crt")" != "$(openssl pkey -pubout -in "$CERT_DIR/node.key")" ]; then
+        rm -rf "$tmp"; say "certificate does not chain to the node CA or is not for this node's key: ignored"; return 1
+    fi
+    install -m 644 -o root -g clickhouse "$tmp/node.crt" "$CERT_DIR/node.crt"
+    install -m 644 -o root -g clickhouse "$tmp/ca.crt" "$CERT_DIR/ca.crt"
+    rm -rf "$tmp"
+    tls_config
+    say "certificate valid until $(openssl x509 -enddate -noout -in "$CERT_DIR/node.crt" | cut -d= -f2); ClickHouse TLS on 8443 and 9440"
+}
+
+# once the master uses TLS: the plain port is closed to it
+close_plain() {
+    # shellcheck disable=SC1090
+    . "$CONF"
+    [ -f "$TLS_FILE" ] || die "no TLS yet: run '$0 cert' first"
+    command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active" || die "the firewall (ufw) is not active"
+    ufw delete allow from "$(master_addr)" to any port 8123 proto tcp >/dev/null 2>&1 || true
+    ufw delete allow proto tcp from "$(master_addr)" to any port 8123 >/dev/null 2>&1 || true
+    say "plain ClickHouse (8123) closed to the master; it reaches this node on 8443 (TLS) only"
 }
 
 cmd_run() {
@@ -155,6 +266,8 @@ cmd_run() {
     while true; do
         # a data lake node checks its layout every minute (and at start)
         if [ $((n % 6)) = 0 ]; then layout_once >/dev/null 2>&1 || say "layout not applied (master unreachable?)"; fi
+        # and its certificate every hour (and at start): renewed with 30 days left
+        if [ $((n % 360)) = 0 ]; then cert_once >/dev/null 2>&1 || say "certificate not renewed (master unreachable?)"; fi
         beat_once >/dev/null 2>&1 || say "heartbeat not delivered (master unreachable?)"
         n=$((n + 1))
         sleep "$EVERY"
@@ -203,6 +316,8 @@ case "${1:-}" in
     run) cmd_run ;;
     beat) [ -f "$CONF" ] || die "not joined yet"; beat_once; echo ;;   # one heartbeat, the master's answer shown
     layout) [ -f "$CONF" ] || die "not joined yet"; layout_once ;;     # a data lake node: fetch and apply its ClickHouse layout now
+    cert) [ -f "$CONF" ] || die "not joined yet"; cert_once ;;         # a data lake node: get or renew its certificate now (TLS on)
+    close-plain) [ -f "$CONF" ] || die "not joined yet"; close_plain ;; # once the master uses TLS: close plain 8123 to it
     install-service) cmd_install_service ;;
     status) [ -f "$CONF" ] && grep -v '^SECRET=' "$CONF" || echo "not joined" ;;
     *) sed -n '2,10p' "$0"; exit 2 ;;

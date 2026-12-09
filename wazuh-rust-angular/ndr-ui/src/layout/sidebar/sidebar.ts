@@ -168,9 +168,10 @@ export class Sidebar implements OnInit, OnDestroy {
       { label: 'AI Oversight',        route: '/analyst/siem-ai-oversight',  icon: Scale,     permission: 'siem-alerts' },
     ]).filter(() => aiOn);
 
-    // XDR incidents (a host alert and an NDR detection on the same host): with both modules only
-    if (hasNdr && hasSiem && has('alerts')) {
+    // XDR incidents and their tuning (xdr_engine.rs: host alerts, with network detections when NDR is on)
+    if (hasSiem && has('alerts')) {
       overviewItems.push({ label: 'XDR Incidents', route: '/xdr/alerts', icon: Shield });
+      overviewItems.push({ label: 'XDR Tuning', route: '/xdr/tuning', icon: Settings });
     }
 
     // Overview first, then every NDR page, then every SIEM page; a module heading above each

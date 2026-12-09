@@ -154,6 +154,13 @@
       </span>
     </button>
 
+    <button (click)="switchTab('identity')"
+      [class]="'relative flex items-center gap-2 px-6 py-3 text-base font-bold transition-all rounded-full ' +
+        (activeTab() === 'identity' ? 'bg-violet-500 text-white shadow-[0_0_20px_rgba(139,92,246,0.5)]' : 'bg-transparent text-gray-400 hover:text-white hover:bg-white/5')">
+      <lucide-icon [name]="UserXIcon" class="w-5 h-5"></lucide-icon>
+      Users &amp; Mail
+    </button>
+
   </div>
 
 
@@ -291,6 +298,9 @@
             </div>
           </div>
           <div class="flex items-center gap-2 flex-shrink-0">
+            <span *ngIf="ticketMsg()" class="text-[11px] text-on-surface-variant">{{ ticketMsg() }}</span>
+            <button *ngIf="hasIntegration('jira')" (click)="createTicket('jira')" [disabled]="ticketing()" class="case-report-dl-btn" title="Open a Jira issue for this case">Jira ticket</button>
+            <button *ngIf="hasIntegration('servicenow')" (click)="createTicket('servicenow')" [disabled]="ticketing()" class="case-report-dl-btn" title="Open a ServiceNow incident for this case">ServiceNow ticket</button>
             <button *ngIf="['Closed','Resolved','False Positive'].includes(selectedCase().status)"
               (click)="openCaseReport()"
               class="case-report-dl-btn"
@@ -421,12 +431,23 @@
               <input type="text" [(ngModel)]="intelGroup" placeholder="e.g. APT29, brute-force-campaign" class="cf-input" />
             </div>
             <div class="cf-row">
+              <label class="cf-key" for="cf-verdict">Verdict (required: it teaches the correlation which rules to trust)</label>
+              <select id="cf-verdict" [(ngModel)]="closeVerdict" class="cf-input">
+                <option value="">Choose…</option>
+                <option value="True Positive">True positive: a real attack</option>
+                <option value="Benign">Benign true positive: real, but allowed (an admin's script, a scanner)</option>
+                <option value="False Positive">False positive: the rule was wrong</option>
+                <option value="Duplicate">Duplicate of another case</option>
+                <option value="Undetermined">Undetermined</option>
+              </select>
+            </div>
+            <div class="cf-row">
               <label class="cf-key">Resolution Notes</label>
               <textarea [(ngModel)]="closeNotes" rows="4" placeholder="Describe what happened and how it was resolved..." class="cf-input"></textarea>
             </div>
             <div class="cf-actions">
               <button (click)="showCloseForm.set(false)" class="btn-cancel-sm">Cancel</button>
-              <button (click)="confirmClose()" class="btn-confirm-sm">{{ pendingStatus() }} &amp; Generate Report</button>
+              <button (click)="confirmClose()" [disabled]="!closeVerdict" class="btn-confirm-sm disabled:opacity-40">{{ pendingStatus() }} &amp; Generate Report</button>
             </div>
           </div>
 
@@ -1437,6 +1458,52 @@
   <!-- ══════════════════════════════════════════════════════════════════════
        TAB — Isolated Devices
   ══════════════════════════════════════════════════════════════════════════ -->
+  <div *ngIf="activeTab() === 'identity'" class="soar-tab-content space-y-4">
+    <div>
+      <h3 class="text-sm font-bold text-white">Users &amp; Mail</h3>
+      <p class="text-xs text-on-surface-variant/60 mt-0.5">Disable a user or sign it out everywhere (Entra ID through the Microsoft 365 connector's app, or on-premises Active Directory through a domain controller's agent), and the email playbooks took out of mailboxes. Playbooks doing this wait for an admin's approval unless the AI guardrails allow them automatically; built-in and protected accounts are never touched.</p>
+    </div>
+    <div class="border border-outline/10 rounded-lg p-4 space-y-3">
+      <div class="text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant">Act on a user (tenant admin)</div>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
+        <select [(ngModel)]="idProvider" aria-label="Directory" class="bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm">
+          <option value="entra">Entra ID (Microsoft 365)</option>
+          <option value="ad">Active Directory (on-premises)</option>
+        </select>
+        <select [(ngModel)]="idAction" aria-label="Action" class="bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm">
+          <option value="disable">Disable the account</option>
+          <option value="enable">Enable the account again</option>
+          <option value="revoke" [disabled]="idProvider === 'ad'">Sign out everywhere (revoke sessions)</option>
+        </select>
+        <input [(ngModel)]="idUser" [placeholder]="idProvider === 'entra' ? 'user@company.com' : 'username'" aria-label="User" class="bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm font-mono"/>
+        <input *ngIf="idProvider === 'ad'" [(ngModel)]="idAgent" placeholder="Domain controller agent id" aria-label="Domain controller agent id" class="bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm font-mono"/>
+      </div>
+      <div class="flex items-center gap-3">
+        <button (click)="runIdentity()" [disabled]="identityBusy() || !idUser.trim() || (idProvider === 'ad' && !idAgent.trim())" class="px-4 py-2 rounded-lg bg-violet-500/80 hover:bg-violet-500 text-white text-xs font-bold disabled:opacity-40">{{ identityBusy() ? 'Working…' : 'Apply' }}</button>
+        <span *ngIf="identityMsg()" class="text-xs text-on-surface-variant">{{ identityMsg() }}</span>
+      </div>
+    </div>
+    <div class="border border-outline/10 rounded-lg p-4 space-y-2">
+      <div class="text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant">Quarantined email</div>
+      <p *ngIf="quarantineError()" class="text-xs text-red-400">{{ quarantineError() }}</p>
+      <p *ngIf="!quarantineError() && !quarantine().length" class="text-xs text-on-surface-variant/60">No message was taken out of a mailbox. A playbook with the "Quarantine the email" action does this for Microsoft Defender email alerts.</p>
+      <table *ngIf="quarantine().length" class="w-full text-xs">
+        <thead><tr class="text-left text-on-surface-variant/60"><th class="py-1">When</th><th>Mailbox</th><th>From</th><th>Subject</th><th>State</th><th>By</th><th></th></tr></thead>
+        <tbody>
+          <tr *ngFor="let q of quarantine()" class="border-t border-outline/8">
+            <td class="py-1.5 font-mono">{{ q.at * 1000 | date:'short' }}</td>
+            <td class="font-mono">{{ q.mailbox }}</td>
+            <td class="font-mono">{{ q.sender }}</td>
+            <td>{{ q.subject }}</td>
+            <td [class]="q.status === 'quarantined' ? 'text-amber-300' : 'text-emerald-300'">{{ q.status }}</td>
+            <td>{{ q.by }}</td>
+            <td><button *ngIf="q.status === 'quarantined'" (click)="restoreMail(q)" class="text-primary hover:underline">Restore</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <div *ngIf="activeTab() === 'isolations'" class="soar-tab-content space-y-4">
 
     <!-- Header row -->
@@ -1936,8 +2003,40 @@
               <option value="shuffle">Send to Shuffle</option>
               <option value="virustotal">VirusTotal File Lookup (SIEM FIM alerts)</option>
               <option value="maltiverse">Maltiverse IOC Lookup (SIEM alerts)</option>
+              <option value="jira">Open a Jira Issue</option>
+              <option value="servicenow">Open a ServiceNow Incident</option>
+              <option value="entra_disable_user">Disable the User in Entra ID (and sign it out)</option>
+              <option value="entra_revoke_sessions">Sign the User Out Everywhere (Entra ID)</option>
+              <option value="ad_disable_user">Disable the User in Active Directory (on-premises)</option>
+              <option value="quarantine_email">Quarantine the Email (Microsoft 365)</option>
             </select>
           </div>
+          <div *ngIf="['entra_disable_user','entra_revoke_sessions','ad_disable_user'].includes(pbActionType)" class="space-y-2">
+            <div>
+              <label for="pb-id-user" class="block text-[10px] text-on-surface-variant/70 mb-1">User (empty: the user the alert names)</label>
+              <input id="pb-id-user" [(ngModel)]="pbActionConfig['user']" placeholder="taken from the alert"
+                class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-xs font-mono outline-none focus:border-primary/50"/>
+            </div>
+            <div *ngIf="pbActionType === 'ad_disable_user'">
+              <label for="pb-id-dc" class="block text-[10px] text-on-surface-variant/70 mb-1">Domain controller agent id</label>
+              <input id="pb-id-dc" [(ngModel)]="pbActionConfig['dc_agent_id']" placeholder="003"
+                class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-xs font-mono outline-none focus:border-primary/50"/>
+            </div>
+            <p class="text-[10px] text-on-surface-variant/50">Entra ID uses the Microsoft 365 connector's app (Log Sources), which then needs User.ReadWrite.All and User.RevokeSessions.All. Waits for an admin's approval unless the AI guardrails allow identity actions automatically; built-in and protected accounts are refused.</p>
+          </div>
+          <div *ngIf="pbActionType === 'quarantine_email'"
+            class="text-xs text-on-surface-variant bg-surface-container border border-outline/8 px-3 py-2 rounded-lg">
+            Takes each message a Microsoft Defender email alert names out of the recipient's mailbox (kept in Recoverable Items; restore from Users &amp; Mail). The connector's app needs Mail.ReadWrite. Waits for approval like the identity actions.
+          </div>
+          <div *ngIf="['jira','servicenow'].includes(pbActionType)"
+            class="text-xs text-on-surface-variant bg-surface-container border border-outline/8 px-3 py-2 rounded-lg">
+            Opens a ticket with the alert's rule, host and log on your {{ getIntName(pbActionType) }} integration (Integrations tab).
+            <span *ngIf="!hasIntegration(pbActionType)" class="text-amber-400"> None is set up yet.</span>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-on-surface-variant">
+            <input type="checkbox" [checked]="pbActionConfig['require_approval'] === true" (change)="pbActionConfig['require_approval'] = $any($event.target).checked" class="accent-violet-500"/>
+            Wait for an admin's approval before this action runs (AI Guardrails → decisions; another admin approves)
+          </label>
           <div *ngIf="['syslog','pagerduty','shuffle','virustotal','maltiverse'].includes(pbActionType)"
             class="text-xs text-on-surface-variant bg-surface-container border border-outline/8 px-3 py-2 rounded-lg">
             Uses your enabled {{ pbActionType === 'syslog' ? 'Syslog / SIEM' : (getIntName(pbActionType)) }} integration (Integrations tab).
@@ -2046,6 +2145,7 @@
             {key:'firewall', label:'Firewall / Block'},
             {key:'switch', label:'Switch Isolation'},
             {key:'cloud', label:'Cloud Firewall'},
+            {key:'ticketing', label:'Ticketing (ITSM)'},
             {key:'forward', label:'SIEM Forwarding & Threat Intel'}
           ]">
             <label class="block text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant/60 mb-1.5">{{ group.label }}</label>

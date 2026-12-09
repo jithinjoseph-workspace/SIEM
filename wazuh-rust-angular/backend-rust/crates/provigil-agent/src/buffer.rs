@@ -529,8 +529,10 @@ impl EventBuffer {
         self.inner.lock().unwrap().spool.as_ref().map_or(0, Spool::lines)
     }
 
+    /// Nothing in memory and nothing on disk: after a restart only the disk holds events, and
+    /// the flush loop must still come to `refill` them.
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.len() == 0 && self.spooled() == 0
     }
 }
 
@@ -623,7 +625,9 @@ mod tests {
         drop(b);
         let b = limited(10, 1000).with_spool(dir.path(), 10_000_000, DEFAULT_KEEP_SECS);
         assert_eq!(b.spooled(), 20, "the memory part of a stopped agent is gone, the disk part is not");
+        assert!(b.len() == 0 && !b.is_empty(), "only the disk holds events: still something to send");
         assert_eq!(drain_all(&b), (10..30).map(|n| format!("e{n}")).collect::<Vec<_>>());
+        assert!(b.is_empty());
     }
 
     #[test]

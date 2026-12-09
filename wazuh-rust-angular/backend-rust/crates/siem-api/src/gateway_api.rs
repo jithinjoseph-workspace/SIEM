@@ -89,6 +89,8 @@ async fn keepalives(State(state): State<AppState>, Json(v): Json<Value>) -> Resp
     let now = chrono::Utc::now();
     let mut updated = 0usize;
     let mut to_save: Vec<(String, siem_core::Agent)> = Vec::new();
+    // agents that just came online (new, restarted, reconnected): tamper protection locks them again
+    let mut came_online: Vec<(String, String)> = Vec::new();
     for item in items {
         let Some(agent_id) = item["agent_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
             continue;
@@ -105,6 +107,9 @@ async fn keepalives(State(state): State<AppState>, Json(v): Json<Value>) -> Resp
 
         let ag_clone = {
             let mut agents = state.agents.write().unwrap();
+            if agents.get(agent_id).is_none_or(|a| a.status != siem_core::AgentStatus::Active) {
+                came_online.push((tenant.clone(), agent_id.to_string()));
+            }
             let ag = agents.entry(agent_id.to_string()).or_insert_with(|| {
                 let (name, os_type) = enrolled_opt
                     .as_ref()
@@ -143,6 +148,10 @@ async fn keepalives(State(state): State<AppState>, Json(v): Json<Value>) -> Resp
     }
     for (tenant, ag) in to_save {
         state.db.save_agent_row(&tenant, &ag);
+    }
+    if !came_online.is_empty() {
+        let st = state.clone();
+        tokio::spawn(async move { crate::tamper::apply(&st, came_online, Vec::new()).await });
     }
     Json(json!({ "status": "ok", "updated": updated })).into_response()
 }

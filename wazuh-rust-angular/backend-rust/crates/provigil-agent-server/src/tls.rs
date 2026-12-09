@@ -24,10 +24,15 @@ pub fn named_ca_params(cn: &str) -> CertificateParams {
 
 /// The CA of `dir`: certificate, key, the saved certificate's PEM.
 pub fn read_ca(dir: &Path) -> Result<(Certificate, KeyPair, String), String> {
+    read_named_ca(dir, CA_CN)
+}
+
+/// The CA named `cn` in `dir` (the agent CA, or siem-api's node CA).
+pub fn read_named_ca(dir: &Path, cn: &str) -> Result<(Certificate, KeyPair, String), String> {
     let (key_file, cert_file) = (dir.join("ca.key.pem"), dir.join("ca.crt.pem"));
     let pem = std::fs::read_to_string(&key_file).map_err(|e| format!("{}: {e}", key_file.display()))?;
     let key = KeyPair::from_pem(&pem).map_err(|e| format!("{}: {e}", key_file.display()))?;
-    let ca = named_ca_params(CA_CN).self_signed(&key).map_err(|e| e.to_string())?;
+    let ca = named_ca_params(cn).self_signed(&key).map_err(|e| e.to_string())?;
     let cert = std::fs::read_to_string(&cert_file).map_err(|e| format!("{}: {e}", cert_file.display()))?;
     Ok((ca, key, cert))
 }

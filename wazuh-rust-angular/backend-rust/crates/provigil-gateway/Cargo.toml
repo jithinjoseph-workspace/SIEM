@@ -12,6 +12,7 @@ name = "provigil-gateway"
 path = "src/main.rs"
 
 [dependencies]
+provigil-common = { path = "../provigil-common" }
 provigil-agent-server = { path = "../provigil-agent-server" }
 provigil-proto = { path = "../provigil-proto" }
 provigil-ipc = { path = "../provigil-ipc" }

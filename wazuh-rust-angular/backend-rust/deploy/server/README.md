@@ -5,6 +5,19 @@ PC 2 is the data lake (Ubuntu 22.04 or 24.04): ClickHouse with every event, aler
 PC 3 is the AI node (Ubuntu, a GPU with about 16 GB of memory): a local model server.
 Agents and users reach PC 1 only. PC 2 and PC 3 accept the master's address and nothing else.
 
+Network zone: on PC 2 and PC 3 the databases and the model server listen only on the machine itself
+and on its address facing the master (`--listen-ip` to choose another), and the firewall denies every
+other incoming connection except SSH. With more than one data lake node, give each node the others'
+addresses with `--peer-ip` (once per node) and run the installer again on the existing nodes when a
+node is added, so they accept the new one.
+
+Encryption between machines: a data lake node that joined the master gets its own certificate
+within the hour (`provigil-node.sh cert` does it at once). From then on the master reaches it over
+mutual TLS 1.3 (port 8443), and once every data lake node has one, the nodes talk to each other on
+their TLS ports too (9440, 9010). The Nodes page shows each certificate's days left; renewal is
+automatic. When all nodes show a certificate, run `provigil-node.sh close-plain` on each node to
+close the unencrypted port 8123 to the master.
+
 | File | Runs on | Does |
 | --- | --- | --- |
 | `install-datalake.sh` | PC 2 | ClickHouse, the ProVigil user, the schema, the firewall, daily backups |

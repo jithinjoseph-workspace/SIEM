@@ -8560,7 +8560,7 @@ mod sql_escape_tests {
         let client = clickhouse::Client::default()
             .with_url(std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://127.0.0.1:8123".into()))
             .with_user(std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into()))
-            .with_password(std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_default());
+            .with_password(provigil_common::clickhouse::password());
         for original in ["http://evil.example/a?b=1&c=?", "plain", "it's a ? and a \\ and ?fields", "??"] {
             let got: String = client
                 .query(&format!("SELECT '{}'", sql_escape(original)))

@@ -141,6 +141,22 @@ async fn token(azure_tenant: &str, client_id: &str, secret: &str) -> Result<Stri
     }
 }
 
+/// A Graph token from the client's Entra ID app (the connector's settings), for SOAR's identity
+/// and mail actions (soar_identity.rs). Those need User.ReadWrite.All,
+/// User.RevokeSessions.All and Mail.ReadWrite (application permissions) on the same app.
+pub(crate) async fn graph_token(state: &AppState, tenant: &str) -> Result<String, String> {
+    let cfg = config(state, tenant).await.ok_or("No Microsoft 365 connector is set up for this client (Log Sources page)")?;
+    token(&cfg.azure_tenant, &cfg.client_id, &crate::secrets::open(&cfg.secret)).await
+}
+
+pub(crate) fn graph_base() -> String {
+    graph_url()
+}
+
+pub(crate) fn graph_http() -> &'static reqwest::Client {
+    http()
+}
+
 async fn get(url: &str, bearer: &str) -> Result<Value, String> {
     let r = http().get(url).bearer_auth(bearer).send().await.map_err(|e| e.to_string())?;
     let status = r.status();

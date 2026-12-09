@@ -311,6 +311,27 @@ pub const SOAR_DDL: [&str; 5] = [
     "CREATE TABLE IF NOT EXISTS soar_case_comments (id String DEFAULT toString(generateUUIDv4()), case_id String, author String, comment String, created_at DateTime DEFAULT now(), tenant_id String DEFAULT 'default') ENGINE = MergeTree ORDER BY (tenant_id, case_id, created_at) TTL created_at + INTERVAL 730 DAY",
 ];
 
+/// A client database's own ClickHouse user (E5).
+pub fn tenant_user(db: &str) -> String {
+    format!("pv_{db}")
+}
+
+/// What a client database's user may do: everything inside its database, read the shared threat
+/// intelligence, nothing else (no other database, no users, no files or URLs).
+pub const TENANT_GRANTS: &str = "SELECT, INSERT, ALTER, CREATE TABLE, CREATE VIEW, DROP TABLE, DROP VIEW, TRUNCATE, OPTIMIZE, SHOW TABLES, SHOW COLUMNS";
+
+/// The statements that create (or update) `db`'s user with `password`; `ON CLUSTER` on a cluster.
+pub fn tenant_user_sql(db: &str, password: &str, cluster: Option<&str>) -> Vec<String> {
+    let u = tenant_user(db);
+    let on = cluster.map(|c| format!(" ON CLUSTER `{}`", c.replace('`', ""))).unwrap_or_default();
+    vec![
+        format!("CREATE USER IF NOT EXISTS `{u}`{on} IDENTIFIED WITH sha256_password BY '{password}' DEFAULT DATABASE `{db}`"),
+        format!("ALTER USER `{u}`{on} IDENTIFIED WITH sha256_password BY '{password}' DEFAULT DATABASE `{db}`"),
+        format!("GRANT{on} {TENANT_GRANTS} ON `{db}`.* TO `{u}`"),
+        format!("GRANT{on} SELECT ON `{}`.`siem_threat_intel` TO `{u}`", crate::tenancy::DEFAULT_DB),
+    ]
+}
+
 /// Runs one schema statement on this deployment's ClickHouse (`provigil_common::ddl`, specs/
 /// provigil-nodes.md N4): unchanged on a single server, on the whole cluster with copied tables, and
 /// for a split table on its local and Distributed parts. Every statement is tried (an older install's
@@ -328,7 +349,7 @@ pub async fn run_ddl(c: &Client, sql: &str) -> Result<(), clickhouse::error::Err
 /// The SIEM analyst features' tables (one JSON document per row; a new
 /// `version` replaces a row): suppressions, triage state, retrospective scans,
 /// and the threat prediction history.
-pub const ANALYST_DDL: [&str; 34] = [
+pub const ANALYST_DDL: [&str; 35] = [
     // the vulnerability scanner's current results, streamed (vulnerability.rs)
     crate::vulnerability::DDL,
     // each agent's intent dossier (intent_store.rs)
@@ -346,6 +367,7 @@ pub const ANALYST_DDL: [&str; 34] = [
     crate::case_detail::DDL[2],
     // EDR tamper protection: the tenant's setting and each agent's lock state (tamper.rs)
     crate::tamper::DDL,
+    crate::soar_identity::DDL,
     // names of network segments (segments.rs)
     crate::segments::DDL,
     // EDR live response requests and their results (live_response.rs)
@@ -593,6 +615,9 @@ pub struct ClickHouseDb {
     root: Client,
     is_available: Arc<AtomicBool>,
     agent_rows: Arc<Mutex<AgentRows>>,
+    /// Each client database's own ClickHouse user and its password (E5), set up when the client's
+    /// tables are; the password is made at each start and kept only here.
+    tenant_users: Arc<std::sync::RwLock<HashMap<String, String>>>,
 }
 
 /// The statements of a ClickHouse SQL script: `--` comments dropped, split
@@ -670,7 +695,7 @@ impl ClickHouseDb {
         let url =
             std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://localhost:8123".into());
         let user = std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into());
-        let password = std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_default();
+        let password = provigil_common::clickhouse::password();
         let database = std::env::var("CLICKHOUSE_DB").unwrap_or_else(|_| "ndr".into());
 
         info!(
@@ -678,14 +703,8 @@ impl ClickHouseDb {
             url, database
         );
 
-        let mut root_client = Client::default()
-            .with_url(&url)
-            .with_user(&user)
+        let root_client = provigil_common::clickhouse::connect(&url, &user, &password)
             .with_compression(clickhouse::Compression::None);
-
-        if !password.is_empty() {
-            root_client = root_client.with_password(&password);
-        }
 
         let is_available = Arc::new(AtomicBool::new(false));
 
@@ -702,6 +721,7 @@ impl ClickHouseDb {
                     root: root_client,
                     is_available,
                     agent_rows: Default::default(),
+                    tenant_users: Default::default(),
                 };
             }
         };
@@ -767,6 +787,7 @@ impl ClickHouseDb {
                 root: root_client,
                 is_available,
                 agent_rows: Default::default(),
+                tenant_users: Default::default(),
             };
         }
 
@@ -777,6 +798,7 @@ impl ClickHouseDb {
                 root: root_client,
                 is_available,
                 agent_rows: Default::default(),
+                tenant_users: Default::default(),
             };
         }
 
@@ -913,6 +935,7 @@ impl ClickHouseDb {
         for sql in SOAR_DDL
             .iter()
             .chain(ANALYST_DDL.iter())
+            .chain(crate::xdr_engine::DDL.iter())
             .chain(ADDED_COLUMNS.iter())
         {
             if let Err(e) = run_ddl(&client, &sql).await {
@@ -930,14 +953,34 @@ impl ClickHouseDb {
             root: root_client,
             is_available,
             agent_rows: Default::default(),
+            tenant_users: Default::default(),
         }
     }
 
-    /// Client bound to a tenant's database (`ndr` for the default tenant).
+    /// Client bound to a tenant's database (`ndr` for the default tenant). A client's queries run as
+    /// that client's own ClickHouse user, which can reach no other client's database (E5); before
+    /// the user is set up (the first seconds after start), and for the default tenant, the service user.
     pub fn tenant_client(&self, tenant_id: &str) -> Client {
-        self.root
-            .clone()
-            .with_database(crate::tenancy::tenant_db_name(tenant_id))
+        let db = crate::tenancy::tenant_db_name(tenant_id);
+        let user = self.tenant_users.read().unwrap_or_else(|p| p.into_inner()).get(&db).cloned();
+        match user {
+            Some(password) => self.root.clone().with_user(tenant_user(&db)).with_password(password).with_database(db),
+            None => self.root.clone().with_database(db),
+        }
+    }
+
+    /// Creates or updates the client database's own user with a new password, granted that
+    /// database only (and reading the shared threat intelligence). On a cluster, on every node.
+    pub async fn ensure_tenant_user(&self, db: &str) -> Result<(), String> {
+        if db == crate::tenancy::DEFAULT_DB {
+            return Ok(());
+        }
+        let password = hex::encode(rand::random::<[u8; 32]>());
+        for sql in tenant_user_sql(db, &password, provigil_common::ddl::cluster()) {
+            self.root.query(&sql).execute().await.map_err(|e| format!("{}: {e}", sql.split(" IDENTIFIED").next().unwrap_or(&sql)))?;
+        }
+        self.tenant_users.write().unwrap_or_else(|p| p.into_inner()).insert(db.to_string(), password);
+        Ok(())
     }
 
     /// The last `n` batches stored of a daemon's stream, (first, last) sequence.
@@ -1048,6 +1091,10 @@ impl ClickHouseDb {
         }
         run_ddl(&self.root, &format!("CREATE DATABASE IF NOT EXISTS `{db}`")).await
             .map_err(|e| format!("CREATE DATABASE {db}: {e}"))?;
+        // without its own user the client's queries keep running as the service user
+        if let Err(e) = self.ensure_tenant_user(&db).await {
+            error!("Client database {db}: own ClickHouse user not set up, its queries run as the service user: {e}");
+        }
         for t in crate::tenancy::TENANT_TABLES {
             let r = run_ddl(&self.root, &format!(
                     "CREATE TABLE IF NOT EXISTS `{db}`.`{t}` AS `{}`.`{t}`",
@@ -1066,6 +1113,7 @@ impl ClickHouseDb {
         for sql in SOAR_DDL
             .iter()
             .chain(ANALYST_DDL.iter())
+            .chain(crate::xdr_engine::DDL.iter())
             .chain(ADDED_COLUMNS.iter())
         {
             if let Err(e) = run_ddl(&tc, &sql).await {
@@ -2161,6 +2209,24 @@ pub struct ClickHouseIncidentRow {
 
 #[cfg(test)]
 mod tests {
+    /// A client's user reaches its own database and the shared threat intelligence only (E5).
+    #[test]
+    fn a_client_user_is_granted_its_database_only() {
+        let v = super::tenant_user_sql("ndr_acme", "p4ss", None);
+        assert_eq!(v[0], "CREATE USER IF NOT EXISTS `pv_ndr_acme` IDENTIFIED WITH sha256_password BY 'p4ss' DEFAULT DATABASE `ndr_acme`");
+        assert_eq!(v[1], "ALTER USER `pv_ndr_acme` IDENTIFIED WITH sha256_password BY 'p4ss' DEFAULT DATABASE `ndr_acme`");
+        assert_eq!(v[2], format!("GRANT {} ON `ndr_acme`.* TO `pv_ndr_acme`", super::TENANT_GRANTS));
+        assert_eq!(v[3], "GRANT SELECT ON `ndr`.`siem_threat_intel` TO `pv_ndr_acme`");
+        assert_eq!(v.len(), 4);
+        // nothing that reaches past the database: users, files, URLs, other servers, the whole server
+        for p in ["ACCESS", "USER", "FILE", "URL", "REMOTE", "S3", "SYSTEM", "SOURCES", "ALL", "DATABASE"] {
+            assert!(!super::TENANT_GRANTS.split(", ").any(|g| g.split(' ').any(|w| w == p)), "{p}");
+        }
+        let c = super::tenant_user_sql("ndr_acme", "p4ss", Some("ndr_cluster"));
+        assert!(c[0].starts_with("CREATE USER IF NOT EXISTS `pv_ndr_acme` ON CLUSTER `ndr_cluster` IDENTIFIED"));
+        assert!(c[2].starts_with("GRANT ON CLUSTER `ndr_cluster` SELECT"));
+    }
+
     #[test]
     fn sql_statements_skip_comment_semicolons() {
         let s = super::sql_statements(

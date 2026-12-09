@@ -53,13 +53,17 @@ pub struct Settings {
     pub max_isolations_per_hour: u32,
     /// Below this alert level an automatic isolation also needs threat intel.
     pub min_level_auto_isolate: u32,
+    /// Accounts SOAR never disables (service accounts, break-glass admins); a name or name@domain.
+    pub protected_accounts: Vec<String>,
+    /// Playbooks may disable users / revoke sessions / quarantine mail without an admin's approval.
+    pub auto_identity_actions: bool,
     pub updated_by: String,
     pub updated_at: u64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { protected: vec![], max_blocks_per_hour: 10, min_level_auto_block: 10, max_auto_block_hours: 24, max_suppress_hours: 72, min_ai_confidence: 70, max_isolations_per_hour: 2, min_level_auto_isolate: 12, updated_by: String::new(), updated_at: 0 }
+        Self { protected: vec![], max_blocks_per_hour: 10, min_level_auto_block: 10, max_auto_block_hours: 24, max_suppress_hours: 72, min_ai_confidence: 70, max_isolations_per_hour: 2, min_level_auto_isolate: 12, protected_accounts: vec![], auto_identity_actions: false, updated_by: String::new(), updated_at: 0 }
     }
 }
 
@@ -123,6 +127,55 @@ pub fn isolate_rules(s: &Settings) -> Vec<Rule> {
 /// A person's block or isolation: refused on a protected asset (an operator may act on an internal host).
 pub fn manual_rules(s: &Settings) -> Vec<Rule> {
     vec![block_rules(s).swap_remove(1)]
+}
+
+/// Identity and mail actions, and any playbook that asks for approval.
+pub fn action_rules() -> Vec<Rule> {
+    vec![
+        rule("G9", "Never act on a protected or built-in account", cmp("target.protected_account", Op::Eq, Val::Bool(true)), Effect::Deny, true, "Availability; break-glass access (NIST SP 800-53 AC-2)"),
+        rule("P8", "This action waits for an admin's approval", cmp("approval.required", Op::Eq, Val::Bool(true)), Effect::RequireApproval, false, "Human oversight of disruptive actions"),
+    ]
+}
+
+const BUILT_IN_ACCOUNTS: [&str; 5] = ["administrator", "krbtgt", "guest", "defaultaccount", "wdagutilityaccount"];
+
+/// Whether `user` (a name, `DOMAIN\name` or `name@domain`) is built in or on the client's protected list.
+pub fn account_protected(s: &Settings, user: &str) -> bool {
+    let u = user.trim().to_lowercase();
+    let short = u.rsplit('\\').next().unwrap_or(&u).split('@').next().unwrap_or("").to_string();
+    BUILT_IN_ACCOUNTS.contains(&short.as_str())
+        || s.protected_accounts.iter().map(|p| p.trim().to_lowercase()).any(|p| !p.is_empty() && (p == u || p == short))
+}
+
+pub async fn is_protected_account(state: &AppState, tenant: &str, user: &str) -> bool {
+    // unknown policy (database error): treated as protected, nothing is disabled
+    settings(state, tenant).await.is_none_or(|s| account_protected(&s, user))
+}
+
+/// A playbook action that is not a block or an isolation: identity and mail actions wait for an
+/// admin unless the client allows them automatically; any playbook with `require_approval` waits.
+/// `required` forces approval. Ok = run now; Err((run status, detail)).
+pub async fn gate_action(state: &AppState, tenant: &str, by: &str, action: &str, target: &str, required: bool, params: Value) -> Result<(), (String, String)> {
+    let loaded = settings(state, tenant).await;
+    let identity = crate::soar_identity::ACTIONS.contains(&action) || action.ends_with("_user");
+    let mut f = Facts::new();
+    f.insert("target.protected_account".into(), fact(Val::Bool(identity && loaded.as_ref().is_none_or(|s| account_protected(s, target))), Origin::Symbolic, "built-in accounts and the client's protected list"));
+    let auto = loaded.as_ref().is_some_and(|s| s.auto_identity_actions);
+    let manual = params["manual"] == json!(true);
+    let need = required || (identity && !auto && !manual);
+    f.insert("approval.required".into(), fact(Val::Bool(need), Origin::Context, if required { "the playbook asks for approval" } else if manual { "an admin acts by hand" } else { "identity and mail actions need approval (policy)" }));
+    let _chain = chain_lock().lock().await;
+    let r = match decide_once(state, tenant, action, target, by, f, action_rules(), params).await {
+        Ok(Ok(r)) => r,
+        Ok(Err((Outcome::Denied, id))) => return Err(("denied".into(), format!("Refused again, as in decision {id}"))),
+        Ok(Err((_, id))) => return Err(("awaiting_approval".into(), format!("Already waiting for approval (decision {id})"))),
+        Err(e) => return Err(("failed".into(), format!("decision not recorded, not run: {e}"))),
+    };
+    match r.outcome {
+        Outcome::Allowed => Ok(()),
+        Outcome::NeedsApproval => Err(("awaiting_approval".into(), format!("{} (decision {})", r.summary, r.id))),
+        Outcome::Denied => Err(("denied".into(), format!("{} (decision {})", r.summary, r.id))),
+    }
 }
 
 pub fn suppress_rules(s: &Settings) -> Vec<Rule> {
@@ -535,7 +588,7 @@ pub async fn export(State(state): State<AppState>, Extension(ctx): Extension<Aut
 /// `GET /api/v1/siem/decisions/policy`
 pub async fn get_policy(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> axum::response::Response {
     let Some(s) = settings(&state, &ctx.scope()).await else { return error(StatusCode::SERVICE_UNAVAILABLE, "The policy could not be read") };
-    Json(json!({ "status": "ok", "settings": s, "rules": { "block_ip": block_rules(&s), "isolate_host": isolate_rules(&s), "manual_block": manual_rules(&s), "suppress": suppress_rules(&s), "review": review_rules() } })).into_response()
+    Json(json!({ "status": "ok", "settings": s, "rules": { "block_ip": block_rules(&s), "isolate_host": isolate_rules(&s), "manual_block": manual_rules(&s), "suppress": suppress_rules(&s), "identity_and_approval": action_rules(), "review": review_rules() } })).into_response()
 }
 
 /// `PUT /api/v1/siem/decisions/policy` (tenant admin). Logged in the chain.
@@ -546,6 +599,10 @@ pub async fn put_policy(State(state): State<AppState>, Extension(ctx): Extension
     s.protected = s.protected.iter().map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).collect();
     if let Some(bad) = s.protected.iter().find(|e| !valid_range(e)) {
         return error(StatusCode::BAD_REQUEST, format!("'{bad}' is not an IP address or CIDR range"));
+    }
+    s.protected_accounts = s.protected_accounts.iter().map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).collect();
+    if s.protected_accounts.len() > 500 || s.protected_accounts.iter().any(|a| a.len() > 254) {
+        return error(StatusCode::BAD_REQUEST, "At most 500 protected accounts of up to 254 characters");
     }
     if s.protected.len() > 500 {
         return error(StatusCode::BAD_REQUEST, "At most 500 protected entries");
@@ -564,6 +621,8 @@ pub async fn put_policy(State(state): State<AppState>, Extension(ctx): Extension
     f.insert("policy.block_ip".into(), fact(Val::Str(siem_decision::policy_hash(&block_rules(&s))), Origin::Human, "hash of the new block rules"));
     f.insert("policy.suppress".into(), fact(Val::Str(siem_decision::policy_hash(&suppress_rules(&s))), Origin::Human, "hash of the new suppression rules"));
     f.insert("policy.protected".into(), fact(Val::Str(s.protected.join(", ")), Origin::Human, ""));
+    f.insert("policy.protected_accounts".into(), fact(Val::Str(s.protected_accounts.join(", ")), Origin::Human, ""));
+    f.insert("policy.auto_identity_actions".into(), fact(Val::Bool(s.auto_identity_actions), Origin::Human, ""));
     // recorded first: a policy that is not in the audit trail never takes effect
     let _chain = chain_lock().lock().await;
     if let Err(e) = record_locked(&state, &t, "policy_change", "AI guardrails", &ctx.username, f, vec![], json!(s)).await {
@@ -672,6 +731,8 @@ async fn execute(state: &AppState, tenant: &str, held: &Record) -> Value {
             }
             Err(e) => Err(e.to_string()),
         },
+        // a held playbook action (gate_action): the playbook runs on the alert it matched
+        _ if p["playbook_id"].is_string() => crate::soar::run_approved(state, tenant, p["playbook_id"].as_str().unwrap_or(""), &p["alert"], &reason).await,
         a => Err(format!("unknown action {a}")),
     };
     match res {
@@ -697,6 +758,19 @@ mod tests {
 
     fn facts(pairs: &[(&str, Val)]) -> Facts {
         pairs.iter().map(|(k, v)| (k.to_string(), fact(v.clone(), Origin::Context, ""))).collect()
+    }
+
+    #[test]
+    fn identity_actions_policy() {
+        let s = Settings { protected_accounts: vec!["svc-backup".into(), "ceo@corp.com".into()], ..Default::default() };
+        assert!(account_protected(&s, "CORP\\Administrator"));
+        assert!(account_protected(&s, "svc-backup@corp.com"));
+        assert!(account_protected(&s, "CEO@corp.com"));
+        assert!(!account_protected(&s, "jo@corp.com"));
+        let o = |protected: bool, required: bool| siem_decision::evaluate(&facts(&[("target.protected_account", Val::Bool(protected)), ("approval.required", Val::Bool(required))]), &action_rules()).0;
+        assert_eq!(o(false, false), Outcome::Allowed);
+        assert_eq!(o(false, true), Outcome::NeedsApproval);
+        assert_eq!(o(true, false), Outcome::Denied, "a protected account is refused even when allowed");
     }
 
     #[test]

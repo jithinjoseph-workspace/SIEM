@@ -319,7 +319,7 @@ mod embedding_tests {
     async fn embed_text_against_the_real_configured_provider() {
         let url  = std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://127.0.0.1:8123".into());
         let user = std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into());
-        let pass = std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_default();
+        let pass = crate::clickhouse::password();
         let ch = Client::default().with_url(url).with_user(user).with_password(pass);
 
         let v = embed_text(&ch, "192.168.1.76 made a suspicious DNS lookup to a known-bad domain")

@@ -43,7 +43,7 @@ const PROTECTED_APPS: &[&str] = &[
     "system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "svchost.exe", "explorer.exe", "dwm.exe",
     "conhost.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe", "runtimebroker.exe", "spoolsv.exe", "fontdrvhost.exe", "logonui.exe", "userinit.exe",
     "cmd.exe", "powershell.exe", "pwsh.exe", "msiexec.exe", "sc.exe", "reg.exe", "wevtutil.exe", "auditpol.exe", "secedit.exe", "netsh.exe",
-    "provigil-agent.exe", "provigil-blocked.exe", "tamper-protect.exe", "restart-agent.exe", "isolate-host.exe", "sysmon.exe", "sysmon64.exe",
+    "provigil-agent.exe", "provigil-blocked.exe", "tamper-protect.exe", "disable-account.exe", "restart-agent.exe", "isolate-host.exe", "sysmon.exe", "sysmon64.exe",
 ];
 
 /// A registry value the rules want.

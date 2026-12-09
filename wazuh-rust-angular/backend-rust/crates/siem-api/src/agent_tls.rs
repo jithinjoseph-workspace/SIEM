@@ -34,7 +34,7 @@ pub fn ca_pem() -> Option<&'static str> {
 }
 
 /// `data` to a new file only the service account and Administrators can open.
-fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     // the empty file gets its permissions first: the data is never there with inherited ones
     #[cfg(windows)]
@@ -62,6 +62,11 @@ fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
 /// The install-wide CA in `dir`, made at the first start: the certificate's PEM. Not the syslog CA:
 /// that one needs ClickHouse up and `AGENT_KEYS_SECRET` at start, and agents must connect without them.
 fn load_ca(dir: &Path) -> Result<String, String> {
+    load_named_ca(dir, CA_CN)
+}
+
+/// The CA named `cn` in `dir`, made at the first start and never replaced: its certificate's PEM.
+pub(crate) fn load_named_ca(dir: &Path, cn: &str) -> Result<String, String> {
     let (key_file, cert_file) = (dir.join("ca.key.pem"), dir.join("ca.crt.pem"));
     let key = match std::fs::read_to_string(&key_file) {
         Ok(pem) => rcgen::KeyPair::from_pem(&pem).map_err(|e| format!("{}: {e}", key_file.display()))?,
@@ -69,7 +74,7 @@ fn load_ca(dir: &Path) -> Result<String, String> {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             let key = rcgen::KeyPair::generate().map_err(|e| e.to_string())?;
             write_private(&key_file, key.serialize_pem().as_bytes())?;
-            info!("Agent CA created in {}", dir.display());
+            info!("{cn} created in {}", dir.display());
             key
         }
         // a key that exists but cannot be read is never replaced: agents trust its CA
@@ -79,7 +84,7 @@ fn load_ca(dir: &Path) -> Result<String, String> {
         Ok(pem) => Ok(pem),
         Err(_) => {
             // same name and key as the gateway uses: what it issues chains to this certificate
-            let pem = named_ca_params(CA_CN).self_signed(&key).map_err(|e| e.to_string())?.pem();
+            let pem = named_ca_params(cn).self_signed(&key).map_err(|e| e.to_string())?.pem();
             std::fs::write(&cert_file, &pem).map_err(|e| format!("{}: {e}", cert_file.display()))?;
             Ok(pem)
         }

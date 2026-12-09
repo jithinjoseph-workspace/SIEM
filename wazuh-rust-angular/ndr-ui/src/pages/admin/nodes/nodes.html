@@ -68,6 +68,13 @@
             <span *ngIf="n.detail?.service_up === true" class="text-emerald-400">{{ n.role === 'ai' ? 'model server up' : 'database up' }}</span>
             <span *ngIf="n.detail?.service_up === false" class="text-amber-400">{{ n.role === 'ai' ? 'model server down' : 'database down' }}</span>
             <span *ngIf="n.detail == null" class="text-slate-500">–</span>
+            <ng-container *ngIf="n.role === 'datalake' && n.detail != null && { d: certDays(n) } as c">
+              <div *ngIf="c.d !== null; else noCert" class="text-[11px]" [class.text-emerald-400]="c.d >= 14" [class.text-rose-400]="c.d < 14"
+                   title="Certificate for encrypted connections; renewed automatically with 30 days left">
+                {{ c.d < 0 ? 'certificate expired' : 'TLS, certificate ' + c.d + ' days left' }}
+              </div>
+              <ng-template #noCert><div class="text-[11px] text-amber-400" title="This node has no certificate yet: the master reaches it unencrypted">no TLS certificate yet</div></ng-template>
+            </ng-container>
           </td>
           <td class="p-3 text-right">{{ n.cpus }} / {{ n.load != null ? (n.load | number:'1.1-1') : '–' }}</td>
           <td class="p-3 text-right">{{ gb(n.mem_used) }} / {{ gb(n.mem_total) }}</td>

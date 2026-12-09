@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod conditions;
 pub mod firewall;
+pub mod itsm;
 pub mod switch;
 
 use serde::{Deserialize, Serialize};

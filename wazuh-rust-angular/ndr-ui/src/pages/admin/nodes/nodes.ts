@@ -20,7 +20,7 @@ export interface ClusterNode {
   mem_used: number | null;
   disk_used: number | null;
   load: number | null;
-  detail: { service_up?: boolean } | null;
+  detail: { service_up?: boolean; tls_until?: number } | null;
   /** a data lake node: its shard, copy name, copies in its shard, whether it applied its settings */
   lake: { shard: string; copy: string; copies: number; layout_applied: boolean } | null;
 }
@@ -96,6 +96,12 @@ export class Nodes implements OnInit, OnDestroy {
 
   roleName(r: string): string {
     return r === 'datalake' ? 'Data lake' : r === 'ai' ? 'AI' : r;
+  }
+
+  /** Days the node's certificate has left (data lake nodes), null before it has one. */
+  certDays(n: ClusterNode): number | null {
+    const u = n.detail?.tls_until;
+    return u ? Math.floor((u - Date.now() / 1000) / 86400) : null;
   }
 
   ago(t: number | null): string {

@@ -158,7 +158,7 @@ fn clickhouse_http() -> (String, String, String) {
     (
         std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://localhost:8123".into()).trim_end_matches('/').to_string(),
         std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into()),
-        std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_default(),
+        provigil_common::clickhouse::password(),
     )
 }
 

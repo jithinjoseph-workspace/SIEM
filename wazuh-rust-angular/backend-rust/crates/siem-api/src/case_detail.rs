@@ -81,6 +81,20 @@ async fn details(state: &AppState, tenant: &str, case_id: &str) -> Details {
         .unwrap_or_default()
 }
 
+/// The case's verdict (disposition), empty when none was given.
+pub(crate) async fn verdict(state: &AppState, tenant: &str, case_id: &str) -> String {
+    details(state, tenant, case_id).await.disposition
+}
+
+/// Sets the verdict when the case has none (closing as "False Positive" is that verdict).
+pub(crate) async fn set_verdict_if_none(state: &AppState, tenant: &str, case_id: &str, disp: &str) {
+    let mut d = details(state, tenant, case_id).await;
+    if d.disposition.is_empty() {
+        d.disposition = disp.to_string();
+        let _ = save_details(state, tenant, case_id, &d).await;
+    }
+}
+
 async fn save_details(state: &AppState, tenant: &str, case_id: &str, d: &Details) -> Result<(), String> {
     state
         .db

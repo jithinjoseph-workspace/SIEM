@@ -289,6 +289,7 @@ pub async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthC
     // the data lake layout: each node's shard and copy, whether it applied its settings
     let shards = plan(&lake_nodes(&state).await);
     let secret = if shards.is_empty() { None } else { cluster_secret(&state).await.ok() };
+    let secure = all_tls(&lake_status(&state).await);
     let list: Vec<Value> = nodes
         .into_iter()
         .map(|n| {
@@ -297,7 +298,7 @@ pub async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthC
             let lake = (n.role == "datalake").then(|| {
                 let (shard, copy) = names(&shards, &n.name).unwrap_or_default();
                 let copies = shards.iter().find(|s| s.iter().any(|(x, _)| *x == n.name)).map_or(0, Vec::len);
-                let want = secret.as_deref().and_then(|k| layout_xml(&shards, &n.name, k)).map(|x| hex_sha256(x.as_bytes()));
+                let want = secret.as_deref().and_then(|k| layout_xml(&shards, &n.name, k, secure)).map(|x| hex_sha256(x.as_bytes()));
                 let applied = detail.as_ref().and_then(|d| d.get("layout")).and_then(Value::as_str);
                 json!({ "shard": shard, "copy": copy, "copies": copies, "layout_applied": want.is_some() && applied == want.as_deref() })
             });
@@ -371,8 +372,10 @@ fn xml_escape(s: &str) -> String {
 
 /// The ClickHouse settings file for `me` (a node of `shards`): the cluster with its shared secret
 /// (servers trust each other's queries by it), this server's shard and copy name, the Keeper, and
-/// the credentials servers use to copy data between them.
-pub fn layout_xml(shards: &[Vec<LakeNode>], me: &str, secret: &str) -> Option<String> {
+/// the credentials servers use to copy data between them. `secure`: servers query each other on
+/// the TLS port (9440), set once every data lake node has its certificate (E3).
+pub fn layout_xml(shards: &[Vec<LakeNode>], me: &str, secret: &str, secure: bool) -> Option<String> {
+    let (port, tls) = if secure { ("9440", "<secure>1</secure>") } else { ("9000", "") };
     let addr = shards.iter().flatten().find(|(n, _)| n == me)?.1.clone();
     let (shard_no, replica) = names(shards, me)?;
     let keeper = shards.first()?.first()?.1.clone();
@@ -381,7 +384,7 @@ pub fn layout_xml(shards: &[Vec<LakeNode>], me: &str, secret: &str) -> Option<St
     for s in shards {
         x += "            <shard>\n                <internal_replication>true</internal_replication>\n";
         for (_, a) in s {
-            x += &format!("                <replica><host>{}</host><port>9000</port></replica>\n", xml_escape(a));
+            x += &format!("                <replica><host>{}</host><port>{port}</port>{tls}</replica>\n", xml_escape(a));
         }
         x += "            </shard>\n";
     }
@@ -446,12 +449,46 @@ pub async fn layout(State(state): State<AppState>, headers: HeaderMap) -> Respon
     };
     let nodes = lake_nodes(&state).await;
     let shards = plan(&nodes);
-    let Some(xml) = layout_xml(&shards, &n.name, &secret) else { return err(StatusCode::SERVICE_UNAVAILABLE, "node not in the layout yet") };
+    let secure = all_tls(&lake_status(&state).await);
+    let Some(xml) = layout_xml(&shards, &n.name, &secret, secure) else { return err(StatusCode::SERVICE_UNAVAILABLE, "node not in the layout yet") };
     let nonce = hex::encode(rand::random::<[u8; 16]>());
     let iv: [u8; 16] = rand::random();
     let (data, mac) = seal(&n.secret, &nonce, &iv, &xml);
     let peers: Vec<&str> = nodes.iter().filter(|(name, _)| *name != n.name).map(|(_, a)| a.as_str()).collect();
     Json(json!({ "version": hex_sha256(xml.as_bytes()), "nonce": nonce, "iv": hex::encode(iv), "data": data, "mac": mac, "peers": peers })).into_response()
+}
+
+/// The master's answer to a certificate request, signed with the node key: the node knows the
+/// certificate and the CA come from the real master (base64 of each PEM).
+pub fn cert_mac(secret: &str, cert_b64: &str, ca_b64: &str) -> String {
+    hmac_sha256_str(secret, &format!("cert-mac\n{cert_b64}\n{ca_b64}"))
+}
+
+/// `POST /api/cluster/cert` (public route; signed by the node like a heartbeat, the body is its
+/// certificate request in PEM): the node's certificate for its registered address and the node CA
+/// (specs/provigil-encryption.md, E2). The node's private key never leaves the node.
+pub async fn cert(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    use base64::Engine as _;
+    let (id, time, sig) = (header(&headers, "x-node-id"), header(&headers, "x-time").parse::<i64>().unwrap_or(0), header(&headers, "x-sig"));
+    if (now() - time).abs() > CLOCK_SLACK || !plain(id, 40, "-") {
+        return err(StatusCode::UNAUTHORIZED, "unsigned or stale request (check the node's clock)");
+    }
+    let Some(n) = node(&state, id).await.filter(|n| n.removed == 0) else { return err(StatusCode::UNAUTHORIZED, "unknown or removed node") };
+    if !same(&beat_sig(&n.secret, id, time, &body), sig) {
+        return err(StatusCode::UNAUTHORIZED, "bad signature");
+    }
+    let Some(csr) = std::str::from_utf8(&body).ok().filter(|c| c.len() <= 8192) else { return err(StatusCode::BAD_REQUEST, "a certificate request in PEM, at most 8 KB") };
+    let (csr, name, address) = (csr.to_string(), n.name.clone(), n.address.clone());
+    let signed = tokio::task::spawn_blocking(move || Ok::<_, String>((crate::node_tls::sign_request(&csr, &name, &[address])?, crate::node_tls::ca()?.2))).await;
+    let (cert, ca) = match signed {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => return err(StatusCode::BAD_REQUEST, &e),
+        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    };
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let (cert, ca) = (b64(&cert), b64(&ca));
+    tracing::info!("Node {} ({}): certificate issued for {}", n.name, n.id, n.address);
+    Json(json!({ "mac": cert_mac(&n.secret, &cert, &ca), "cert": cert, "ca": ca })).into_response()
 }
 
 // ---- a joined data lake node gets the tables (N4d) ----
@@ -464,6 +501,23 @@ pub struct RefTable {
     pub uuid: String,
     pub q: String,
     pub engine: String,
+}
+
+/// The users of client databases (`ndr_*`) a node lacks (E5); `ON CLUSTER` makes them on every node
+/// there is, so this is for a node that joined later. A random password nobody needs: servers pass
+/// queries on under the cluster secret, as the user who asked.
+pub fn missing_user_statements(reference: &[RefTable], users: &std::collections::HashSet<String>) -> Vec<String> {
+    let mut dbs: Vec<&str> = reference.iter().map(|r| r.database.as_str()).filter(|d| d.starts_with("ndr_")).collect();
+    dbs.sort_unstable();
+    dbs.dedup();
+    dbs.into_iter()
+        .filter(|d| !users.contains(&crate::db::tenant_user(d)))
+        .flat_map(|d| {
+            let s = crate::db::tenant_user_sql(d, &hex::encode(rand::random::<[u8; 32]>()), None);
+            // no ALTER USER: a user that is there keeps its password
+            [s[0].clone(), s[2].clone(), s[3].clone()]
+        })
+        .collect()
 }
 
 const REF_TABLES: &str = "SELECT database, name, toString(uuid) AS uuid, create_table_query AS q, engine FROM system.tables \
@@ -496,6 +550,16 @@ pub fn copy_statements(reference: &[RefTable], have: &std::collections::HashSet<
         out.push(q);
     }
     out
+}
+
+/// A node's certificate (`tls_until` in its heartbeat, E2) is valid now.
+fn has_tls(detail: &Value) -> bool {
+    detail.get("tls_until").and_then(Value::as_i64).is_some_and(|u| u > now())
+}
+
+/// Every data lake node that is up has its certificate: the cluster can switch to TLS ports.
+fn all_tls(lake: &[(NodeRow, Value)]) -> bool {
+    !lake.is_empty() && lake.iter().all(|(_, d)| has_tls(d))
 }
 
 /// What a data lake node reported last: its address, whether ClickHouse answers, the layout version it applied.
@@ -536,16 +600,19 @@ async fn sync_once(state: &AppState) -> Result<(), String> {
     let shards = plan(&lake_nodes(state).await);
     let reference: Vec<RefTable> = state.db.root().query(REF_TABLES).fetch_all().await.map_err(|e| e.to_string())?;
     let user = std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into());
-    let password = std::env::var("CLICKHOUSE_PASSWORD").unwrap_or_default();
+    let password = provigil_common::clickhouse::password();
+    let secure = all_tls(&lake);
     for (n, d) in lake {
         let applied = d.get("layout").and_then(Value::as_str).unwrap_or("");
-        let want = layout_xml(&shards, &n.name, &secret).map(|x| hex_sha256(x.as_bytes())).unwrap_or_default();
+        let want = layout_xml(&shards, &n.name, &secret, secure).map(|x| hex_sha256(x.as_bytes())).unwrap_or_default();
         // before its layout is in place a table would register under the wrong copy name
         if d.get("service_up") != Some(&Value::Bool(true)) || applied != want {
             continue;
         }
         let host = if n.address.contains(':') { format!("[{}]", n.address) } else { n.address.clone() };
-        let c = clickhouse::Client::default().with_url(format!("http://{host}:8123")).with_user(&user).with_password(&password);
+        // a node with its certificate is reached over mutual TLS only (its plain port may be closed)
+        let url = if has_tls(&d) { format!("https://{host}:8443") } else { format!("http://{host}:8123") };
+        let c = provigil_common::clickhouse::connect(&url, &user, &password);
         let have: std::collections::HashSet<(String, String)> = match c.query("SELECT database, name FROM system.tables WHERE database = 'ndr' OR startsWith(database, 'ndr_')").fetch_all::<(String, String)>().await {
             Ok(v) => v.into_iter().collect(),
             Err(e) => {
@@ -554,6 +621,13 @@ async fn sync_once(state: &AppState) -> Result<(), String> {
             }
         };
         let have_dbs: std::collections::HashSet<String> = c.query("SELECT name FROM system.databases").fetch_all::<String>().await.unwrap_or_default().into_iter().collect();
+        // client databases' own users (E5): a node that joined after they were made has none
+        let users: std::collections::HashSet<String> = c.query("SELECT name FROM system.users").fetch_all::<String>().await.unwrap_or_default().into_iter().collect();
+        for q in missing_user_statements(&reference, &users) {
+            if let Err(e) = c.query(&q).execute().await {
+                tracing::warn!("data lake node {}: {}: {e}", n.name, q.split(" IDENTIFIED").next().unwrap_or(""));
+            }
+        }
         let todo = copy_statements(&reference, &have, &have_dbs);
         if todo.is_empty() {
             continue;
@@ -655,15 +729,32 @@ mod tests {
     }
 
     #[test]
+    fn a_node_gets_the_client_users_it_lacks() {
+        let r = |db: &str| RefTable { database: db.into(), name: "t".into(), uuid: String::new(), q: String::new(), engine: String::new() };
+        let reference = [r("ndr"), r("ndr_acme"), r("ndr_acme"), r("ndr_beta")];
+        let users: std::collections::HashSet<String> = ["pv_ndr_beta".to_string()].into();
+        let v = missing_user_statements(&reference, &users);
+        assert_eq!(v.len(), 3, "{v:?}");
+        assert!(v[0].starts_with("CREATE USER IF NOT EXISTS `pv_ndr_acme` IDENTIFIED WITH sha256_password BY '") && v[0].ends_with("DEFAULT DATABASE `ndr_acme`"));
+        assert!(v[1].starts_with("GRANT SELECT, INSERT") && v[1].ends_with("ON `ndr_acme`.* TO `pv_ndr_acme`"));
+        assert_eq!(v[2], "GRANT SELECT ON `ndr`.`siem_threat_intel` TO `pv_ndr_acme`");
+        assert!(v.iter().all(|q| !q.contains("ALTER USER") && !q.contains("ON CLUSTER")));
+    }
+
+    #[test]
     fn a_nodes_settings_name_its_shard_copy_keeper_and_the_whole_cluster() {
         let shards = plan(&[("dl1".into(), "10.0.0.11".into()), ("dl2".into(), "10.0.0.12".into()), ("dl3".into(), "10.0.0.13".into()), ("dl4".into(), "10.0.0.14".into())]);
-        let x = layout_xml(&shards, "dl3", "s3cret").unwrap();
+        let x = layout_xml(&shards, "dl3", "s3cret", false).unwrap();
         assert!(x.contains("<shard>02</shard>") && x.contains("<replica>dl3</replica>"));
         assert!(x.contains("<node><host>10.0.0.11</host><port>9181</port></node>"), "Keeper on the first node");
         assert!(x.contains("<interserver_http_host>10.0.0.13</interserver_http_host>"));
         assert_eq!(x.matches("<replica><host>").count(), 4);
         assert!(x.contains("<secret>s3cret</secret>") && x.contains("replace=\"replace\""));
-        assert!(layout_xml(&shards, "nobody", "s").is_none());
+        assert!(layout_xml(&shards, "nobody", "s", false).is_none());
+        let t = layout_xml(&shards, "dl3", "s3cret", true).unwrap();
+        assert_eq!(t.matches("<port>9440</port><secure>1</secure>").count(), 4);
+        assert!(!t.contains("<port>9000</port>"));
+        assert!(has_tls(&json!({ "tls_until": now() + 60 })) && !has_tls(&json!({ "tls_until": 0 })) && !has_tls(&json!({})));
     }
 
     #[test]

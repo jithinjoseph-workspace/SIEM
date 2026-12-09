@@ -244,6 +244,26 @@ A **detection lab** that runs on every release:
 | **A5 Feedback** | Verdicts required, fidelity from verdicts, scoped exceptions, rule health page | Fidelity moves with verdicts; a closed benign case stops recurring |
 | **A6 Switch over** | XDR queue shows incidents; old corroboration off; AI explanation; tiered response | Pilot client runs a week with the lab targets met on its own data |
 
+### 8.1 Build status (2026-12-08)
+
+Built in `siem-api/src/xdr_engine.rs` (worker every 30 seconds per client), with the console page
+`/xdr/tuning` (`ndr-ui/src/pages/xdr/tuning`). On by default per client; with it on, the old
+`corroboration.rs` skips that client.
+
+| Phase | Built | Not yet |
+|---|---|---|
+| A1 | Community ID on host network events (`db.rs`) | Benign and attack sets not recorded; no lab run |
+| A2 | `pv_entities` (role: workstation, server, domain controller from Kerberos events; criticality 1.0 / 1.5 / 2.0, admin override), `pv_bindings` (agent address, inventory network cards without virtual ones, newest wins; users from Windows logons) | DHCP logs as a binding source |
+| A3 | `pv_signals` from host alerts (level 3+, CVE findings left out) and network detections; base, fidelity (prior of 2), rarity (earlier days of the last 30 for machine + rule + program), learning ×0.5 for 7 days, criticality, exposure ×1.5 (open High/Critical CVE and an exploit technique); 15-minute pass and an hourly 24-hour pass for late events | UEBA, Red Swarm, threat intel and the scanner as separate signal sources (Red Swarm alerts are not stored) |
+| A4 | `pv_links`: connection 1.0, logon 0.9, name 0.6. Triggers: decayed risk (half-life, top N per rule), chains (`windowFunnel`, data in the settings), decisive (tamper and YARA rules, level 15 first seen on the machine, CRITICAL network; fidelity ≥ 0.5), links ≥ 0.9 with a MEDIUM+ network signal. Grouped by remote party else machine for 24 hours; a second machine is noted as lateral spread. Case with a timeline; `GET /api/xdr/incidents/:id` | File (sha256) link; a separate incident page (the case is the incident page) |
+| A5 | Verdict required to close a case; `pv_fidelity` hourly from verdicts (a case counts once per rule); a Benign close adds exceptions (rule + machine + program, 90 days); `pv_exceptions` with hits; rule health with "loud and wrong" (> 20 per machine per day, fidelity < 0.3) | |
+| A6 | Queue shows open incidents first; AI write-up (every new case); response notify / approve / auto (auto only for chains and connection links with a critical signal, through the AI guardrails) | Pilot week with lab targets |
+
+APIs: `GET|PUT /api/xdr/engine/settings`, `GET /api/xdr/entities`, `PUT /api/xdr/entities/:id`,
+`GET|POST /api/xdr/exceptions`, `DELETE /api/xdr/exceptions/:id`, `GET /api/xdr/rule-health`,
+`GET /api/xdr/incidents/:id`. Answers to the open questions taken for now: one default
+(threshold 100, half-life 4 hours, 3 signals per rule); automatic containment is opt-in per client.
+
 ## 9. Decisions (owner delegated design choices)
 
 - Incidents need evidence or a chain; proximity alone never opens one.

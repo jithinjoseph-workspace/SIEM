@@ -62,3 +62,7 @@ path = "src/bin/live_response.rs"
 [[bin]]
 name = "tamper-protect"
 path = "src/bin/tamper_protect.rs"
+
+[[bin]]
+name = "disable-account"
+path = "src/bin/disable_account.rs"

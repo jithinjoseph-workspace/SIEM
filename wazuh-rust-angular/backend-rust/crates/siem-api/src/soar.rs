@@ -21,7 +21,7 @@ use crate::tenancy::AuthCtx;
 use crate::AppState;
 
 /// Config keys that are secrets: returned empty, kept when a save leaves them empty.
-pub(crate) const SECRET_KEYS: [&str; 9] = provigil_common::secrets::INTEGRATION_SECRET_KEYS;
+pub(crate) const SECRET_KEYS: [&str; 10] = provigil_common::secrets::INTEGRATION_SECRET_KEYS;
 /// Runs of one playbook per minute; more matching alerts in that minute are not acted on.
 const MAX_RUNS_PER_MINUTE: u32 = 30;
 const CACHE_TTL: Duration = Duration::from_secs(30);
@@ -596,7 +596,12 @@ impl SoarStore for Store {
                 }
                 None => Err("isolation unavailable".into()),
             },
-            // teams, discord, email, create_case, collect_evidence: the shared actions
+            // Entra ID / Active Directory users and Microsoft 365 mail (soar_identity.rs)
+            a if crate::soar_identity::ACTIONS.contains(&a) => match &self.state {
+                Some(s) => crate::soar_identity::run(s, tenant, a, alert, config, &format!("soar:{}", pb.name)).await,
+                None => Err("identity actions unavailable".into()),
+            },
+            // teams, discord, email, create_case, collect_evidence, jira, servicenow: the shared actions
             _ => return None,
         };
         Some(match r {
@@ -916,12 +921,30 @@ pub async fn run_playbooks(store: &Store, alerts: Vec<(Value, String)>) {
             if !allow_run(pb) {
                 continue;
             }
-            // blocks and isolations are high-impact actions: the policy decides first (decisions.rs)
-            if let (true, Some(state)) = (
-                matches!(pb.action_type.as_str(), "block_ip" | "isolate_host"),
-                &store.state,
-            ) {
-                if let Err((status, detail)) = crate::decisions::gate_network(state, pb, &ctx).await
+            // high-impact actions: the policy decides first (decisions.rs). A playbook that asks
+            // for approval, and identity / mail actions, wait for an admin; blocks and
+            // isolations follow the block and isolation policy
+            if let Some(state) = &store.state {
+                let config: Value = serde_json::from_str(&pb.action_config).unwrap_or_default();
+                let required = config["require_approval"] == json!(true);
+                let identity = crate::soar_identity::ACTIONS.contains(&pb.action_type.as_str());
+                let gate = if required || identity {
+                    let target = if pb.action_type == "quarantine_email" {
+                        crate::soar_identity::alert_mails(&alert, &config).first().map(|m| format!("{} {}", m.mailbox, m.internet_message_id))
+                    } else if identity {
+                        crate::soar_identity::alert_user(&alert, &config)
+                    } else {
+                        None
+                    }
+                    .unwrap_or_else(|| alert["id"].as_str().unwrap_or("").to_string());
+                    let params = json!({ "playbook_id": pb.id, "playbook": pb.name, "alert": alert });
+                    crate::decisions::gate_action(state, &tenant, &format!("soar:{}", pb.name), &pb.action_type, &target, required, params).await
+                } else if matches!(pb.action_type.as_str(), "block_ip" | "isolate_host") {
+                    crate::decisions::gate_network(state, pb, &ctx).await
+                } else {
+                    Ok(())
+                };
+                if let Err((status, detail)) = gate
                 {
                     let run = SoarPlaybookRun {
                         id: uuid::Uuid::new_v4().to_string(),
@@ -939,6 +962,45 @@ pub async fn run_playbooks(store: &Store, alerts: Vec<(Value, String)>) {
             }
             ps::actions::execute_action(store, pb, &ctx).await;
         }
+    }
+}
+
+/// Runs playbook `playbook_id` on `alert` once an admin approved it (decisions.rs): its result.
+pub(crate) async fn run_approved(state: &AppState, tenant: &str, playbook_id: &str, alert: &Value, reason: &str) -> Result<String, String> {
+    let st = store(state);
+    let pb = st.playbooks(tenant).await.unwrap_or_default().into_iter().find(|p| p.id == playbook_id).ok_or("The playbook was deleted; nothing was run")?;
+    let ctx = context(alert, tenant);
+    let (status, detail) = ps::actions::execute_action(&st, &pb, &ctx).await;
+    if status == "success" { Ok(format!("{detail} ({reason})")) } else { Err(detail) }
+}
+
+/// `POST /api/soar/cases/:id/ticket` `{kind: jira|servicenow, integration_id?}`: opens a ticket for
+/// the case in the client's ITSM and notes its key and link on the case.
+pub async fn create_ticket(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>, Path(id): Path<String>, Json(p): Json<Value>) -> Json<Value> {
+    let tenant = ctx.scope();
+    let kind = p["kind"].as_str().unwrap_or("");
+    if !matches!(kind, "jira" | "servicenow") {
+        return err("kind must be jira or servicenow");
+    }
+    let st = store(&state);
+    let row = st
+        .db(&tenant)
+        .query("SELECT case_number, title, description, severity FROM soar_cases FINAL WHERE id = ?")
+        .bind(&id)
+        .fetch_optional::<(String, String, String, String)>()
+        .await;
+    let Ok(Some((number, title, description, severity))) = row else { return err("No such case") };
+    let Some(ic) = ps::actions::find_integration(&st, &tenant, kind, &p).await else {
+        return err(format!("No enabled {kind} integration: add one on the Integrations tab"));
+    };
+    let ticket = ps::itsm::Ticket { summary: format!("[{number}] {title}"), description, severity: severity.to_uppercase(), reference: number.clone() };
+    match ps::itsm::create(kind, &ic, &ticket).await {
+        Ok(c) => {
+            st.soar_add_comment(&id, &ctx.username, &format!("Ticket {} opened: {}", c.key, c.url), &tenant).await;
+            crate::case_detail::journey(&state, &tenant, &id, &ctx.username, "ticket", &format!("Ticket {} ({kind})", c.key)).await;
+            Json(json!({ "status": "success", "key": c.key, "url": c.url }))
+        }
+        Err(e) => err(e),
     }
 }
 
@@ -1478,6 +1540,12 @@ pub async fn update_case_status(
         return err("Status cannot be empty");
     }
     let closed = matches!(status, "Resolved" | "Closed" | "False Positive");
+    // a closed case carries a verdict: it is what the correlation learns rule fidelity from (xdr_engine.rs)
+    if status == "False Positive" {
+        crate::case_detail::set_verdict_if_none(&state, &ctx.scope(), &id, "False Positive").await;
+    } else if closed && crate::case_detail::verdict(&state, &ctx.scope(), &id).await.is_empty() {
+        return err("Choose a verdict (true positive, benign, false positive...) before closing the case");
+    }
     match store(&state)
         .rewrite_case(&ctx.scope(), &id, &[("status", status)], closed)
         .await
@@ -1492,6 +1560,13 @@ pub async fn update_case_status(
                 }
             }
             crate::case_detail::journey(&state, &ctx.scope(), &id, &ctx.username, "status", &format!("Status: {status}")).await;
+            // real but allowed: its rules stop counting for that machine and program (xdr_engine.rs)
+            if closed && crate::case_detail::verdict(&state, &ctx.scope(), &id).await == "Benign" {
+                let n = crate::xdr_engine::exceptions_from_case(&state, &ctx.scope(), &id, &ctx.username).await;
+                if n > 0 {
+                    crate::case_detail::journey(&state, &ctx.scope(), &id, &ctx.username, "exception", &format!("{n} correlation exception(s) for 90 days (Benign verdict)")).await;
+                }
+            }
             Json(json!({ "status": "success", "message": "Status updated" }))
         }
         Err(e) => err(e),

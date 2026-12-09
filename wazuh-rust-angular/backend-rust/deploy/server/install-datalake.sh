@@ -1,7 +1,13 @@
 #!/bin/sh
 # ProVigil data lake (PC 2): installs ClickHouse on Ubuntu 22.04/24.04, open only to the master.
 #
-#   sudo ./install-datalake.sh --master-ip 192.168.1.10 [--password-file FILE] [--keep-days 14] [--no-firewall] [--with-valkey] [--joining] [--warm-dir /mnt/warm]
+#   sudo ./install-datalake.sh --master-ip 192.168.1.10 [--peer-ip 192.168.1.21 ...] [--listen-ip ADDR] [--password-file FILE] [--keep-days 14] [--no-firewall] [--with-valkey] [--joining] [--warm-dir /mnt/warm]
+#
+# Network zone (specs/provigil-encryption.md, E1): ClickHouse and Valkey listen only on 127.0.0.1 and
+# the address facing the master (--listen-ip; found from the route to the master otherwise). The
+# firewall denies everything incoming except SSH, the master and the other data lake nodes
+# (--peer-ip, once per node: query, replication and coordination ports). ClickHouse's MySQL and
+# PostgreSQL ports are switched off.
 #
 # --warm-dir: the warm tier's disk (specs/provigil-retention.md, R2), a second, cheaper disk mounted
 # there; default /var/lib/clickhouse-warm on the main disk. Every data lake node gets the same storage
@@ -20,10 +26,12 @@
 # a SHA-256 hash in ClickHouse's settings. Run again safely: every step checks what is there.
 set -eu
 
-MASTER_IP=""; PASSWORD_FILE=""; KEEP_DAYS=14; FIREWALL=1; VALKEY=0; WARM_DIR=/var/lib/clickhouse-warm
+MASTER_IP=""; PEERS=""; LISTEN_IP=""; PASSWORD_FILE=""; KEEP_DAYS=14; FIREWALL=1; VALKEY=0; WARM_DIR=/var/lib/clickhouse-warm
 while [ $# -gt 0 ]; do
     case "$1" in
         --master-ip) MASTER_IP="${2:-}"; shift 2 ;;
+        --peer-ip) PEERS="$PEERS ${2:-}"; shift 2 ;;
+        --listen-ip) LISTEN_IP="${2:-}"; shift 2 ;;
         --password-file) PASSWORD_FILE="${2:-}"; shift 2 ;;
         --keep-days) KEEP_DAYS="${2:-}"; shift 2 ;;
         --no-firewall) FIREWALL=0; shift ;;
@@ -40,9 +48,17 @@ die() { echo "[provigil] ERROR: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root (sudo)"
 . /etc/os-release 2>/dev/null || true
 [ "${ID:-}" = ubuntu ] || die "Ubuntu is required (found ${ID:-unknown})"
-# an IPv4 address: each part 0-255 (it goes into the firewall and the settings file)
-echo "$MASTER_IP" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || die "--master-ip must be the master's IPv4 address"
-for p in $(echo "$MASTER_IP" | tr . ' '); do [ "$p" -le 255 ] || die "--master-ip is not a valid address"; done
+# an IPv4 address: each part 0-255 (it goes into the firewall and the settings files)
+ipv4() {
+    echo "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 1
+    for p in $(echo "$1" | tr . ' '); do [ "$p" -le 255 ] || return 1; done
+}
+ipv4 "$MASTER_IP" || die "--master-ip must be the master's IPv4 address"
+for p in $PEERS; do ipv4 "$p" || die "--peer-ip $p is not an IPv4 address"; done
+# the address facing the master: the only network address the databases listen on
+[ -n "$LISTEN_IP" ] || LISTEN_IP=$(ip -4 route get "$MASTER_IP" 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)
+ipv4 "$LISTEN_IP" || die "could not find this machine's address towards $MASTER_IP; give it with --listen-ip"
+ip -4 addr show 2>/dev/null | grep -q "inet $LISTEN_IP/" || die "--listen-ip $LISTEN_IP is not an address of this machine"
 case "$KEEP_DAYS" in ''|*[!0-9]*) die "--keep-days must be a number";; esac
 # an absolute path, no XML or shell specials (it goes into the ClickHouse config)
 echo "$WARM_DIR" | grep -Eq '^/[A-Za-z0-9._/-]+$' || die "--warm-dir must be an absolute path"
@@ -79,10 +95,15 @@ fi
 
 cp "$FILES/ndr-cluster.xml" /etc/clickhouse-server/config.d/ndr-cluster.xml
 cp "$FILES/ndr-compat-profile.xml" /etc/clickhouse-server/users.d/ndr-compat-profile.xml
-cat > /etc/clickhouse-server/config.d/provigil-listen.xml <<'EOF'
+cat > /etc/clickhouse-server/config.d/provigil-listen.xml <<EOF
 <clickhouse>
-    <!-- reachable from the master; the firewall and the user's networks limit who connects -->
-    <listen_host>0.0.0.0</listen_host>
+    <!-- this machine and the address facing the master only; the firewall limits who connects -->
+    <listen_host>127.0.0.1</listen_host>
+    <listen_host>$LISTEN_IP</listen_host>
+    <interserver_http_host>$LISTEN_IP</interserver_http_host>
+    <!-- not used by ProVigil -->
+    <mysql_port remove="1"/>
+    <postgresql_port remove="1"/>
 </clickhouse>
 EOF
 # the warm tier: the same policy on every node; the hot volume keeps the name `default` so tables on
@@ -123,7 +144,7 @@ if [ -n "$PASSWORD" ]; then
             <quota>default</quota>
             <access_management>1</access_management>
         </provigil>
-        <!-- the built-in user: this machine only (backups run as it) -->
+        <!-- the built-in user: this machine only (the installer and restores run as it) -->
         <default>
             <networks replace="replace">
                 <ip>127.0.0.1</ip>
@@ -134,6 +155,25 @@ if [ -n "$PASSWORD" ]; then
 </clickhouse>
 EOF
 fi
+# the daily backup's own user: reads and backs up, from this machine only, nothing else (E5); a new
+# password on every run, kept in a root-only client settings file
+BK_PASS=$(openssl rand -hex 24)
+cat > /etc/clickhouse-server/users.d/provigil-backup.xml <<EOF
+<clickhouse>
+    <users>
+        <provigil_backup>
+            <password_sha256_hex>$(printf '%s' "$BK_PASS" | sha256sum | cut -d' ' -f1)</password_sha256_hex>
+            <networks><ip>127.0.0.1</ip><ip>::1</ip></networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants><query>GRANT SELECT, SHOW, BACKUP ON *.*</query></grants>
+        </provigil_backup>
+    </users>
+</clickhouse>
+EOF
+install -d -m 700 /etc/provigil
+( umask 077; printf '<clickhouse>\n    <user>provigil_backup</user>\n    <password>%s</password>\n</clickhouse>\n' "$BK_PASS" > /etc/provigil/backup-client.xml )
+unset BK_PASS
 chown -R clickhouse:clickhouse /etc/clickhouse-server/config.d /etc/clickhouse-server/users.d
 
 # 3. start, then the schema (every statement is IF NOT EXISTS)
@@ -160,7 +200,7 @@ if [ "$VALKEY" = 1 ]; then
     command -v redis-server >/dev/null 2>&1 || apt-get install -y -q redis-server >/dev/null
     VK_PASS=$(sed -n 's/^requirepass //p' /etc/redis/provigil.conf 2>/dev/null | head -1)
     [ -n "$VK_PASS" ] || VK_PASS=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
-    printf 'bind 0.0.0.0\nprotected-mode yes\nrequirepass %s\n' "$VK_PASS" > /etc/redis/provigil.conf
+    printf 'bind 127.0.0.1 %s\nprotected-mode yes\nrequirepass %s\n' "$LISTEN_IP" "$VK_PASS" > /etc/redis/provigil.conf
     chown redis:redis /etc/redis/provigil.conf; chmod 640 /etc/redis/provigil.conf
     grep -q '^include /etc/redis/provigil.conf' /etc/redis/redis.conf || echo 'include /etc/redis/provigil.conf' >> /etc/redis/redis.conf
     systemctl enable redis-server >/dev/null 2>&1 || true
@@ -169,28 +209,42 @@ if [ "$VALKEY" = 1 ]; then
     say "session store ready (port 6379, password set)"
 fi
 
-# 4. firewall: SSH stays open, 8123 only from the master
+# 4. firewall: everything incoming denied except SSH, the master and the other data lake nodes
 if [ "$FIREWALL" = 1 ]; then
     command -v ufw >/dev/null 2>&1 || apt-get install -y -q ufw
+    ufw default deny incoming >/dev/null
+    ufw default allow outgoing >/dev/null
     ufw allow OpenSSH >/dev/null
-    ufw allow from "$MASTER_IP" to any port 8123 proto tcp >/dev/null
-    [ "$VALKEY" = 1 ] && ufw allow from "$MASTER_IP" to any port 6379 proto tcp >/dev/null
+    ufw allow from "$MASTER_IP" to any port 8123 proto tcp comment 'ProVigil master: ClickHouse' >/dev/null
+    # 8443: ClickHouse with mutual TLS, once the node has its certificate (provigil-node.sh cert)
+    ufw allow from "$MASTER_IP" to any port 8443 proto tcp comment 'ProVigil master: ClickHouse TLS' >/dev/null
+    if [ "$VALKEY" = 1 ]; then ufw allow from "$MASTER_IP" to any port 6379 proto tcp comment 'ProVigil master: Valkey' >/dev/null; fi
+    # other data lake nodes: queries (8123, 9000; TLS 9440), replication (9009; TLS 9010), coordination (9181, 9234)
+    for p in $PEERS; do
+        for port in 8123 9000 9009 9010 9181 9234 9440; do
+            ufw allow from "$p" to any port "$port" proto tcp comment 'ProVigil data lake node' >/dev/null
+        done
+    done
     ufw --force enable >/dev/null
-    say "firewall: SSH open, ClickHouse 8123 only from $MASTER_IP"
+    say "firewall: incoming denied except SSH, ClickHouse 8123 from $MASTER_IP${PEERS:+, data lake nodes$PEERS}"
 fi
+
+# 4b. check: no database port listens on every address
+OPEN=$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E '^(0\.0\.0\.0|\*|\[::\]):(8123|8443|9000|9004|9005|9009|9010|9440|6379)$' || true)
+[ -z "$OPEN" ] || say "WARNING: still listening on every address: $OPEN (check other files in /etc/clickhouse-server/config.d and /etc/redis)"
+say "databases listen only on 127.0.0.1 and $LISTEN_IP"
 
 # 5. daily backups at 02:15
 install -d -m 755 /opt/provigil
 install -m 755 "$HERE/backup-datalake.sh" /opt/provigil/backup-datalake.sh
-echo "15 2 * * * root KEEP_DAYS=$KEEP_DAYS /opt/provigil/backup-datalake.sh >> /var/log/provigil-backup.log 2>&1" > /etc/cron.d/provigil-backup
+echo "15 2 * * * root KEEP_DAYS=$KEEP_DAYS CH='clickhouse-client --config-file /etc/provigil/backup-client.xml' /opt/provigil/backup-datalake.sh >> /var/log/provigil-backup.log 2>&1" > /etc/cron.d/provigil-backup
 chmod 644 /etc/cron.d/provigil-backup
 say "daily backup at 02:15 into /var/lib/clickhouse/backups, kept $KEEP_DAYS days (copy that folder off this machine)"
 
-IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 say "done. Settings for the master's .env:"
-echo "CLICKHOUSE_URL=http://${IP:-<this machine>}:8123"
+echo "CLICKHOUSE_URL=http://$LISTEN_IP:8123"
 echo "CLICKHOUSE_USER=provigil"
-[ "$VALKEY" = 1 ] && echo "VALKEY_URL=redis://:$VK_PASS@${IP:-<this machine>}:6379"
+[ "$VALKEY" = 1 ] && echo "VALKEY_URL=redis://:$VK_PASS@$LISTEN_IP:6379"
 if [ -n "$PASSWORD" ] && [ -z "$PASSWORD_FILE" ]; then
     echo "CLICKHOUSE_PASSWORD=$PASSWORD"
     say "the password is shown only now: put it in the master's .env, then clear this screen"

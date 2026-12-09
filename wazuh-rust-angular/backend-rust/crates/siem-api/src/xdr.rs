@@ -90,9 +90,10 @@ async fn fetch(state: &AppState, tenant: &str, source: &str, severity: Option<&s
     Ok((rows.map_err(|e| e.to_string())?, total.map_err(|e| e.to_string())?))
 }
 
-/// Newest first across the sources, then the page.
+/// Open incidents first (spec A6), then newest first across the sources, then the page.
 fn merge(mut items: Vec<Item>, offset: u32, limit: u32) -> Vec<Item> {
-    items.sort_by(|a, b| b.ts.cmp(&a.ts));
+    let open_incident = |i: &Item| !i.case_id.is_empty() && !matches!(i.status.as_str(), "Resolved" | "Closed" | "False Positive");
+    items.sort_by(|a, b| open_incident(b).cmp(&open_incident(a)).then(b.ts.cmp(&a.ts)));
     items.into_iter().skip(offset as usize).take(limit as usize).collect()
 }
 
@@ -158,6 +159,10 @@ mod tests {
         assert_eq!(ids(merge(all, 0, 2)), ["ndr-new", "siem-new"]);
         let all = vec![item("siem-old", 1), item("ndr-new", 5), item("xdr-mid", 3), item("siem-new", 4)];
         assert_eq!(ids(merge(all, 2, 2)), ["xdr-mid", "siem-old"]);
+        let mut inc = item("xdr-old", 0);
+        inc.case_id = "c1".into();
+        let all = vec![item("siem-new", 4), inc];
+        assert_eq!(ids(merge(all, 0, 2)), ["xdr-old", "siem-new"], "an open incident comes first");
     }
 
     #[test]

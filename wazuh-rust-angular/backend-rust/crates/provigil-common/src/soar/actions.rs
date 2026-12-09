@@ -40,11 +40,12 @@ async fn find_joinable_case(
     store.soar_find_open_case(src, dst, &group, tenant_id).await
 }
 
+/// Runs the playbook's action on one hit, records the run, and returns (status, detail).
 pub async fn execute_action(
     store: &dyn SoarStore,
     pb: &SoarNativePlaybook,
     ctx: &SoarContext,
-) {
+) -> (String, String) {
     let config: Value = serde_json::from_str(&pb.action_config).unwrap_or(json!({}));
 
     let src = ctx.src_ip.as_str();
@@ -483,6 +484,19 @@ pub async fn execute_action(
             }
         }
 
+        "jira" | "servicenow" => {
+            match find_integration(store, &pb.tenant_id, &pb.action_type, &config).await {
+                Some(ic) => {
+                    let ticket = ticket_of(pb, ctx);
+                    match crate::soar::itsm::create(&pb.action_type, &ic, &ticket).await {
+                        Ok(c) => { status = "success".to_string(); detail = format!("Ticket {} opened: {}", c.key, c.url); }
+                        Err(e) => detail = e,
+                    }
+                }
+                None => detail = format!("No enabled {} integration", pb.action_type),
+            }
+        }
+
         "block_ip" => {
             let duration_hours = config["duration_hours"].as_u64().unwrap_or(24);
             let agent_url = std::env::var("NDR_AGENT_URL")
@@ -592,12 +606,32 @@ pub async fn execute_action(
         playbook_id: pb.id.clone(),
         playbook_name: pb.name.clone(),
         hit_id: ctx.community_id.clone(),
-        status,
-        detail,
+        status: status.clone(),
+        detail: detail.clone(),
         created_at: Utc::now().to_rfc3339(),
         tenant_id: pb.tenant_id.clone(),
     };
     let _ = store.soar_insert_run(&run).await;
+    (status, detail)
+}
+
+/// The ticket a playbook opens for a hit: a SIEM alert's rule and host, or an NDR hit's flow.
+pub fn ticket_of(pb: &SoarNativePlaybook, ctx: &SoarContext) -> crate::soar::itsm::Ticket {
+    let (summary, mut description) = match &ctx.alert {
+        Some(a) => (
+            format!("[{}] {} on {}", ctx.severity, a["rule"]["description"].as_str().unwrap_or("Security alert"), a["agent"]["name"].as_str().unwrap_or("unknown host")),
+            format!("Rule {} (level {}) on {} ({}).
+{}", a["rule"]["id"], a["rule"]["level"], a["agent"]["name"].as_str().unwrap_or(""), a["agent"]["ip"].as_str().unwrap_or(""), a["full_log"].as_str().unwrap_or("").chars().take(2000).collect::<String>()),
+        ),
+        None => (
+            format!("[{}] Network detection {} -> {}", ctx.severity, ctx.src_ip, ctx.dst_ip),
+            format!("{}:{} -> {}:{}, risk {:.0}, tags {}", ctx.src_ip, ctx.src_port, ctx.dst_ip, ctx.dst_port, ctx.score, ctx.tags.join(", ")),
+        ),
+    };
+    description.push_str(&format!("
+Opened by playbook \"{}\".", pb.name));
+    let reference = ctx.alert.as_ref().and_then(|a| a["id"].as_str().map(String::from)).unwrap_or_else(|| ctx.community_id.clone());
+    crate::soar::itsm::Ticket { summary, description, severity: ctx.severity.clone(), reference }
 }
 
 /// The tenant's enabled integration of `kind`: the one `config.integration_id`

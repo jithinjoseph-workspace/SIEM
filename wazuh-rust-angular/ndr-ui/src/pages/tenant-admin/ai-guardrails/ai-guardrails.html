@@ -72,6 +72,14 @@
       <label for="g-prot" class="text-xs text-slate-400 block mb-1">Protected assets, never blocked automatically (IP or CIDR, one per line)</label>
       <textarea id="g-prot" name="prot" rows="4" [(ngModel)]="protectedText" placeholder="203.0.113.10&#10;198.51.100.0/24" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 font-mono text-sm"></textarea>
     </div>
+    <div>
+      <label for="g-pacc" class="text-xs text-slate-400 block mb-1">Protected user accounts, never disabled by SOAR (name or name@domain, one per line; built-in accounts always are)</label>
+      <textarea id="g-pacc" name="pacc" rows="3" [(ngModel)]="protectedAccountsText" placeholder="svc-backup&#10;breakglass@company.com" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 font-mono text-sm"></textarea>
+    </div>
+    <label class="flex items-center gap-2 text-sm text-slate-300">
+      <input type="checkbox" name="autoid" [(ngModel)]="form.auto_identity_actions" class="accent-cyan-500">
+      Playbooks may disable users, sign them out and quarantine email without an admin's approval
+    </label>
     <button type="submit" [disabled]="saving()" class="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-sm font-semibold rounded-lg">Save</button>
   </form>
 

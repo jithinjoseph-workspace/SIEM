@@ -31,7 +31,7 @@ anyhow          = "1"
 async-trait     = "0.1"
 rdkafka         = { version = "0.36", features = ["cmake-build"] }
 tower-http      = { version = "0.5", features = ["cors", "decompression-gzip", "catch-panic"] }
-clickhouse      = { version = "0.11", features = ["watch"] }
+clickhouse      = { version = "0.13", features = ["uuid"] }
 url = "2"
 jsonwebtoken = "9"
 bcrypt = "0.15"

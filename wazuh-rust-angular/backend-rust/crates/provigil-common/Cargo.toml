@@ -16,7 +16,11 @@ chrono       = { version = "0.4", features = ["serde"] }
 uuid         = { version = "1",   features = ["v4"] }
 thiserror    = "1"
 tracing      = "0.1"
-clickhouse   = "0.11"
+clickhouse   = { version = "0.13", features = ["uuid"] }
+# Mutual TLS to a ClickHouse on another machine (clickhouse.rs tls); ring, not aws-lc.
+hyper-util   = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring"] }
+rustls       = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
 rdkafka      = { version = "0.36", features = ["cmake-build"], optional = true }
 tokio        = { version = "1",   features = ["rt", "macros", "time", "process", "net"] }
 reqwest      = { version = "0.12", features = ["json", "native-tls"] }

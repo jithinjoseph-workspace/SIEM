@@ -89,6 +89,8 @@ function windowsLoggingSteps(p: DeployParams): string[] {
       `Invoke-WebRequest -UseBasicParsing -Uri "$u/downloads/windows/sysmon.xml" -OutFile "$t\\sysmon.xml"; [xml](Get-Content -Raw "$t\\sysmon.xml") | Out-Null; ` +
       `$svc = Get-CimInstance Win32_Service -Filter "Name='Sysmon64' OR Name='Sysmon64a' OR Name='Sysmon'" | Select-Object -First 1; ` +
       `if ($svc) { $exe = $svc.PathName.Trim('"'); $op = '-c' } else { ` +
+      // the session trusts only the manager's CA: Microsoft's site needs Windows' own trust back
+      `[Net.ServicePointManager]::ServerCertificateValidationCallback = $null; ` +
       `Invoke-WebRequest -UseBasicParsing -Uri 'https://download.sysinternals.com/files/Sysmon.zip' -OutFile "$t\\Sysmon.zip"; Expand-Archive -Path "$t\\Sysmon.zip" -DestinationPath $t -Force; ` +
       `$exe = Join-Path $t $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Sysmon64a.exe' } elseif ([Environment]::Is64BitOperatingSystem) { 'Sysmon64.exe' } else { 'Sysmon.exe' }); $op = '-i' }; ` +
       `$sig = Get-AuthenticodeSignature $exe; ` +
@@ -210,7 +212,7 @@ export const WINDOWS_AGENT_DIR = '${env:ProgramFiles(x86)}\\ProVigil Agent';
 const WINDOWS_AGENT_FILES = ['provigil-agent.exe'];
 
 /** The active-response programs installed in active-response\bin. */
-const WINDOWS_AR_FILES = ['netsh.exe', 'restart-agent.exe', 'route-null.exe', 'kill-process.exe', 'quarantine-file.exe', 'isolate-host.exe', 'yara-scan.exe', 'live-response.exe', 'tamper-protect.exe'];
+const WINDOWS_AR_FILES = ['netsh.exe', 'restart-agent.exe', 'route-null.exe', 'kill-process.exe', 'quarantine-file.exe', 'isolate-host.exe', 'yara-scan.exe', 'live-response.exe', 'tamper-protect.exe', 'disable-account.exe'];
 
 /** The folders the ProVigil agent uses under its install directory. */
 const WINDOWS_AGENT_DIRS = ['active-response\\bin', 'bookmarks', 'data', 'logs', 'shared', 'upgrade'];

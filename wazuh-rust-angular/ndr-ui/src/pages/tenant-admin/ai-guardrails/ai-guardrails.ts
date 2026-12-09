@@ -31,11 +31,13 @@ export class AiGuardrails implements OnInit {
   saving = signal(false);
   form: any = { max_blocks_per_hour: 10, min_level_auto_block: 10, max_auto_block_hours: 24, max_suppress_hours: 72, min_ai_confidence: 70, max_isolations_per_hour: 2, min_level_auto_isolate: 12 };
   protectedText = '';
+  protectedAccountsText = '';
   groups = [
     { key: 'block_ip', label: 'Automatic IP blocks (SOAR)' },
     { key: 'isolate_host', label: 'Automatic host isolation (SOAR)' },
     { key: 'manual_block', label: 'Blocks and isolations by an operator' },
     { key: 'suppress', label: 'Hiding alerts on an AI triage verdict' },
+    { key: 'identity_and_approval', label: 'User accounts, email and playbooks that ask for approval (SOAR)' },
     { key: 'review', label: 'Approvals' },
   ];
 
@@ -48,9 +50,10 @@ export class AiGuardrails implements OnInit {
     this.siem.getDecisionPolicy().subscribe({
       next: r => {
         this.rules.set(r.rules);
-        const { protected: p, updated_by, updated_at, ...rest } = r.settings;
+        const { protected: p, protected_accounts: pa, updated_by, updated_at, ...rest } = r.settings;
         this.form = rest;
         this.protectedText = (p ?? []).join('\n');
+        this.protectedAccountsText = (pa ?? []).join('\n');
       },
       error: () => this.error.set('The policy is not available.'),
     });
@@ -64,7 +67,8 @@ export class AiGuardrails implements OnInit {
 
   save() {
     this.saving.set(true);
-    const body = { ...this.form, protected: this.protectedText.split(/[\n,]/).map(s => s.trim()).filter(Boolean) };
+    const lines = (t: string) => t.split(/[\n,]/).map(s => s.trim()).filter(Boolean);
+    const body = { ...this.form, protected: lines(this.protectedText), protected_accounts: lines(this.protectedAccountsText) };
     this.siem.putDecisionPolicy(body).subscribe({
       next: () => { this.saving.set(false); this.ok('Saved. The change is recorded in the decision chain.'); this.load(); },
       error: e => { this.saving.set(false); this.error.set(e?.error?.message || 'Could not save.'); },

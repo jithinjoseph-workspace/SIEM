@@ -14,6 +14,7 @@ pub const WINDOWS_AGENT_FILES: &[&str] = &[
     "yara-scan.exe",
     "live-response.exe",
     "tamper-protect.exe",
+    "disable-account.exe",
 ];
 
 pub const AGENT_EXE: &str = "provigil-agent.exe";

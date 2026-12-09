@@ -13,7 +13,7 @@ import {
     CheckCircle, XCircle, Link,
     RefreshCw, ExternalLink, Plus,
     Trash2, Bell, Mail, Globe, Shield, Activity, ShieldAlert,
-    Ban, ShieldOff, WifiOff, Wifi, AlertCircle
+    Ban, ShieldOff, WifiOff, Wifi, AlertCircle, UserX
 } from 'lucide-angular';
 import { AuthService } from '../../../services/auth/auth';
 
@@ -54,12 +54,13 @@ export class Soar implements OnInit {
     BanIcon = Ban;
     ShieldOffIcon = ShieldOff;
     WifiOffIcon = WifiOff;
+    UserXIcon = UserX;
     WifiIcon = Wifi;
     CheckCircleIcon = CheckCircle;
     AlertCircleIcon = AlertCircle;
 
     // ── Signals ───────────────────────────────────────────────────────────────
-    activeTab = signal<'cases' | 'playbooks' | 'integrations' | 'activity' | 'blocks' | 'isolations'>('cases');
+    activeTab = signal<'cases' | 'playbooks' | 'integrations' | 'activity' | 'blocks' | 'isolations' | 'identity'>('cases');
     loading   = signal(false);
 
     // Cases
@@ -148,6 +149,7 @@ export class Soar implements OnInit {
     sessionNote       = '';
     pcapNote          = '';
     closeNotes        = '';
+    closeVerdict      = '';
     addToIntel        = true;
     intelGroup        = '';
     assigneeInput     = '';
@@ -270,6 +272,9 @@ export class Soar implements OnInit {
         { type: 'aws_sg',    name: 'AWS SG',     abbr: 'AWS', group: 'cloud',    fields: [{ key: 'sg_id', label: 'Security Group ID', placeholder: 'sg-0123456789abcdef', type: 'text' }, { key: 'region', label: 'Region', placeholder: 'us-east-1', type: 'text' }, { key: 'aws_access_key_id', label: 'Access Key ID', placeholder: 'AKIA...', type: 'text' }, { key: 'aws_secret_access_key', label: 'Secret Access Key', placeholder: '...', type: 'password' }] },
         { type: 'azure_nsg', name: 'Azure NSG',  abbr: 'AZR', group: 'cloud',    fields: [{ key: 'resource_group', label: 'Resource Group', placeholder: 'my-rg', type: 'text' }, { key: 'nsg_name', label: 'NSG Name', placeholder: 'my-nsg', type: 'text' }, { key: 'subscription_id', label: 'Subscription ID (optional)', placeholder: '...', type: 'text' }] },
         { type: 'gcp_vpc',   name: 'GCP VPC',    abbr: 'GCP', group: 'cloud',    fields: [{ key: 'project', label: 'Project ID', placeholder: 'my-project', type: 'text' }, { key: 'network', label: 'Network', placeholder: 'default', type: 'text' }] },
+        // ticketing: playbooks and the case page open tickets (one way: the ticket is not read back)
+        { type: 'jira',       name: 'Jira',          abbr: 'JRA', group: 'ticketing', fields: [{ key: 'base_url', label: 'Jira URL', placeholder: 'https://yourcompany.atlassian.net', type: 'text' }, { key: 'email', label: 'Account email (Cloud; empty for a Data Center token)', placeholder: 'soc@company.com', type: 'text' }, { key: 'api_token', label: 'API token', placeholder: '...', type: 'password' }, { key: 'project_key', label: 'Project key', placeholder: 'SOC', type: 'text' }, { key: 'issue_type', label: 'Issue type', placeholder: 'Task', type: 'text' }] },
+        { type: 'servicenow', name: 'ServiceNow',    abbr: 'SNW', group: 'ticketing', fields: [{ key: 'instance_url', label: 'Instance URL', placeholder: 'https://yourcompany.service-now.com', type: 'text' }, { key: 'username', label: 'Username', placeholder: 'provigil.integration', type: 'text' }, { key: 'password', label: 'Password', placeholder: '••••••••', type: 'password' }, { key: 'assignment_group', label: 'Assignment group (optional)', placeholder: 'Security Operations', type: 'text' }] },
         // SIEM alerts go out through the ProVigil integrations and syslog formats
         { type: 'syslog',     name: 'Syslog / SIEM', abbr: 'SYS', group: 'forward', fields: [{ key: 'host', label: 'Syslog Server', placeholder: 'siem.company.com', type: 'text' }, { key: 'port', label: 'UDP Port', placeholder: '514', type: 'text' }, { key: 'format', label: 'Format', placeholder: '', type: 'select', options: ['default', 'cef', 'json', 'splunk'] }] },
         { type: 'virustotal', name: 'VirusTotal',    abbr: 'VTL', group: 'forward', fields: [{ key: 'api_key', label: 'API Key', placeholder: 'VirusTotal API key', type: 'password' }] },
@@ -898,6 +903,58 @@ export class Soar implements OnInit {
 
     // ── Case rules and risk (specs/alert-lifecycle.md section 6) ─────────────
     private http = inject(HttpClient);
+
+    // ── Tickets, identity and mail (soar_identity.rs) ─────────────────────────
+    ticketMsg = signal<string | null>(null);
+    ticketing = signal(false);
+    createTicket(kind: 'jira' | 'servicenow') {
+        const c = this.selectedCase();
+        if (!c) return;
+        this.ticketing.set(true);
+        this.ticketMsg.set(null);
+        this.http.post<any>(`/api/soar/cases/${encodeURIComponent(c.id)}/ticket`, { kind }).subscribe({
+            next: r => {
+                this.ticketing.set(false);
+                this.ticketMsg.set(r.status === 'success' ? `Ticket ${r.key} opened` : (r.message || 'Not opened'));
+                if (r.status === 'success') this.api.getSoarCaseComments(c.id).subscribe({ next: (x: any) => x.status === 'success' && this.caseComments.set(x.data) });
+            },
+            error: e => { this.ticketing.set(false); this.ticketMsg.set(e?.error?.message || 'Not opened'); },
+        });
+    }
+
+    quarantine = signal<any[]>([]);
+    quarantineError = signal<string | null>(null);
+    loadQuarantine() {
+        this.http.get<any>('/api/v1/soar/email-quarantine').subscribe({
+            next: r => { this.quarantine.set(r.items || []); this.quarantineError.set(null); },
+            error: e => this.quarantineError.set(e?.error?.message || 'The quarantine cannot be read'),
+        });
+    }
+    restoreMail(q: any) {
+        if (!confirm(`Put this message back in ${q.mailbox}'s inbox?`)) return;
+        this.http.post<any>(`/api/v1/soar/email-quarantine/${encodeURIComponent(q.id)}/restore`, {}).subscribe({
+            next: r => { this.identityMsg.set(r.message); this.loadQuarantine(); },
+            error: e => this.identityMsg.set(e?.error?.message || 'Not restored'),
+        });
+    }
+
+    idProvider: 'entra' | 'ad' = 'entra';
+    idAction: 'disable' | 'enable' | 'revoke' = 'disable';
+    idUser = '';
+    idAgent = '';
+    identityMsg = signal<string | null>(null);
+    identityBusy = signal(false);
+    runIdentity() {
+        const user = this.idUser.trim();
+        if (!user) return;
+        const verb = this.idAction === 'revoke' ? 'sign out everywhere' : this.idAction;
+        if (!confirm(`${verb} ${user} (${this.idProvider === 'entra' ? 'Entra ID' : 'Active Directory'})?`)) return;
+        this.identityBusy.set(true);
+        this.http.post<any>('/api/v1/soar/identity', { provider: this.idProvider, action: this.idAction, user, agent_id: this.idAgent.trim() || null }).subscribe({
+            next: r => { this.identityBusy.set(false); this.identityMsg.set(r.message); },
+            error: e => { this.identityBusy.set(false); this.identityMsg.set(e?.error?.message || 'Not done'); },
+        });
+    }
     /** `{settings: {risk_enabled, risk_threshold, risk_tactics, rules: {id: {window_secs, open_after, never}}}, can_edit}` */
     caseSettings = signal<any>(null);
     showCaseRules = signal(false);
@@ -1013,7 +1070,7 @@ export class Soar implements OnInit {
     }
 
     // ── Tab switching ─────────────────────────────────────────────────────────
-    switchTab(tab: 'cases' | 'playbooks' | 'integrations' | 'activity' | 'blocks' | 'isolations') {
+    switchTab(tab: 'cases' | 'playbooks' | 'integrations' | 'activity' | 'blocks' | 'isolations' | 'identity') {
         this.activeTab.set(tab);
         if (tab === 'cases')        this.loadCases();
         if (tab === 'playbooks')    this.loadPlaybooks();
@@ -1021,6 +1078,7 @@ export class Soar implements OnInit {
         if (tab === 'activity')     this.loadRuns();
         if (tab === 'blocks')       this.loadBlocks();
         if (tab === 'isolations')   this.loadIsolations();
+        if (tab === 'identity')     this.loadQuarantine();
     }
 
     // ── Blocks ────────────────────────────────────────────────────────────────
@@ -1382,6 +1440,7 @@ export class Soar implements OnInit {
         if (['Resolved', 'Closed'].includes(status)) {
             this.pendingStatus.set(status);
             this.closeNotes = '';
+            this.closeVerdict = '';
             this.addToIntel = !!c.src_ip;
             this.intelGroup = (c.tags || []).join(', ');
             this.showCloseForm.set(true);
@@ -1442,7 +1501,15 @@ export class Soar implements OnInit {
 
     confirmClose() {
         const c = this.selectedCase();
-        if (!c) return;
+        if (!c || !this.closeVerdict) return;
+        // the verdict first: the server refuses to close a case without one
+        this.http.put<any>(`/api/soar/cases/${encodeURIComponent(c.id)}/disposition`, { disposition: this.closeVerdict, note: this.closeNotes }).subscribe({
+            next: () => this.finishClose(c),
+            error: (e: any) => alert(e?.error?.message || 'The verdict was not saved; the case stays open.'),
+        });
+    }
+
+    private finishClose(c: any) {
         this._doUpdateStatus(this.pendingStatus());
         if (this.addToIntel && c.src_ip) {
             this.siem.addWatched(c.src_ip, this.intelGroup).subscribe({

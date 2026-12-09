@@ -67,12 +67,7 @@ impl agent_state::Host for Host {
 
 /// The ClickHouse client of the shared database.
 pub fn database(s: &Settings) -> clickhouse::Client {
-    let c = clickhouse::Client::default().with_url(&s.clickhouse_url).with_user(&s.clickhouse_user).with_database(DEFAULT_DB);
-    if s.clickhouse_password.is_empty() {
-        c
-    } else {
-        c.with_password(&s.clickhouse_password)
-    }
+    provigil_common::clickhouse::connect(&s.clickhouse_url, &s.clickhouse_user, &s.clickhouse_password).with_database(DEFAULT_DB)
 }
 
 async fn write_state_row(gw: &Gw, db: &clickhouse::Client) {

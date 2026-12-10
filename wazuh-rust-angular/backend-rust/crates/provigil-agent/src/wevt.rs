@@ -28,6 +28,29 @@ pub fn spawn_readers(
     agent: Value,
     running: fn() -> bool,
 ) -> Vec<JoinHandle<()>> {
+    spawn_kind(channels, queries, reconnect, bookmark_dir, buffer, agent, running, "windows_eventchannel")
+}
+
+/// The collector's reader of the Forwarded Events log (events other computers sent here through
+/// Windows Event Forwarding): its events are `forwarded_windows`, the server files each under the
+/// computer named in it (`collector.rs`).
+pub fn spawn_forwarded(reconnect: Duration, bookmark_dir: &Path, buffer: Arc<EventBuffer>, agent: Value, running: fn() -> bool) -> Vec<JoinHandle<()>> {
+    spawn_kind(&[FORWARDED_CHANNEL.to_string()], &HashMap::new(), reconnect, bookmark_dir, buffer, agent, running, "forwarded_windows")
+}
+
+pub const FORWARDED_CHANNEL: &str = "ForwardedEvents";
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_kind(
+    channels: &[String],
+    queries: &HashMap<String, String>,
+    reconnect: Duration,
+    bookmark_dir: &Path,
+    buffer: Arc<EventBuffer>,
+    agent: Value,
+    running: fn() -> bool,
+    kind: &'static str,
+) -> Vec<JoinHandle<()>> {
     #[cfg(windows)]
     {
         channels
@@ -41,6 +64,7 @@ pub fn spawn_readers(
                     agent: agent.clone(),
                     reconnect,
                     running,
+                    kind,
                 };
                 crate::thread(format!("wevt {c}"), move || win::run(r))
                     .map_err(|e| tracing::error!(channel = %c, error = %e, "Event channel thread not started"))
@@ -50,7 +74,7 @@ pub fn spawn_readers(
     }
     #[cfg(not(windows))]
     {
-        let _ = (channels, queries, reconnect, bookmark_dir, buffer, agent, running);
+        let _ = (channels, queries, reconnect, bookmark_dir, buffer, agent, running, kind);
         Vec::new()
     }
 }
@@ -136,6 +160,7 @@ struct Reader {
     agent: Value,
     reconnect: Duration,
     running: fn() -> bool,
+    kind: &'static str,
 }
 
 /// The subscription helpers are shared with `whodata.rs`.
@@ -371,7 +396,7 @@ pub(crate) mod win {
                 let message = provider_name(&xml).and_then(|p| providers.message(p, ev.0));
                 match build_payload(message.as_deref(), &clean_xml(&xml)) {
                     Some(payload) => r.buffer.push(json!({
-                        "event_type": "windows_eventchannel",
+                        "event_type": r.kind,
                         "timestamp": chrono::Utc::now().to_rfc3339(),
                         "agent": r.agent,
                         "location": "EventChannel",

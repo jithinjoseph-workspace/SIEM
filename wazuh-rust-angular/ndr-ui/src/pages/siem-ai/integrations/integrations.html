@@ -11,12 +11,21 @@
   <section *ngFor="let c of categories" [hidden]="!inCategory(c).length">
     <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wide mb-2">{{ c }}</h2>
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-      <a *ngFor="let i of inCategory(c)" [routerLink]="i.link" [queryParams]="i.query"
-         class="p-4 rounded-lg bg-slate-900/60 border border-slate-800 hover:border-cyan-600/60 block">
-        <div class="font-medium text-white text-sm">{{ i.name }}</div>
-        <div class="text-xs text-slate-400 mt-1">{{ i.what }}</div>
-        <div class="text-[11px] text-cyan-400 mt-2">Set up →</div>
-      </a>
+      <ng-container *ngFor="let i of inCategory(c)">
+        <a *ngIf="!blocked(i); else noAccess" [routerLink]="i.link" [queryParams]="i.query"
+           class="p-4 rounded-lg bg-slate-900/60 border border-slate-800 hover:border-cyan-600/60 block">
+          <div class="font-medium text-white text-sm">{{ i.name }}</div>
+          <div class="text-xs text-slate-400 mt-1">{{ i.what }}</div>
+          <div class="text-[11px] text-cyan-400 mt-2">Set up →</div>
+        </a>
+        <ng-template #noAccess>
+          <div class="p-4 rounded-lg bg-slate-900/40 border border-slate-800 block">
+            <div class="font-medium text-slate-300 text-sm">{{ i.name }}</div>
+            <div class="text-xs text-slate-500 mt-1">{{ i.what }}</div>
+            <div class="text-[11px] text-amber-400/80 mt-2">{{ blocked(i) }}</div>
+          </div>
+        </ng-template>
+      </ng-container>
     </div>
   </section>
 

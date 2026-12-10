@@ -73,6 +73,19 @@ async fn events(State(state): State<AppState>, Json(v): Json<Value>) -> Response
     }
 }
 
+/// `POST /internal/gateway/forwarded`: `{agent_id, tenant_id, name, events}`, what a collector
+/// agent gathered from other computers (the gateway proved the key and the SIEM licence).
+async fn forwarded(State(state): State<AppState>, Json(v): Json<Value>) -> Response {
+    let s = |k: &str| v[k].as_str().unwrap_or_default();
+    let (agent, tenant) = (s("agent_id"), s("tenant_id"));
+    if agent.is_empty() || tenant.is_empty() {
+        return refused(StatusCode::BAD_REQUEST, "agent_id and tenant_id needed");
+    }
+    let events = v["events"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let n = crate::log_intake::analyse_forwarded(&state, tenant, agent, s("name"), events);
+    Json(json!({ "status": "ok", "accepted": n })).into_response()
+}
+
 /// `POST /internal/gateway/deploy_report`: `{token, from, rows}`, a mass deployment's results.
 async fn deploy_report(State(state): State<AppState>, Json(v): Json<Value>) -> Response {
     match crate::deploy_tokens::report(&state, &v).await {
@@ -161,6 +174,7 @@ pub fn app(state: AppState, token: String) -> Router {
         .route("/internal/gateway/enroll", post(enroll))
         .route("/internal/gateway/ar_log", post(ar_log))
         .route("/internal/gateway/events", post(events))
+        .route("/internal/gateway/forwarded", post(forwarded))
         .route("/internal/gateway/deploy_report", post(deploy_report))
         .route("/internal/gateway/keepalives", post(keepalives))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
@@ -225,5 +239,22 @@ mod tests {
         let (code, kresp) = call(&app, "/internal/gateway/keepalives", "secret", json!({ "items": [{ "agent_id": id, "ip": "10.0.0.5", "version": "1.0.0" }] })).await;
         assert_eq!((code, kresp["updated"].as_u64()), (200, Some(1)));
         assert_eq!(state.agents.read().unwrap().get(id).map(|a| a.status.clone()), Some(siem_core::AgentStatus::Active));
+    }
+
+    #[tokio::test]
+    async fn collector_events() {
+        let state = crate::test_state::state().await;
+        let app = app(state.clone(), "secret".into());
+        let xml = "<Event><System><EventID>4625</EventID><Channel>Security</Channel><Computer>PC-17.corp.local</Computer></System><EventData><Data Name='TargetUserName'>bob</Data></EventData></Event>";
+        let win = json!({ "event_type": "forwarded_windows", "message": json!({ "Message": "An account failed to log on.", "Event": xml }).to_string() });
+        let sys = json!({ "event_type": "forwarded_syslog", "peer": "10.1.2.3", "message": "<34>Dec 10 10:00:00 web1 sshd[9]: Failed password for root" });
+        let odd = json!({ "event_type": "forwarded_syslog", "peer": "not an address", "message": "<34>x" });
+        let (code, r) = call(&app, "/internal/gateway/forwarded", "secret", json!({ "agent_id": "042", "tenant_id": "acme", "name": "wec01", "events": [win, sys, odd] })).await;
+        assert_eq!((code, r["accepted"].as_u64()), (200, Some(3)), "{r}");
+        let a = state.agents.read().unwrap().get("ingest-042").map(|a| a.name.clone());
+        assert_eq!(a.as_deref(), Some("wec01 (collector)"), "the collector is one log source of its client");
+        assert_eq!(state.agent_tenants.read().unwrap().get("ingest-042").map(String::as_str), Some("acme"));
+        assert_eq!(call(&app, "/internal/gateway/forwarded", "secret", json!({ "agent_id": "042", "events": [] })).await.0, 400, "no tenant");
+        assert_eq!(call(&app, "/internal/gateway/forwarded", "wrong", json!({})).await.0, 401);
     }
 }

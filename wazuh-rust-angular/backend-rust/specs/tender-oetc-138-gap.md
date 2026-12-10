@@ -19,6 +19,7 @@ offered as an optional extra, never as the answer to a line. Lines this changes:
   block, and (to build) the customer's EDR; not with our agent.
 - UEBA: user activity must come from domain controller logs sent agentless (WEC, Winlogbeat,
   NXLog) and Entra ID sign-ins. To check: that UEBA (`ueba.rs`) counts these the same as agent events.
+- **NDR licence (2026-12-10).** An NDR-only licence now opens everything above in siem-api: log intake (`log_intake.rs` `takes_logs`), the Microsoft connector, UEBA and AD, threat feeds, asset coverage, syslog devices and reports (`tenancy.rs` `NDR_OR_SIEM`); before, all of it was refused as SIEM and the UEBA job skipped NDR clients. Shared pages accept the NDR permission too (Identity: alerts, Threat Feeds: intel, Asset Coverage: assets) and sit in the NDR menu when the client has no SIEM; Log Sources, Syslog Devices and Retention are back in the tenant-admin menu. The agent card is hidden on the Integrations page for NDR-only clients.
 
 Items 21–22 (managed service, AMC, equipment) and section 3.6 (ISO 27001, cyber team) are company
 matters.

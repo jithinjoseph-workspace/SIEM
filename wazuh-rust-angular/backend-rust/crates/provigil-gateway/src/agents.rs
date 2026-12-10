@@ -54,6 +54,8 @@ pub struct AgentRt {
     pub commands: AtomicU64,
     pub results: AtomicU64,
     pub refusals: AtomicU64,
+    /// It sent other computers' logs (collector mode): held to the collector's events per second.
+    pub collector: AtomicBool,
 }
 
 /// One events request of an agent: dropped when it ends.

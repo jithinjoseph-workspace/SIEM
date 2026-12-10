@@ -235,7 +235,8 @@ async fn gate(State(gw): State<Arc<Gw>>, mut req: Request, next: Next) -> Respon
                     return refuse(&gw, Refuse(429, "keepalive_rate"));
                 }
                 Kind::Events => {
-                    if !rt.eps_allowed(gw.s.agent_max_eps, Instant::now()) {
+                    let eps = if rt.collector.load(Relaxed) { gw.s.collector_max_eps } else { gw.s.agent_max_eps };
+                    if !rt.eps_allowed(eps, Instant::now()) {
                         rt.refusals.fetch_add(1, Relaxed);
                         return refuse(&gw, Refuse(429, "agent_eps"));
                     }

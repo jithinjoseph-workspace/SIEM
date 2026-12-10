@@ -455,12 +455,12 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   readonly permissionOptions: PermissionOption[] = [
     // NDR pages
     { key: 'dashboard',    label: 'Dashboard',       description: 'Operational overview',         icon: LayoutDashboard },
-    { key: 'alerts',       label: 'Alerts',           description: 'Alert triage',                icon: Bell,            requiredFeatures: ['ndr', 'soar'] },
-    { key: 'assets',       label: 'Assets',           description: 'Asset inventory',             icon: Server,          requiredFeatures: ['ndr', 'soar'] },
+    { key: 'alerts',       label: 'Alerts',           description: 'NDR alerts, triage, attack map, machine learning, XDR incidents', icon: Bell,            requiredFeatures: ['ndr', 'soar'] },
+    { key: 'assets',       label: 'Assets',           description: 'Network assets (and asset coverage without SIEM)', icon: Server,          requiredFeatures: ['ndr', 'soar'] },
     { key: 'logs',         label: 'Network Logs',     description: 'Event records',               icon: FileText,        requiredFeatures: ['ndr'] },
     { key: 'live',         label: 'Live Stream',      description: 'Real-time activity',          icon: Radio,           requiredFeatures: ['ndr'] },
     { key: 'network-map',  label: 'Network Map',      description: 'Topology view',               icon: Network,         requiredFeatures: ['ndr'] },
-    { key: 'intel',        label: 'Threat Intel',     description: 'IOC lookup',                  icon: Globe,           requiredFeatures: ['threat_intel'] },
+    { key: 'intel',        label: 'Threat Intel',     description: 'IOC lookup (and threat feeds without SIEM)', icon: Globe,           requiredFeatures: ['threat_intel'] },
     { key: 'health',       label: 'System Health',    description: 'Service status',              icon: Activity,        requiredFeatures: ['ndr'] },
     { key: 'rules',        label: 'Rules View',       description: 'Detection rules',             icon: Gem,             requiredFeatures: ['ndr'] },
     { key: 'evidence',     label: 'Evidence',         description: 'Artifact locker',             icon: FolderSearch,    requiredFeatures: ['ndr'] },
@@ -469,34 +469,38 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     { key: 'soar',         label: 'SOAR View',        description: 'Automation visibility',       icon: Settings,        requiredFeatures: ['soar'] },
     { key: 'ai-activity',  label: 'AI Activity',      description: 'Aria interactions',           icon: Bot,             requiredFeatures: ['ai'] },
     { key: 'ai-report',    label: 'AI Report',        description: 'AI-generated reports',        icon: Bot,             requiredFeatures: ['ai'] },
+    { key: 'executive',    label: 'Executive & Access', description: 'Management figures, user activity and access audit', icon: FolderSearch },
+    { key: 'edr',          label: 'EDR Suite (All Pages)', description: 'Every EDR page except deploying agents', icon: Server, requiredFeatures: ['edr'] },
     // SIEM pages
-    { key: 'siem',                 label: 'SIEM Suite (All Pages)', description: 'Full access to all SIEM & host monitoring pages', icon: Layers, requiredFeatures: ['siem'] },
+    { key: 'siem',                 label: 'SIEM Suite (All Pages)', description: 'Every SIEM page', icon: Layers, requiredFeatures: ['siem'] },
     { key: 'siem-dashboard', label: 'SIEM Dashboard', description: 'Security events overview',   icon: ShieldAlert,     requiredFeatures: ['siem'] },
     { key: 'siem-logs',      label: 'SIEM Logs',      description: 'Ingested log stream',         icon: ScrollText,      requiredFeatures: ['siem'] },
     { key: 'siem-sources',   label: 'SIEM Sources',   description: 'Log source management',       icon: Database,        requiredFeatures: ['siem'] },
-    { key: 'siem-agents',          label: 'Agent Fleet',      description: 'Endpoint agents & inventory',   icon: Server,      requiredFeatures: ['siem'] },
-    { key: 'siem-agent-deploy',    label: 'Deploy Agents',    description: 'Enroll new endpoint agents',    icon: Server,      requiredFeatures: ['siem'] },
+    { key: 'siem-agents',          label: 'Agent Fleet',      description: 'Agents and their groups; with EDR also asset coverage, intent radar, risk fabric, deception', icon: Server, requiredFeatures: ['siem', 'edr'] },
+    { key: 'siem-agent-deploy',    label: 'Deploy Agents',    description: 'Enroll new endpoint agents',    icon: Server,      requiredFeatures: ['siem', 'edr'] },
     { key: 'siem-parsers',         label: 'Dynamic Parsers',  description: 'Learned log parsers',           icon: Cpu,         requiredFeatures: ['siem'] },
-    { key: 'siem-mitre',           label: 'MITRE ATT&CK',     description: 'Technique coverage matrix',     icon: Shield,      requiredFeatures: ['siem'] },
-    { key: 'siem-vulnerabilities', label: 'Vulnerabilities',  description: 'CVE detections per host',       icon: Bug,         requiredFeatures: ['siem'] },
-    { key: 'siem-compliance',      label: 'Compliance Audit', description: 'Configuration assessment results',             icon: ShieldCheck, requiredFeatures: ['siem'] },
-    { key: 'siem-fim',             label: 'FIM Syscheck',     description: 'File integrity monitoring',     icon: FileCheck,   requiredFeatures: ['siem'] },
-    { key: 'siem-active-response', label: 'Active Response',  description: 'Block / unblock actions',       icon: Zap,         requiredFeatures: ['siem'] },
+    { key: 'siem-mitre',           label: 'MITRE ATT&CK',     description: 'ATT&CK coverage, threat predictions, Red Swarm',     icon: Shield,      requiredFeatures: ['siem'] },
+    { key: 'siem-vulnerabilities', label: 'Vulnerabilities',  description: 'CVE detections per host',       icon: Bug,         requiredFeatures: ['edr'] },
+    { key: 'siem-compliance',      label: 'Compliance Audit', description: 'Configuration assessment results',             icon: ShieldCheck, requiredFeatures: ['edr'] },
+    { key: 'siem-fim',             label: 'FIM Syscheck',     description: 'File integrity monitoring',     icon: FileCheck,   requiredFeatures: ['edr'] },
+    { key: 'siem-active-response', label: 'Active Response',  description: 'Block / unblock actions',       icon: Zap,         requiredFeatures: ['edr'] },
     { key: 'siem-logtest',         label: 'Logtest Console',  description: 'Rule & decoder testing',        icon: Terminal,    requiredFeatures: ['siem'] },
     { key: 'siem-console',         label: 'SIEM Console',     description: 'Full SIEM console, simulator, copilot, 3D XDR', icon: Layers, requiredFeatures: ['siem'] },
-    { key: 'siem-alerts',          label: 'SIEM Alerts',      description: 'Host alert stream',             icon: Bell,        requiredFeatures: ['siem'] },
+    { key: 'siem-alerts',          label: 'SIEM Alerts',      description: 'Alerts, triage, copilot, investigation, suppressions, threat intel, identity, posture, swarm, AI oversight, XDR incidents',             icon: Bell,        requiredFeatures: ['siem'] },
     { key: 'siem-rules',           label: 'SIEM Rules',       description: 'ProVigil detection rules',         icon: Gem,         requiredFeatures: ['siem'] },
   ];
 
   private readonly allPermissionCategories = [
-    { title: 'CORE',       keys: ['dashboard', 'alerts', 'assets'] },
-    { title: 'NETWORK',    keys: ['logs', 'network-map', 'live'] },
-    { title: 'SECURITY',   keys: ['intel', 'rules', 'evidence'] },
-    { title: 'ENFORCE',    keys: ['honeypots', 'retrospective'] },
-    { title: 'OPERATIONS', keys: ['health', 'soar', 'ai-activity', 'ai-report'] },
-    { title: 'SIEM',       keys: ['siem', 'siem-dashboard', 'siem-logs', 'siem-sources', 'siem-agents', 'siem-agent-deploy', 'siem-parsers', 'siem-mitre',
-                              'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response', 'siem-logtest',
-                              'siem-console', 'siem-alerts', 'siem-rules'] },
+    // same order as the analyst menu: shared, NDR, SIEM, EDR
+    { title: 'SHARED',     keys: ['dashboard', 'executive', 'soar', 'ai-activity', 'ai-report'] },
+    { title: 'NDR',        keys: ['alerts', 'assets', 'logs', 'network-map', 'live', 'intel', 'rules', 'evidence', 'health'] },
+    { title: 'NDR ENFORCE', keys: ['honeypots', 'retrospective'] },
+    { title: 'SIEM',       keys: ['siem', 'siem-dashboard', 'siem-logs', 'siem-sources', 'siem-alerts', 'siem-rules', 'siem-parsers',
+                              'siem-logtest', 'siem-mitre', 'siem-console'] },
+    // EDR: its own licence module (siem-* key names kept, so pages already given stay given)
+    // the agent goes on every PC for SIEM and for EDR
+    { title: 'AGENTS',     keys: ['siem-agents', 'siem-agent-deploy'] },
+    { title: 'EDR',        keys: ['edr', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response'] },
   ];
 
   // ── License-aware permission computed signals ──────────────────────────────
@@ -1786,13 +1790,17 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     this.userForm.permissions = Array.from(current);
   }
 
+  /** A product's suite key ('siem', 'edr') stands for its whole group. */
+  private suiteCategory(permission: string) {
+    const title = ({ siem: 'SIEM', edr: 'EDR' } as Record<string, string>)[permission];
+    return title ? this.permissionCategories().find(c => c.title === title) : undefined;
+  }
+
   togglePermission(permission: string) {
-    if (permission === 'siem') {
-      const siemCat = this.permissionCategories().find(c => c.title === 'SIEM');
-      if (siemCat) {
-        this.toggleCategory(siemCat);
-        return;
-      }
+    const suite = this.suiteCategory(permission);
+    if (suite) {
+      this.toggleCategory(suite);
+      return;
     }
     const selected = new Set(this.userForm.permissions);
     if (selected.has(permission)) selected.delete(permission); else selected.add(permission);
@@ -1800,12 +1808,10 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   }
 
   hasPermission(permission: string) {
-    if (permission === 'siem') {
-      const siemCat = this.permissionCategories().find(c => c.title === 'SIEM');
-      if (siemCat && siemCat.options.length > 1) {
-        const nonMaster = siemCat.options.filter(o => o.key !== 'siem');
-        if (nonMaster.length > 0 && nonMaster.every(o => this.userForm.permissions.includes(o.key))) return true;
-      }
+    const suite = this.suiteCategory(permission);
+    if (suite && suite.options.length > 1) {
+      const nonMaster = suite.options.filter(o => o.key !== permission);
+      if (nonMaster.length > 0 && nonMaster.every(o => this.userForm.permissions.includes(o.key))) return true;
     }
     return this.userForm.permissions.includes(permission);
   }
@@ -2127,7 +2133,7 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     if (role === 'viewer')         return ['dashboard', 'health'].filter(k => licensed.includes(k));
     if (role === 'senior_analyst') return licensed;
     // analyst: dashboard + everything except enforce pages (honeypots/retrospective) and deploying agents
-    const enforce = new Set(['honeypots', 'retrospective', 'siem-agent-deploy']);
+    const enforce = new Set(['honeypots', 'retrospective', 'siem-agent-deploy', 'executive']);
     return licensed.filter(k => !enforce.has(k));
   }
 

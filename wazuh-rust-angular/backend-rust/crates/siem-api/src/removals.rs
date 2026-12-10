@@ -41,6 +41,7 @@ pub fn spawn(state: AppState) {
     if QUEUE.set(tx).is_err() {
         return;
     }
+    tokio::spawn(sweep(state.clone()));
     tokio::spawn(async move {
         while let Some(first) = rx.recv().await {
             let mut batch = vec![first];
@@ -84,6 +85,21 @@ async fn write(state: &AppState, rows: Vec<AgentRegistryRow>) {
     tokio::spawn(crate::provigil_manager::purge_removed(ids));
     crate::provigil_manager::save_keys(state);
     info!("{n} removed agent(s) stored");
+}
+
+/// Once at start: fleet rows still stored for agents the registry marks removed (a removal lost
+/// to a restart, or older removals that did not delete them) are deleted, so pages that read the
+/// stored fleet (asset coverage, XDR, corroboration) do not show removed agents.
+async fn sweep(state: AppState) {
+    let Some(rows) = state.db.fetch_agent_registry().await else { return };
+    let removed: Vec<AgentRegistryRow> = rows.into_iter().filter(|r| r.deleted == 1).collect();
+    for (tenant, ids) in by_tenant(&removed) {
+        let stale: Vec<String> = state.db.tenant_client(&tenant).query("SELECT id FROM siem_agents FINAL WHERE has(?, id)").bind(&ids).fetch_all().await.unwrap_or_default();
+        if !stale.is_empty() {
+            retry("fleet rows", || state.db.execute_with_list(&tenant, "ALTER TABLE siem_agents DELETE WHERE has(?, id)", &stale)).await;
+            info!("{} fleet row(s) of removed agents deleted for tenant '{tenant}'", stale.len());
+        }
+    }
 }
 
 async fn retry<F, Fut>(what: &str, f: F)

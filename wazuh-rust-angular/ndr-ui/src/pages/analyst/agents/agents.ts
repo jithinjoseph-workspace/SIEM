@@ -73,6 +73,10 @@ export class Agents implements OnInit {
   BugIcon = Bug;
 
   /** The tabs of the agent details (Upgrade only for the tenant's admins). */
+  /** The client has EDR: inventory, SCA, FIM, rootcheck, response and tamper protection (else
+   *  the agent only collects logs for SIEM). */
+  readonly edr = this.auth.hasFeature('edr');
+
   readonly detailTabs = computed(() => ([
     { id: 'specs', label: 'Hardware', icon: Cpu },
     { id: 'network_ports', label: 'Network', icon: Network },
@@ -83,7 +87,7 @@ export class Agents implements OnInit {
     { id: 'groups', label: 'Groups', icon: Users },
     ...(this.canUpgrade ? [{ id: 'upgrade', label: 'Upgrade', icon: ArrowUpCircle }] : []),
     { id: 'actions', label: 'Response', icon: Zap },
-  ] as { id: AgentDetailTab; label: string; icon: any }[]));
+  ] as { id: AgentDetailTab; label: string; icon: any }[]).filter(t => this.edr || t.id === 'groups' || t.id === 'upgrade'));
 
   // View Mode: 'table' (like reference image) or 'grid' (cards)
   viewMode = signal<'table' | 'grid'>(this.stored('agents.view') === 'grid' ? 'grid' : 'table');
@@ -104,7 +108,7 @@ export class Agents implements OnInit {
   statusFilter = signal<'all' | 'active' | 'disconnected'>('all');
 
   selectedAgent = signal<Agent | null>(null);
-  selectedAgentTab = signal<AgentDetailTab>('specs');
+  selectedAgentTab = signal<AgentDetailTab>(this.auth.hasFeature('edr') ? 'specs' : 'groups');
   agentActionFeedback = signal<string | null>(null);
 
 
@@ -469,7 +473,7 @@ export class Agents implements OnInit {
 
   openAgentDetails(agent: Agent) {
     this.selectedAgent.set(agent);
-    this.selectedAgentTab.set('specs');
+    this.selectedAgentTab.set(this.edr ? 'specs' : 'groups');
     this.scaFilter.set('all');
     this.scaQuery.set('');
     this.scaOpen.set(null);
@@ -865,6 +869,7 @@ Its agent.conf is removed. Its agents keep their other groups (or go back to 'de
   tamperOfSelected = computed(() => this.tamper()?.agents.find(a => a.agent_id === this.selectedAgent()?.id) ?? null);
 
   loadTamper() {
+    if (!this.edr) return this.tamper.set(null);
     this.siem.getTamper().subscribe({ next: t => this.tamper.set(t), error: () => this.tamper.set(null) });
   }
 

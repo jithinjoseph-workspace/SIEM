@@ -69,7 +69,7 @@ export class Tenants implements OnInit, OnDestroy {
 
   // Feature management
   featureTenant: any  = null;
-  featureForm         = { ndr: false, siem: false, soar: false, threat_intel: false, ai: false };
+  featureForm         = { ndr: false, siem: false, edr: false, soar: false, threat_intel: false, ai: false };
   savingFeatures      = false;
 
   // License generation
@@ -500,6 +500,7 @@ export class Tenants implements OnInit, OnDestroy {
     this.featureForm = {
       ndr:          feats.includes('ndr'),
       siem:         feats.includes('siem'),
+      edr:          feats.includes('edr'),
       soar:         feats.includes('soar'),
       threat_intel: feats.includes('threat_intel'),
       ai:           feats.includes('ai'),
@@ -514,6 +515,7 @@ export class Tenants implements OnInit, OnDestroy {
     const features: string[] = [];
     if (this.featureForm.ndr)          features.push('ndr');
     if (this.featureForm.siem)         features.push('siem');
+    if (this.featureForm.edr)          features.push('edr');
     if (this.featureForm.soar)         features.push('soar');
     if (this.featureForm.threat_intel) features.push('threat_intel');
     if (this.featureForm.ai)           features.push('ai');
@@ -571,7 +573,7 @@ export class Tenants implements OnInit, OnDestroy {
       features,
       // a module's limits only when the licence has the module
       max_sensors:  this.licHas('ndr') ? this.licenseForm.max_sensors : 0,
-      max_pcs:      this.licHas('siem') ? Number(this.licenseForm.max_pcs) || 0 : 0,
+      max_pcs:      this.licHas('edr') ? Number(this.licenseForm.max_pcs) || 0 : 0,
       max_eps:      this.licHas('siem') ? Number(this.licenseForm.max_eps) || 0 : 0,
       expires_days: this.licenseForm.expires_days,
       admin_user:   this.licenseForm.admin_user.trim(),

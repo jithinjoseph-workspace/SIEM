@@ -41,32 +41,71 @@
         </div>
       </div>
 
-      <!-- Category 2: DEFENSE & CONFIG -->
-      <div class="crm-nav-section">
+      <!-- NDR: network sensors -->
+      <div class="crm-nav-section" *ngIf="hasNdr">
         <div class="crm-category-header">
           <lucide-icon [name]="CpuIcon" class="w-3.5 h-3.5"></lucide-icon>
-          <span>DEFENSE &amp; CONFIG</span>
+          <span>NDR</span>
         </div>
         <div class="crm-nav-items">
           <a routerLink="/tenant-admin/setup" routerLinkActive="active" class="crm-nav-link">
             <lucide-icon [name]="SettingsIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
             <span class="crm-link-text">Sensor Setup</span>
           </a>
-          <a *ngIf="hasSiemInsights" routerLink="/tenant-admin/agent-deployment" routerLinkActive="active" class="crm-nav-link">
+        </div>
+      </div>
+
+      <!-- SIEM: logs (agentless sources serve NDR UEBA too) -->
+      <div class="crm-nav-section" *ngIf="hasSiem">
+        <div class="crm-category-header">
+          <lucide-icon [name]="RadioIcon" class="w-3.5 h-3.5"></lucide-icon>
+          <span>LOG SOURCES</span>
+        </div>
+        <div class="crm-nav-items">
+          <a routerLink="/tenant-admin/siem-sources" routerLinkActive="active" class="crm-nav-link">
+            <lucide-icon [name]="RadioIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
+            <span class="crm-link-text">Log Sources</span>
+          </a>
+          <a routerLink="/tenant-admin/syslog-devices" routerLinkActive="active" class="crm-nav-link">
+            <lucide-icon [name]="RadioIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
+            <span class="crm-link-text">Syslog Devices</span>
+          </a>
+          <!-- the agent collects the logs for SIEM too: deployment here when there is no EDR section -->
+          <a *ngIf="hasSiemInsights && !hasEdr" routerLink="/tenant-admin/agent-deployment" routerLinkActive="active" class="crm-nav-link">
             <lucide-icon [name]="ServerIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
             <span class="crm-link-text">Agent Deployment</span>
           </a>
+        </div>
+      </div>
+
+      <!-- EDR: the endpoint agent -->
+      <div class="crm-nav-section" *ngIf="hasEdr">
+        <div class="crm-category-header">
+          <lucide-icon [name]="ServerIcon" class="w-3.5 h-3.5"></lucide-icon>
+          <span>EDR</span>
+        </div>
+        <div class="crm-nav-items">
+          <a routerLink="/tenant-admin/agent-deployment" routerLinkActive="active" class="crm-nav-link">
+            <lucide-icon [name]="ServerIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
+            <span class="crm-link-text">Agent Deployment</span>
+          </a>
+          <a routerLink="/tenant-admin/endpoint-policies" routerLinkActive="active" class="crm-nav-link">
+            <lucide-icon [name]="BanIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
+            <span class="crm-link-text">Endpoint Policies</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Shared: detection settings, data, AI -->
+      <div class="crm-nav-section">
+        <div class="crm-category-header">
+          <lucide-icon [name]="SlidersIcon" class="w-3.5 h-3.5"></lucide-icon>
+          <span>DATA &amp; AI</span>
+        </div>
+        <div class="crm-nav-items">
           <a routerLink="/tenant-admin/settings" routerLinkActive="active" class="crm-nav-link">
             <lucide-icon [name]="SlidersIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
             <span class="crm-link-text">Detection Settings</span>
-          </a>
-          <a *ngIf="hasSiem" routerLink="/tenant-admin/siem-sources" routerLinkActive="active" class="crm-nav-link">
-            <lucide-icon [name]="RadioIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
-            <span class="crm-link-text">SIEM Sources</span>
-          </a>
-          <a *ngIf="hasSiem" routerLink="/tenant-admin/syslog-devices" routerLinkActive="active" class="crm-nav-link">
-            <lucide-icon [name]="RadioIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
-            <span class="crm-link-text">Syslog Devices</span>
           </a>
           <a *ngIf="hasSiem" routerLink="/tenant-admin/retention" routerLinkActive="active" class="crm-nav-link">
             <lucide-icon [name]="ServerIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
@@ -83,10 +122,6 @@
           <a *ngIf="hasSiemInsights" routerLink="/tenant-admin/ai-guardrails" routerLinkActive="active" class="crm-nav-link">
             <lucide-icon [name]="ScaleIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
             <span class="crm-link-text">AI Guardrails</span>
-          </a>
-          <a *ngIf="hasSiemInsights" routerLink="/tenant-admin/endpoint-policies" routerLinkActive="active" class="crm-nav-link">
-            <lucide-icon [name]="BanIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
-            <span class="crm-link-text">Endpoint Policies</span>
           </a>
         </div>
       </div>

@@ -99,6 +99,9 @@ pub struct AgentConfig {
     /// System hardware/software inventory scan interval in seconds (default: 3600s / 1 hr).
     #[serde(default = "default_inventory_interval")]
     pub inventory_interval_secs: u64,
+    /// Collect the system inventory (the manager turns it off without the EDR licence).
+    #[serde(default = "default_true")]
+    pub inventory_enabled: bool,
     /// Security Configuration Assessment (SCA) scan interval in seconds (default: 43200 s / 12 h).
     #[serde(default = "default_sca_interval")]
     pub sca_interval_secs: u64,
@@ -206,6 +209,10 @@ pub struct AgentConfig {
     /// install script sets it; see `identity::force_allowed`).
     #[serde(default)]
     pub force_enroll: bool,
+    /// Collector mode: this computer gathers other computers' logs (Windows Event Forwarding,
+    /// syslog) and sends them on (`collector.rs`). Local setting only, never a group's.
+    #[serde(default)]
+    pub collector: crate::collector::CollectorConfig,
 }
 
 /// One entry of `localfiles`: a log file (wildcards allowed) or a periodic command.
@@ -500,6 +507,7 @@ impl Default for AgentConfig {
             registry_restrict_value: Vec::new(),
             registry_report_changes: default_registry_keys(),
             inventory_interval_secs: default_inventory_interval(),
+            inventory_enabled: true,
             sca_interval_secs: default_sca_interval(),
             sca_enabled: default_true(),
             sca_disabled_policies: Vec::new(),
@@ -534,6 +542,7 @@ impl Default for AgentConfig {
             active_response_enabled: default_true(),
             groups: String::new(),
             force_enroll: false,
+            collector: Default::default(),
         }
     }
 }
@@ -578,8 +587,17 @@ impl AgentConfig {
             cfg.agent_name = agent_name_from_host(&sysinfo::System::host_name().unwrap_or_default());
         }
         cfg.buffer = cfg.buffer.clamped();
+        cfg.appliance_parts();
 
         cfg
+    }
+
+    /// A collector appliance only collects: the endpoint parts (file integrity, registry,
+    /// inventory, configuration assessment, rootcheck, osquery, policies, responses) stay off.
+    fn appliance_parts(&mut self) {
+        if self.collector.appliance {
+            self.apply_modules(&serde_json::json!({ "edr": false }));
+        }
     }
 
     /// The settings in a configuration file; None when it is missing or not valid (logged).
@@ -654,9 +672,42 @@ impl AgentConfig {
         }
         let mut cfg: AgentConfig = serde_json::from_value(out).map_err(|e| e.to_string())?;
         cfg.buffer = cfg.buffer.clamped();
+        if let Some(m) = given.get("modules") {
+            cfg.apply_modules(m);
+        }
+        cfg.appliance_parts();
         Ok(cfg)
     }
+
+    /// The client's licensed modules, from the manager (`{"siem": bool, "edr": bool}`): parts of
+    /// an unlicensed module are turned off, never on. Without EDR: file integrity, registry,
+    /// inventory, configuration assessment, rootcheck, osquery, endpoint policies and responses.
+    /// Without SIEM: log files, commands, and every event channel but the ones EDR reads.
+    pub fn apply_modules(&mut self, m: &Value) {
+        if m["edr"] == false {
+            self.fim_paths.clear();
+            self.fim_realtime.clear();
+            self.fim_whodata.clear();
+            self.registry_keys.clear();
+            self.inventory_enabled = false;
+            self.sca_enabled = false;
+            self.rootcheck_enabled = false;
+            self.osquery.enabled = false;
+            self.endpoint_policies.clear();
+            self.active_response_enabled = false;
+        }
+        if m["siem"] == false {
+            self.localfiles.clear();
+            self.commands.clear();
+            self.collector.enabled = false;
+            self.event_channels.retain(|c| EDR_CHANNELS.iter().any(|e| e.eq_ignore_ascii_case(c)));
+            self.event_channel_queries.retain(|c, _| EDR_CHANNELS.iter().any(|e| e.eq_ignore_ascii_case(c)));
+        }
+    }
 }
+
+/// The event channels EDR reads (process, network and logon activity), kept without SIEM.
+pub const EDR_CHANNELS: [&str; 2] = ["Security", "Microsoft-Windows-Sysmon/Operational"];
 
 /// The settings an agent's groups can set (the console's Groups page).
 pub const GROUP_FIELDS: [&str; 33] = [
@@ -915,5 +966,38 @@ mod host_name_tests {
         assert_eq!(agent_name_from_host(""), "win-agent");
         assert_eq!(agent_name_from_host("x"), "win-agent");
         assert_eq!(agent_name_from_host(&"a".repeat(300)).len(), 128);
+    }
+}
+
+#[cfg(test)]
+mod licence_module_tests {
+    use super::*;
+
+    #[test]
+    fn the_manager_turns_off_unlicensed_parts_only() {
+        let mut local = AgentConfig::default();
+        local.event_channels = vec!["Security".into(), "System".into(), "Microsoft-Windows-Sysmon/Operational".into()];
+        local.fim_paths = vec![PathBuf::from(r"C:\Data")];
+        let siem_only = local.overlay(&serde_json::json!({ "modules": { "siem": true, "edr": false } })).unwrap();
+        assert!(siem_only.fim_paths.is_empty() && !siem_only.inventory_enabled && !siem_only.sca_enabled && !siem_only.active_response_enabled);
+        assert_eq!(siem_only.event_channels.len(), 3, "SIEM keeps every channel");
+        let edr_only = local.overlay(&serde_json::json!({ "modules": { "siem": false, "edr": true } })).unwrap();
+        assert_eq!(edr_only.event_channels, ["Security", "Microsoft-Windows-Sysmon/Operational"], "EDR keeps its channels");
+        assert!(edr_only.localfiles.is_empty() && edr_only.inventory_enabled && edr_only.fim_paths.len() == 1);
+        // never on against the PC's own setting
+        local.active_response_enabled = false;
+        assert!(!local.overlay(&serde_json::json!({ "modules": { "siem": true, "edr": true } })).unwrap().active_response_enabled);
+    }
+
+    #[test]
+    fn an_appliance_never_runs_endpoint_parts() {
+        let mut local = AgentConfig::default();
+        local.collector.enabled = true;
+        local.collector.appliance = true;
+        let c = local.overlay(&serde_json::json!({ "fim_paths": ["/etc"], "sca_enabled": true, "registry_keys": ["HKLM\\X"] })).unwrap();
+        assert!(c.fim_paths.is_empty() && c.registry_keys.is_empty() && !c.sca_enabled && !c.inventory_enabled && !c.active_response_enabled);
+        assert!(c.collector.enabled, "it still collects");
+        // a client without SIEM: the collector is off too
+        assert!(!local.overlay(&serde_json::json!({ "modules": { "siem": false, "edr": true } })).unwrap().collector.enabled);
     }
 }

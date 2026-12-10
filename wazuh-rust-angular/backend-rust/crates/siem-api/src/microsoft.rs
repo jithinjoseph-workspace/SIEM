@@ -415,7 +415,7 @@ pub fn spawn(state: AppState) {
         loop {
             if state.db.is_connected() {
                 let cfgs: Vec<Config> = state.db.main().query("SELECT ?fields FROM ms_connectors FINAL WHERE enabled = 1").fetch_all().await.unwrap_or_default();
-                for c in cfgs.iter().filter(|c| crate::log_intake::has_siem(&state, &c.tenant_id)) {
+                for c in cfgs.iter().filter(|c| crate::log_intake::takes_logs(&state, &c.tenant_id)) {
                     run(&state, c).await;
                 }
             }

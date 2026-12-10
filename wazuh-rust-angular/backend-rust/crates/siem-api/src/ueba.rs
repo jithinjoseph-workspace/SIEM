@@ -236,7 +236,9 @@ pub fn spawn(state: AppState) {
                 let state = &state;
                 async move {
                     let features = crate::licence::features_for(&tenant).unwrap_or(features);
-                    if !provigil_common::modules::client_has(&features, provigil_common::modules::SIEM) {
+                    // UEBA is in SIEM and in NDR (agentless logs: domain controllers, Microsoft 365)
+                    use provigil_common::modules::{client_has, NDR, SIEM};
+                    if !client_has(&features, SIEM) && !client_has(&features, NDR) {
                         return;
                     }
                     let alerts = check_tenant(state, &tenant, current).await;

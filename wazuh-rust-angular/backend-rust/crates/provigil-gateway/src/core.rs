@@ -190,6 +190,10 @@ pub fn keepalive(gw: &Gw, a: &Authed, rt: &Arc<AgentRt>, body: &[u8]) -> Result<
     Ok(commands)
 }
 
+/// A collector agent's events from other computers (provigil-agent collector.rs): to siem-api.
+const FORWARDED_WINDOWS: &str = "forwarded_windows";
+const FORWARDED_SYSLOG: &str = "forwarded_syslog";
+
 /// The kinds that go to the engine.
 fn to_engine(kind: Option<&str>, i: &Value) -> bool {
     matches!(kind, Some("windows_eventchannel" | "logfile" | "command" | "rootcheck" | "fim" | "registry")) || (kind == Some("sca") && i.get("message").is_some_and(Value::is_string))
@@ -301,6 +305,14 @@ pub async fn events(gw: &Gw, a: &Authed, rt: &Arc<AgentRt>, batch_id: &str, mut 
     gw.stats.c.events_received.fetch_add(total as u64, Relaxed);
     rt.events.fetch_add(total as u64, Relaxed);
     rt.spend(items.len());
+    // data of an unlicensed module is accepted (the agent does not resend it) and dropped
+    let (siem, edr) = gw.cache.modules_of(&a.tenant);
+    if !siem || !edr {
+        items.retain(|i| licensed_event(i, siem, edr));
+        if items.is_empty() {
+            return Ok(total);
+        }
+    }
     let queues: Vec<&str> = items.iter().filter(|i| to_engine(kind_of(i), i)).map(|i| engine::queue_of(kind_of(i))).collect();
     if !queues.is_empty() {
         gw.engine_open(queues)?;
@@ -310,12 +322,13 @@ pub async fn events(gw: &Gw, a: &Authed, rt: &Arc<AgentRt>, batch_id: &str, mut 
         return Ok(total);
     };
 
-    let (mut baseline, mut ar, mut engine_items, mut inventory, mut other) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut baseline, mut ar, mut engine_items, mut inventory, mut other, mut forwarded) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for i in items {
         match kind_of(&i) {
             Some("fim_state") => baseline.push(i),
             Some("ar_log") => ar.extend(i["log"].as_str().filter(|l| !l.trim().is_empty()).map(str::to_string)),
             Some("system_inventory" | "system_inventory_delta") => inventory.push(i),
+            Some(FORWARDED_WINDOWS | FORWARDED_SYSLOG) => forwarded.push(i),
             k if to_engine(k, &i) => engine_items.push(i),
             _ => other.push(i),
         }
@@ -337,6 +350,11 @@ pub async fn events(gw: &Gw, a: &Authed, rt: &Arc<AgentRt>, batch_id: &str, mut 
     if !other.is_empty() {
         gw.up.events(&a.id, &a.tenant, &other).await.map_err(|e| gw.refuse(api_refused(e)))?;
         gw.stats.c.events_forwarded.fetch_add(other.len() as u64, Relaxed);
+    }
+    if !forwarded.is_empty() {
+        rt.collector.store(true, Relaxed);
+        gw.up.forwarded(&a.id, &a.tenant, &a.reg.name, &forwarded).await.map_err(|e| gw.refuse(api_refused(e)))?;
+        gw.stats.c.events_forwarded.fetch_add(forwarded.len() as u64, Relaxed);
     }
     if !inventory.is_empty() {
         let n = inventory.len() as u64;
@@ -407,12 +425,34 @@ pub fn config(gw: &Gw, a: &Authed) -> Result<Value, Refuse> {
 /// An agent's group settings: its groups' agent.conf, and its tenant's endpoint policy rules.
 fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> Value {
     let mut v = agent_config::for_agent(&gw.s.home, tenant, name, groups);
-    let rules = gw.cache.policies_for(tenant, groups, os_type);
+    let (siem, edr) = gw.cache.modules_of(tenant);
+    let rules = if edr { gw.cache.policies_for(tenant, groups, os_type) } else { Vec::new() };
     if !rules.is_empty() {
         v["config"]["endpoint_policies"] = Value::Array(rules);
-        v["version"] = Value::String(agent_config::version_of(&v["config"]));
     }
+    // the agent turns off the parts of an unlicensed module (provigil-agent config.rs apply_modules)
+    if !siem || !edr {
+        v["config"]["modules"] = json!({ "siem": siem, "edr": edr });
+    }
+    v["version"] = Value::String(agent_config::version_of(&v["config"]));
     v
+}
+
+/// Whether an event comes from a part of a licensed module. Without EDR: file integrity,
+/// registry, inventory, configuration assessment, rootcheck, osquery and response logs; without
+/// SIEM: log files, commands and the event channels EDR does not read. An agent that predates
+/// the module switch (or ignores it) is held to the licence here.
+fn licensed_event(i: &Value, siem: bool, edr: bool) -> bool {
+    const EDR_KINDS: [&str; 11] = ["fim", "fim_state", "registry", "rootcheck", "rootcheck_alert", "sca", "system_inventory", "system_inventory_delta", "inventory_delta", "osquery", "ar_log"];
+    match kind_of(i) {
+        Some(k) if EDR_KINDS.contains(&k) => edr,
+        Some("logfile" | "command" | FORWARDED_WINDOWS | FORWARDED_SYSLOG) => siem,
+        Some("windows_eventchannel" | "windows_event") if !siem => {
+            let ch = i["channel"].as_str().unwrap_or_default();
+            edr && ["Security", "Microsoft-Windows-Sysmon/Operational"].iter().any(|c| c.eq_ignore_ascii_case(ch))
+        }
+        _ => true,
+    }
 }
 
 /// The YARA rule file.
@@ -469,5 +509,31 @@ mod ruleset_text_tests {
         assert!(ev.contains(&format!("{}...(truncated)</Data>", "A".repeat(EVENT_VALUE_MAX - 3))));
         assert!(ev.ends_with("<Data Name='User'>u</Data></EventData></Event>"));
         assert!(ev.split(['>', '<']).all(|t| t.len() <= EVENT_VALUE_MAX + 20));
+    }
+}
+
+#[cfg(test)]
+mod licence_tests {
+    use super::licensed_event;
+    use serde_json::json;
+
+    #[test]
+    fn data_of_unlicensed_modules_is_dropped() {
+        let fim = json!({ "event_type": "fim" });
+        let inv = json!({ "event_type": "system_inventory" });
+        let app = json!({ "event_type": "windows_eventchannel", "channel": "Application" });
+        let sysmon = json!({ "event_type": "windows_eventchannel", "channel": "Microsoft-Windows-Sysmon/Operational" });
+        let log = json!({ "event_type": "logfile" });
+        let status = json!({ "event_type": "agent_status" });
+        // SIEM only: logs yes, EDR parts no
+        assert!(licensed_event(&app, true, false) && licensed_event(&log, true, false));
+        assert!(!licensed_event(&fim, true, false) && !licensed_event(&inv, true, false));
+        // EDR only: its parts and channels yes, other logs no
+        assert!(licensed_event(&fim, false, true) && licensed_event(&sysmon, false, true));
+        assert!(!licensed_event(&app, false, true) && !licensed_event(&log, false, true));
+        assert!(licensed_event(&status, false, true), "the agent's own status always");
+        // a collector's logs from other computers are SIEM
+        let fwd = json!({ "event_type": "forwarded_windows" });
+        assert!(licensed_event(&fwd, true, false) && !licensed_event(&fwd, false, true));
     }
 }

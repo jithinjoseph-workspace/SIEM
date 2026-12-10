@@ -503,6 +503,10 @@
       <span>SIEM — Log ingestion, correlation &amp; alerting</span>
     </label>
     <label class="toggle-field">
+      <input [(ngModel)]="featureForm.edr" type="checkbox" />
+      <span>EDR — Endpoint agent: fleet, FIM, configuration checks, vulnerabilities, response</span>
+    </label>
+    <label class="toggle-field">
       <input [(ngModel)]="featureForm.soar" type="checkbox" />
       <span>SOAR — Automated response playbooks &amp; integrations</span>
     </label>
@@ -550,8 +554,8 @@
       <span>Max sensors (NDR)</span>
       <input [(ngModel)]="licenseForm.max_sensors" type="number" min="1" max="1000" />
     </label>
-    <label class="form-field" *ngIf="licHas('siem')">
-      <span>Max PCs (SIEM agents)</span>
+    <label class="form-field" *ngIf="licHas('edr')">
+      <span>Max PCs (EDR agents)</span>
       <input [(ngModel)]="licenseForm.max_pcs" type="number" min="0" max="100000" />
       <small>0 = no limit</small>
     </label>
@@ -618,7 +622,7 @@
           Features: <strong style="opacity:1;">{{ (licenseTenant?.features ?? ['ndr','ai']).join(', ') }}</strong>
           &nbsp;·&nbsp; Expires: <strong style="opacity:1;">{{ licenseForm.expires_days }} days</strong>
           <ng-container *ngIf="licHas('ndr')">&nbsp;·&nbsp; Max sensors: <strong style="opacity:1;">{{ licenseForm.max_sensors }}</strong></ng-container>
-          <ng-container *ngIf="licHas('siem')">&nbsp;·&nbsp; Max PCs: <strong style="opacity:1;">{{ licenseForm.max_pcs || 'no limit' }}</strong>
+          <ng-container *ngIf="licHas('edr')">&nbsp;·&nbsp; Max PCs: <strong style="opacity:1;">{{ licenseForm.max_pcs || 'no limit' }}</strong>
           &nbsp;·&nbsp; Max EPS: <strong style="opacity:1;">{{ licenseForm.max_eps || 'no limit' }}</strong></ng-container>
         </div>
       </div>

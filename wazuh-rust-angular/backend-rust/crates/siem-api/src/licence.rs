@@ -75,7 +75,7 @@ pub fn summary() -> Option<(crate::health::Level, String)> {
 /// as in the sign-in service); None without a valid licence for it.
 pub fn features_for(tenant: &str) -> Option<Vec<String>> {
     match current()? {
-        Ok(c) if c.tenant_id.is_empty() || crate::tenancy::normalize_tenant(&c.tenant_id) == crate::tenancy::normalize_tenant(tenant) => Some(c.features),
+        Ok(c) if c.tenant_id.is_empty() || crate::tenancy::normalize_tenant(&c.tenant_id) == crate::tenancy::normalize_tenant(tenant) => Some(provigil_common::modules::with_edr(c.features, c.iat)),
         _ => None,
     }
 }
@@ -110,7 +110,7 @@ async fn status_json(state: &AppState) -> Value {
             v["days_left"] = json!(if c.exp > n { (c.exp - n) / 86_400 } else { 0 });
             v["max_pcs"] = json!(c.max_agents);
             v["max_eps"] = json!(c.max_eps);
-            v["features"] = json!(c.features);
+            v["features"] = json!(provigil_common::modules::with_edr(c.features.clone(), c.iat));
             let mut warn = Vec::new();
             if c.exp > n && c.exp - n < 30 * 86_400 {
                 warn.push(format!("The licence expires on {}.", day(c.exp)));

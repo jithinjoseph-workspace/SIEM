@@ -1,0 +1,311 @@
+# ProVigil Collector OVA: one appliance for Windows, Linux and network logs
+
+Status: plan (2026-12-10). Builds on `provigil-collector.md` (collector mode, built 2026-12-10),
+`provigil-nodes.md` (master / AI / data lake nodes) and `provigil-cluster.md` (processing workers).
+
+## 1. Goal
+
+A customer imports one ready-made virtual machine (OVA) at each site, answers a first-boot
+screen, and it connects to ProVigil. Windows PCs and servers, Linux servers and network devices
+send their logs to it with what they already have built in; nothing is installed on them. The
+appliance sends everything to the ProVigil master over one encrypted connection.
+
+Example size: 500+ PCs, servers and firewalls, 3,000 events per second (EPS) on average.
+
+## 2. Scope
+
+### In scope
+
+| Source | How it sends | Built today |
+|---|---|---|
+| Windows 10/11, Server 2016-2025 | Windows Event Forwarding (built into Windows, one Group Policy) to the appliance over HTTPS (client certificate) or HTTP with Kerberos | No (needs Windows Server collector today) |
+| Linux servers | rsyslog / syslog-ng / journald forwarding over TCP, TLS or UDP | Yes (plain), TLS no |
+| Linux audit (auditd) | rsyslog file input or the auditd syslog plugin | Yes (as syslog) |
+| Firewalls, switches, routers, Wi-Fi, proxies | syslog (plain, CEF, LEEF, key=value, JSON) | Yes |
+| Anything else that writes syslog | syslog | Yes |
+
+### Out of scope (stated so nothing is assumed)
+
+- Log files on Windows servers (IIS, Exchange message tracking, SQL error logs, DHCP audit files):
+  Windows Event Forwarding sends event logs only. Those servers need the ProVigil agent (or the
+  application's own syslog output).
+- Cloud and SaaS (Microsoft 365, Entra ID, AWS, Google): pulled centrally by the console's
+  integrations, not through the appliance.
+- EDR (file integrity, inventory, vulnerabilities, response, tamper protection): needs the agent on
+  each computer. The appliance is SIEM only.
+- NetFlow / packet capture: the NDR sensor, not the appliance.
+- SNMP traps, vendor APIs (Check Point OPSEC, Cisco eStreamer): later, as connectors.
+- One appliance serving several clients (MSSP shared collector): one appliance belongs to one client.
+
+## 3. Architecture
+
+```
+SITE                                                         PROVIGIL (master / AI / data lake)
+Windows ──WEF, HTTPS 5986 (cert) or HTTP 5985 (Kerberos)──┐
+Linux ────syslog TLS 6514 / TCP 514 / UDP 514──────────────┼─► Collector OVA ─► gateway 8443/8089
+Network ──syslog TLS 6514 / TCP 514 / UDP 514──────────────┘   (Linux)          (mutual TLS,
+                                                                                 agent key)
+```
+
+Inside the appliance (one program, `provigil-collector`, plus the OS):
+
+| Part | Job | Files |
+|---|---|---|
+| WEF receiver | Serves subscriptions to Windows computers, receives their event batches, keeps each computer's bookmark | new `provigil-agent/src/wef/` |
+| Syslog receiver | UDP, TCP, TLS listeners, framing, allow-list, per-sender limits | `provigil-agent/src/collector.rs` (built), TLS added |
+| Buffer | memory queue + disk spool while the master is unreachable | `provigil-agent/src/buffer.rs` (built) |
+| Transport | batches to the gateway, compression, back-pressure, failover between masters | `provigil-agent/src/transport.rs` (built) |
+| Setup and health | first-boot screen, heartbeats, local disk / queue health, self-update | new `provigil-collector` binary + OS scripts |
+
+Decision (C0, 2026-12-10): the appliance runs the `provigil-agent` program itself, built for
+Linux x86_64 as a static (musl) program in a container (`rust:alpine`), with
+`"collector": {"enabled": true, "appliance": true}`. The appliance switch keeps every endpoint part
+off (file integrity, registry, inventory, configuration assessment, rootcheck, osquery, policies,
+responses) whatever a group sets (`config.rs` `appliance_parts`). Reason: one program, nothing
+copied, less code than a second binary; the separate Linux agent of the other developer is not
+touched. (The earlier idea of a second binary `provigil-collector` is dropped; "provigil-collector"
+below means this program in appliance mode.)
+
+Central side (master): the gateway and siem-api already accept collector events
+(`provigil-collector.md`). Added: one entry per collected computer, a Collectors page, central
+collector settings, silent-source alerts (section 7).
+
+## 4. Windows: WEF receiver (own code)
+
+Windows computers are told by Group Policy where the subscription manager is; they fetch their
+subscriptions from it and push events to it. The appliance is that subscription manager. This is
+Microsoft's documented protocol (MS-WSMV, WS-Management / WS-Eventing over SOAP).
+
+### 4.1 Protocol work
+
+1. `Enumerate` on `/wsman/SubscriptionManager/WEC`: the computer asks for its subscriptions; the
+   receiver answers with the subscriptions defined centrally (section 4.4), each with its XPath
+   query, delivery mode (push), batching (max items, max latency) and heartbeat interval.
+2. `Subscribe` / events: the computer posts event batches (`Events` messages) to the subscription's
+   address; each event is the Windows event XML with RenderingInfo (message text). The receiver
+   acknowledges only after the batch is in the buffer (memory + spool), so a crash never loses an
+   acknowledged event.
+3. Bookmarks: each batch carries the computer's bookmark; the receiver stores it per computer and
+   subscription (local SQLite on the appliance) and returns it on the next `Enumerate`, so a
+   computer resumes where it stopped (after an appliance restart, or when it moves to another
+   appliance of the same site: section 6).
+4. Heartbeats: a computer with nothing to send still sends heartbeats; the receiver records "last
+   heard" per computer (silent-source detection, section 7).
+5. Encodings: UTF-8 and UTF-16 bodies, SOAP faults returned per the protocol for anything refused.
+
+### 4.2 Authentication (both supported, chosen at first boot)
+
+| Mode | For | What the customer does | Appliance side |
+|---|---|---|---|
+| **HTTPS + client certificates** (default) | domain and workgroup | Computers get a machine certificate (AD CS auto-enrollment, or the ProVigil deploy script issues one from the site CA); Group Policy target `Server=https://collector.site:5986/wsman/SubscriptionManager/WEC,Refresh=60,IssuerCA=<thumbprint>` | TLS 1.2/1.3, client certificate required and checked against the configured CA, computer name taken from the certificate (not from the event) |
+| **Kerberos over HTTP** | domains that prefer no certificates | One service account with SPN `HTTP/collector.site`, a keytab uploaded at first boot | SPNEGO / Kerberos authentication and Kerberos message encryption (the body is encrypted although the port is HTTP), computer name from the Kerberos principal |
+
+Reason for HTTPS as default: no domain join, works for workgroups, standard TLS libraries (rustls);
+Kerberos needs GSSAPI (system MIT krb5 library through a binding) and is the larger piece.
+
+### 4.3 Event handling
+
+- Streaming XML parsing (quick-xml), no DTD or entity expansion, size limits per event (64 KB) and
+  per batch (10 MB), batch count limits.
+- The authenticated computer name is attached to every event; an event whose own `Computer` field
+  differs keeps both (forwarding chains are legitimate, the difference is visible).
+- Events go into the buffer as `forwarded_windows` (the form the server already reads).
+
+### 4.4 Central subscriptions
+
+Defined in the console (Collectors page), sent to appliances with their settings; no `wecutil` on
+anything. Default subscriptions shipped:
+
+| Subscription | Channels | Filter |
+|---|---|---|
+| Security baseline | Security | logon/logoff, failed logons, account and group changes, privilege use, policy changes, process creation (4688), service install (4697), scheduled tasks (4698-4702), log cleared (1102); high-volume object access events dropped (same list as the agent's Security query) |
+| System | System | service installs (7045), unexpected shutdowns, time changes, driver loads |
+| PowerShell | PowerShell/Operational, Windows PowerShell | script block logging (4104), module logging |
+| Sysmon | Sysmon/Operational | all (only on computers that run Sysmon) |
+| Defender | Windows Defender/Operational | detections, tamper, configuration changes |
+| Domain controllers | Directory Service, DNS Server, Kerberos events 4768-4771 | separate subscription targeted at DCs |
+
+Plus a **deploy kit** (download in the console): the Group Policy settings (target, WinRM service,
+Event Log Readers membership for NETWORK SERVICE, audit policy baseline, PowerShell logging), as an
+importable GPO backup and a PowerShell script for workgroups.
+
+## 5. Linux and network devices: syslog receiver
+
+Built: UDP and TCP 514, newline and octet-count framing, allow-list, 64 KB lines, 2,000 TCP senders.
+
+To add:
+- **TLS syslog (RFC 5425, port 6514)**, optional client certificates; the recommended transport for
+  Linux (rsyslog `omfwd` with TLS) and for firewalls that support it.
+- **Per-sender limits**: messages per second per address (token bucket), so one noisy device cannot
+  starve others; counters of dropped messages reported to the master.
+- **Per-host attribution on the server**: the hostname from the syslog header (RFC 3164 / 5424) is
+  the computer's entry (like Windows); the sender address is kept as well (a relay forwarding many
+  hosts is shown as such).
+- **Linux deploy kit**: one script (also an Ansible role) that writes the rsyslog forwarding file
+  (TLS, disk-assisted queue so logs wait while the appliance is down), turns on journald forwarding,
+  and installs an auditd rule set (exec, identity files, sudoers, SSH keys, kernel modules).
+- **Network device guides** in the console for the common brands (FortiGate, Palo Alto, Cisco ASA /
+  FTD, Sophos, Check Point, MikroTik, Ubiquiti): which syslog format to choose and the port.
+
+Parsing stays on the master (`siem-parser-gen`, built): known formats by the rules engine, unknown
+formats by AI-written parsers after enough samples, raw text always stored.
+
+## 6. Scalability
+
+### 6.1 One appliance
+
+- Design target: **10,000 EPS** sustained, 25,000 EPS bursts of a minute, on 4 vCPU / 8 GB / 200 GB.
+  Measured in phase 8; the sizing table is corrected by the measurements.
+- Path per event: receive (async, tokio) -> parse (streaming) -> buffer (memory queue, spool to disk
+  beyond it) -> batches to the gateway (gRPC, zstd compression, up to 5,000 events per batch).
+  No per-event disk write while the master is reachable; no per-event allocation of the XML tree.
+- Spool: up to the disk size (default 150 GB of the 200 GB), oldest dropped first with an alert;
+  at 3,000 EPS x ~1 KB that is about 14 hours raw (about 2 days with zstd on the spool).
+- Back-pressure: when the gateway answers "slow down" (429/503), the appliance keeps receiving and
+  spools; Windows computers are acknowledged only once spooled; the console shows the backlog.
+
+### 6.2 More than one appliance at a site
+
+| Pattern | When | How |
+|---|---|---|
+| **Pair with one virtual IP** (active/standby) | high availability, up to one appliance's load | keepalived (VRRP) inside the OVA, enabled at first boot with the partner's address; the standby takes the address within seconds; Windows computers and rsyslog resend what was not acknowledged |
+| **N appliances behind a load balancer** (active/active) | more than one appliance's load | the customer's load balancer (TCP) or DNS round robin; all appliances share the server certificate / keytab for the common name; WEF bookmarks are per computer and kept centrally (section 6.3) so a computer can move between appliances |
+| **Split by group** | simple growth without a load balancer | different Group Policy targets per OU (servers -> appliance 1, workstations -> 2); different syslog targets per device group |
+
+### 6.3 Shared state
+
+The only state that matters across appliances is the WEF bookmark per computer. Each appliance keeps
+it locally and sends it to the master with its heartbeat; an appliance that sees a computer for the
+first time asks the master for the last bookmark. Losing a bookmark costs duplicates, never gaps
+(the computer resends from its older bookmark); duplicates are removed on the master by
+(computer, channel, record id).
+
+### 6.4 Central side
+
+The gateway already gives collectors 50,000 EPS each (`GATEWAY_COLLECTOR_MAX_EPS`). Beyond one
+master's capacity, the processing workers of `provigil-cluster.md` take the gateways and rules
+engine; storage grows with data lake nodes (`provigil-nodes.md`).
+
+### 6.5 Sizing table (to be confirmed in phase 8)
+
+| Site | Appliances | Each |
+|---|---|---|
+| up to 3,000 EPS (about 500-1,500 PCs) | 2 (pair, HA) | 4 vCPU, 8 GB, 200 GB |
+| up to 10,000 EPS | 2 (pair) | 8 vCPU, 16 GB, 500 GB |
+| beyond | N + 1 behind a load balancer | 8 vCPU, 16 GB, 500 GB |
+
+## 7. Security
+
+### 7.1 Appliance to ProVigil
+
+- Mutual TLS to the gateway with the agent key issued at enrollment (existing); the master's CA is
+  pinned at first boot (fingerprint shown in the console next to the enrollment key).
+- Only outbound 8443 (or 8089) to the master; nothing from ProVigil connects into the site.
+- Settings and subscriptions come signed from the master; the appliance never runs commands from the
+  master except its own update and restart.
+
+### 7.2 Sources to appliance
+
+- Windows: authenticated (certificate or Kerberos) and encrypted; unknown computers refused.
+- Syslog: TLS with optional client certificates recommended; plain UDP/TCP kept for devices that
+  cannot do TLS, limited by the allow-list (addresses / networks) and per-sender limits. Plain
+  syslog can be spoofed from inside the allowed networks: documented, and the console marks events
+  that arrived over plain syslog.
+- Inputs are untrusted: size limits, connection limits, streaming parsers without entity expansion,
+  fuzz tests for the WEF and syslog parsers (phase 8), no shell or file names built from input.
+
+### 7.3 The appliance itself
+
+- Minimal Ubuntu Server 24.04 LTS (no desktop, no compilers), CIS Level 1 baseline.
+- nftables: only 514/udp, 514/tcp, 6514/tcp, 5985/5986/tcp (WEF), VRRP between a pair; everything
+  else closed. SSH off by default; a "support mode" switch from the console opens SSH with a key for
+  a limited time and logs it.
+- No default password: the first-boot screen forces a new console password.
+- Secrets (agent key, keytab, TLS keys) root-only files; the spool on its own disk; with a virtual
+  TPM present the spool disk is encrypted (LUKS, key sealed to the vTPM).
+- Updates: the collector program through the existing signed agent update path (only after the
+  owner publishes a release); OS security updates automatically (unattended-upgrades) at a window set
+  in the console.
+- The appliance's own logs (logins, setting changes, updates, firewall drops) go to ProVigil as
+  events of the client.
+- Supply chain: the OVA is built reproducibly by a script (Packer), published with SHA-256 and a
+  signature, and with a software bill of materials (SBOM).
+
+### 7.4 Detection of collection problems
+
+- Silent source: a computer or device that sent before and has been quiet for longer than its normal
+  gap (default 1 hour for computers, 15 minutes for firewalls) raises an alert (log stopped =
+  possible tampering or a broken forwarding).
+- "Security log cleared" (1102) and "audit policy changed" (4719) are high-severity rules.
+- Appliance down, spool above 70 %, dropped messages, clock drift above 2 minutes: alerts.
+
+## 8. Console changes
+
+- **Collectors page** (tenant admin): appliances with state, version, EPS in and out, backlog, spool
+  use, sources per appliance; add (shows the enrollment key and CA fingerprint), drain, remove,
+  support mode, update window.
+- **Collected sources** in the agent list (or a filter of it): every Windows computer, Linux host and
+  network device seen through an appliance, its last event, its appliance, silent-source state.
+- **Subscriptions editor**: the default subscriptions, own XPath queries, target groups.
+- **Deploy kit** downloads: GPO backup, workgroup script, Linux script / Ansible role, device guides.
+- Licence: priced by EPS (section 11): the Licence page shows the client's EPS meter (hourly
+  averages, 30-day 95th percentile) against `max_eps`, with warnings, never dropping events.
+
+## 9. Testing
+
+| Test | What |
+|---|---|
+| Unit | WEF message parsing (real captured batches from Windows 10, 11, Server 2019, 2022, 2025), bookmarks, syslog framing, TLS, limits |
+| Fuzz | WEF SOAP / XML parser and syslog parser (cargo-fuzz), 24 h each without a crash |
+| Lab | Hyper-V lab: a domain controller, 5 Windows clients, 2 servers, 2 Linux, a firewall VM (OPNsense); both authentication modes; a workgroup client |
+| Load | a WEF load generator (own) simulating 2,000 computers and a syslog generator: 3,000 EPS for 24 h, 10,000 EPS for 1 h, 25,000 EPS bursts; CPU, memory, latency to the console |
+| Failure | master unreachable for 6 h (spool and catch-up, nothing lost), appliance killed (pair failover, no gap), disk full, clock skew |
+| Security | port scan of the appliance, TLS configuration check, CIS check, review of the receivers by a second person |
+| Upgrade | appliance update from the previous version with a full spool |
+
+## 10. Phases
+
+One developer; weeks are working weeks.
+
+| Phase | Work | Weeks |
+|---|---|---|
+| C0 | `provigil-collector` binary for Linux (static), runs the built collector mode on Linux | 0.5 |
+| C1 | Syslog: TLS 6514, per-sender limits, per-host attribution on the server, Linux deploy kit | 1 |
+| C2 | WEF receiver: subscriptions, events, bookmarks, heartbeats, HTTPS + client certificates | 2.5 |
+| C3 | WEF Kerberos authentication and message encryption | 1.5 |
+| C4 | Central side: collected sources, Collectors page, subscriptions editor, signed settings, silent-source and appliance alerts, Windows deploy kit (GPO) | 2 |
+| C5 | The OVA: Packer build (OVA for VMware, VHDX for Hyper-V, QCOW2 for KVM / Proxmox), hardening, first-boot screen, updates, support mode | 1.5 |
+| C6 | Pairs and scale-out: keepalived, shared bookmarks, duplicate removal on the master | 1 |
+| C7 | Testing (section 9) and sizing table from measurements | 2 |
+| | **Total** | **12** |
+
+Order reason: C0-C1 give a Linux appliance for Linux and network devices quickly (usable for
+NDR + syslog clients); C2 brings Windows; C3 only if a client needs Kerberos (it can move after C4).
+
+Against the plan (`provigil-v1-plan.md`, v1.0 on 27 Jan 2027): 12 weeks from now end in early
+March 2027, after v1.0. Options: ship C0-C2 + C5 (6.5 weeks, HTTPS-only Windows, single appliance)
+as part of v1.0 and the rest in v1.1.
+
+## 11. Owner decisions (2026-12-10)
+
+1. **Priced by EPS.** The licence gets a `max_eps` per client (SIEM module). Collected computers are
+   not counted per PC. Measured on the master per client: events per second averaged over each
+   hour, the licence compared with the 95th percentile of the hourly averages of the last 30 days
+   (so bursts and one bad hour do not count). Over the limit: the console and the super admin are
+   warned and the overage is reported; **events are never dropped or delayed for the licence**
+   (losing security data is worse than an unpaid overage). Built in C4 (licence claim, meter,
+   Licence page). Agents' events count in the same meter; per-PC limits stay for EDR.
+2. **Windows authentication: HTTPS with machine certificates first, Kerberos later (my choice).**
+   Reasons: works in domains and workgroups, needs no service account or SPN, uses standard TLS
+   (rustls) instead of a system Kerberos library, and is the smaller, safer piece to get right.
+   Domains with AD CS get certificates by auto-enrollment; others by the deploy kit's script from the
+   appliance's site CA. Kerberos (C3) moves to after C7 and is built when a client asks for it.
+3. **Any hypervisor.** One Packer build produces: OVA (VMware ESXi / Workstation, VirtualBox),
+   VHDX (Hyper-V, Azure Stack HCI), QCOW2 (KVM, Proxmox, Nutanix AHV, OpenStack) and a raw image;
+   cloud-init is honoured so the first-boot answers can also come from the hypervisor (automated
+   installs). Guest tools: open-vm-tools, hyperv daemons, qemu-guest-agent, all in the image.
+4. **No NDR in the appliance.** It stays a log collector. The design does not block adding the
+   sensor later (separate service, own capture interface), but nothing of it is built or shipped.
+
+Phase order after the decisions: C0, C1, C2, C5 (first usable appliance, about 5.5 weeks),
+then C4, C6, C7; C3 when needed.

@@ -25,7 +25,9 @@ pub fn verify_license(token: &str, public_key_b64_or_pem: &str) -> anyhow::Resul
     v.validate_exp = true;
     let key = DecodingKey::from_rsa_pem(pem.as_bytes())
         .map_err(|e| anyhow::anyhow!("Invalid public key: {}", e))?;
-    Ok(decode::<LicenseClaims>(token, &key, &v)?.claims)
+    let mut c = decode::<LicenseClaims>(token, &key, &v)?.claims;
+    c.features = provigil_common::modules::with_edr(c.features, c.iat);
+    Ok(c)
 }
 
 fn decode_key_if_needed(raw: &str) -> anyhow::Result<String> {

@@ -299,6 +299,8 @@ has_module() { [ -z "$PV_MODULES" ] && return 0; case ",$PV_MODULES," in *",$1,"
 HAS_NDR=0; HAS_SIEM=0
 has_module ndr && HAS_NDR=1
 has_module siem && HAS_SIEM=1
+# EDR (the endpoint agent) runs on the SIEM servers: siem-api and the agent gateway
+has_module edr && HAS_SIEM=1
 # a licence with only add-ons (soar, threat_intel, ai) still needs a base: the SIEM
 [ "$HAS_NDR" = 0 ] && [ "$HAS_SIEM" = 0 ] && HAS_SIEM=1
 if [ "$HAS_NDR" = 1 ] && [ "$HAS_SIEM" = 1 ]; then PRODUCT_MODE=both; elif [ "$HAS_NDR" = 1 ]; then PRODUCT_MODE=ndr; else PRODUCT_MODE=siem; fi

@@ -85,16 +85,18 @@ async fn source_of(state: &AppState, key: &str) -> Option<Source> {
     src
 }
 
-/// The client may send SIEM logs: the SIEM module in its licence (or its settings).
-pub(crate) fn has_siem(state: &AppState, tenant: &str) -> bool {
+/// The client may send logs: the SIEM or the NDR module in its licence (or its settings). NDR
+/// clients send domain controller and Microsoft 365 logs agentless for UEBA.
+pub(crate) fn takes_logs(state: &AppState, tenant: &str) -> bool {
+    use provigil_common::modules::{client_has, NDR, SIEM};
     let t = crate::tenancy::normalize_tenant(tenant);
     let features = crate::licence::features_for(&t).or_else(|| {
         state.tenants.read().unwrap().iter().find(|r| crate::tenancy::normalize_tenant(&r.id) == t).map(|r| r.features.clone())
     });
-    features.is_none_or(|f| provigil_common::modules::client_has(&f, provigil_common::modules::SIEM))
+    features.is_none_or(|f| client_has(&f, SIEM) || client_has(&f, NDR))
 }
 
-/// The source of a request, or the refusal (401 without a valid key, 403 without the SIEM module).
+/// The source of a request, or the refusal (401 without a valid key, 403 without SIEM or NDR).
 async fn authorise(state: &AppState, headers: &HeaderMap) -> Result<Source, Response> {
     let Some(key) = key_of(headers) else {
         return Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "an ingest key is required (Authorization: Bearer <key>)" }))).into_response());
@@ -102,8 +104,8 @@ async fn authorise(state: &AppState, headers: &HeaderMap) -> Result<Source, Resp
     let Some(src) = source_of(state, &key).await else {
         return Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "invalid or revoked ingest key" }))).into_response());
     };
-    if !has_siem(state, &src.tenant) {
-        return Err((StatusCode::FORBIDDEN, provigil_common::modules::refusal(provigil_common::modules::SIEM)).into_response());
+    if !takes_logs(state, &src.tenant) {
+        return Err((StatusCode::FORBIDDEN, provigil_common::modules::refusal(crate::tenancy::NDR_OR_SIEM)).into_response());
     }
     Ok(src)
 }
@@ -431,6 +433,36 @@ pub(crate) fn analyse_records(state: &AppState, tenant: &str, source_id: &str, n
         }
     }
     analyse_windows(state, &src, win) + analyse_lines(state, &src, "connector", other)
+}
+
+/// What a collector agent gathered from other computers (provigil-agent collector.rs), passed on
+/// by the gateway: `forwarded_windows` events (the agent's payload `{"Message","Event"}`) keep the
+/// computer named in them; `forwarded_syslog` lines keep their sender's address. The collector
+/// shows as one log source of its client, beside its own agent entry.
+pub(crate) fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: &str, name: &str, events: &[Value]) -> usize {
+    let src = Source { tenant: tenant.to_string(), source_id: agent_id.to_string(), name: format!("{name} (collector)") };
+    let mut win = Vec::new();
+    let mut lines: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for e in events.iter().take(MAX_DOCS) {
+        let msg = e["message"].as_str().unwrap_or_default();
+        match e["event_type"].as_str() {
+            Some("forwarded_windows") => {
+                let p: Value = serde_json::from_str(msg).unwrap_or_default();
+                let mut evs = from_xml(p["Event"].as_str().unwrap_or_default());
+                for ev in evs.iter_mut().filter(|ev| ev.message.is_empty()) {
+                    ev.message = p["Message"].as_str().unwrap_or_default().to_string();
+                }
+                win.extend(evs);
+            }
+            Some("forwarded_syslog") => {
+                // the agent's word: only a real address is kept
+                let peer = e["peer"].as_str().filter(|p| p.parse::<std::net::IpAddr>().is_ok()).unwrap_or("collector");
+                lines.entry(peer.to_string()).or_default().push(msg.to_string());
+            }
+            _ => {}
+        }
+    }
+    analyse_windows(state, &src, win) + lines.into_iter().map(|(peer, l)| analyse_lines(state, &src, &peer, l)).sum::<usize>()
 }
 
 /// Other log lines into the syslog path (rules, the client's parsers, storage).

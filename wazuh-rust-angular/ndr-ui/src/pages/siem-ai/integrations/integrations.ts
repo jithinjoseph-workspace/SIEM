@@ -14,6 +14,11 @@ interface Item { name: string; what: string; category: string; link: string; que
 
 const SOAR = '/analyst/soar', INT = { tab: 'integrations' };
 const SOURCES = '/tenant-admin/siem-sources';
+/** The permission each analyst setup page's route asks for (app.routes.ts). */
+const PAGE_PERMISSION: Record<string, string> = {
+  '/analyst/agents': 'siem-agents', '/analyst/setup': 'setup', '/analyst/siem-identity': 'siem-alerts|alerts',
+  '/analyst/siem-coverage': 'siem-agents|assets', '/analyst/siem-threat-intel': 'siem-alerts|intel', [SOAR]: 'soar',
+};
 const CATALOGUE: Item[] = [
   // data in
   { category: 'Data sources', name: 'ProVigil agent (Windows, Linux, macOS)', what: 'Endpoint events, inventory, FIM, EDR, configuration checks', link: '/analyst/agents' },
@@ -57,9 +62,23 @@ export class Integrations implements OnInit {
   readonly categories = [...new Set(CATALOGUE.map(i => i.category))];
   shown = computed(() => {
     const q = this.q().toLowerCase();
-    return CATALOGUE.filter(i => !q || (i.name + ' ' + i.what).toLowerCase().includes(q));
+    // the endpoint agent comes with SIEM (logs) and EDR: without either the client is agentless
+    const agents = this.auth.hasFeature('siem') || this.auth.hasFeature('edr');
+    return CATALOGUE.filter(i => (agents || i.link !== '/analyst/agents') && (!q || (i.name + ' ' + i.what).toLowerCase().includes(q)));
   });
   inCategory(c: string) { return this.shown().filter(i => i.category === c); }
+
+  /** Why this user cannot open the item's setup page (the route guards would silently send them
+   *  to their home page instead), or '' when they can. */
+  blocked(i: Item): string {
+    if (i.link.startsWith('/tenant-admin')) {
+      return this.auth.isAdmin() || this.auth.isTenantAdmin() ? '' : 'Set up by your tenant admin (Admin console)';
+    }
+    // the SOAR route is analyst-only (role: 'analyst'), and tenant admins are kept in /tenant-admin
+    if (this.auth.isTenantAdmin() || (i.link === SOAR && this.auth.isAdmin())) return 'Set up from an analyst account';
+    const perm = PAGE_PERMISSION[i.link];
+    return perm && !this.auth.hasPermission(perm) ? `Needs the '${perm.split('|').join("' or '")}' permission` : '';
+  }
 
   // custom connectors
   connectors = signal<any[]>([]);

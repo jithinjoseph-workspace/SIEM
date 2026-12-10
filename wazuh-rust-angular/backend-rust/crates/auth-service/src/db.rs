@@ -19,6 +19,34 @@ pub struct UserRow {
 /// The platform's activity log: sign-ins (here) and console changes (siem-api tenancy.rs), kept 13 months.
 pub const ACTIVITY_DDL: &str = "CREATE TABLE IF NOT EXISTS activity_log (ts DateTime64(3), tenant_id LowCardinality(String), username String, role LowCardinality(String), action LowCardinality(String), method LowCardinality(String), path String, status UInt16, ip String, detail String) ENGINE = MergeTree PARTITION BY toYYYYMM(ts) ORDER BY (tenant_id, ts) TTL toDateTime(ts) + INTERVAL 400 DAY";
 
+/// EDR became a module of its own on 2026-12-10 (it was part of SIEM): once, every client with
+/// `siem` gets `edr`, and every user with the whole-SIEM permission `siem` gets `edr`, so nobody
+/// loses the agent pages. A marker row in `schema_migrations` stops it from running again (an
+/// admin may later take EDR away).
+async fn edr_module_migration(client: &Client) {
+    #[derive(Deserialize, clickhouse::Row)]
+    struct Cnt { n: u64 }
+    let _ = client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name String, at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree ORDER BY name").execute().await;
+    let done = client.query("SELECT count() AS n FROM schema_migrations WHERE name = 'edr-module'").fetch_one::<Cnt>().await;
+    if !matches!(done, Ok(Cnt { n: 0 })) {
+        return;
+    }
+    let list = |col: &str| format!("arrayMap(x -> trimBoth(x), splitByChar(',', coalesce({col}, '')))");
+    let add = |table: &str, col: &str| format!(
+        "ALTER TABLE {table} UPDATE {col} = concat({col}, ',edr') WHERE has({l}, 'siem') AND NOT has({l}, 'edr') SETTINGS mutations_sync = 1",
+        l = list(col)
+    );
+    for q in [add("tenants", "features"), add("users", "permissions")] {
+        if let Err(e) = client.query(&q).execute().await {
+            return tracing::warn!("EDR module migration not done (tried again at the next start): {e}");
+        }
+    }
+    match client.query("INSERT INTO schema_migrations (name) VALUES ('edr-module')").execute().await {
+        Ok(_) => tracing::info!("EDR module migration: clients and users with SIEM now also have EDR"),
+        Err(e) => tracing::warn!("EDR module migration: marker not written: {e}"),
+    }
+}
+
 pub struct AuthDb {
     client: Client,
 }
@@ -31,6 +59,7 @@ impl AuthDb {
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS ai_enabled UInt8 DEFAULT 1").execute().await;
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at DateTime DEFAULT now()").execute().await;
         let _ = client.query(ACTIVITY_DDL).execute().await;
+        edr_module_migration(&client).await;
         Ok(Self { client })
     }
 

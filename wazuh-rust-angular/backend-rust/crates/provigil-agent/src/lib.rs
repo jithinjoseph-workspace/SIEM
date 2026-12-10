@@ -9,6 +9,7 @@ pub static VERSION_MARK: &str = concat!("provigil-agent-version:", env!("CARGO_P
 
 pub mod ar_log;
 pub mod buffer;
+pub mod collector;
 pub mod commands;
 pub mod config;
 pub mod diff;
@@ -292,16 +293,25 @@ fn start_collection(config: &AgentConfig, identity: &AgentIdentity, buffer: &Arc
         }
     }
 
-    // System Inventory Collector Loop (Hardware, OS, Ports, Processes, Services, Software)
-    let inventory = syscollector::spawn_syscollector_worker(
-        identity.agent_id.clone(),
-        identity.agent_name.clone(),
-        buffer.clone(),
-        Duration::from_secs(config.inventory_interval_secs),
-        edr.inventory_full.clone(),
-        edr.inventory_now.clone(),
-        config.full_send_splay_secs,
-    );
+    // responses follow the effective settings (the manager turns them off without the EDR licence)
+    edr.enabled.store(config.active_response_enabled, Ordering::SeqCst);
+
+    // System Inventory Collector Loop (Hardware, OS, Ports, Processes, Services, Software);
+    // off without the EDR licence (a finished task keeps the Collection shape)
+    let inventory = if config.inventory_enabled {
+        syscollector::spawn_syscollector_worker(
+            identity.agent_id.clone(),
+            identity.agent_name.clone(),
+            buffer.clone(),
+            Duration::from_secs(config.inventory_interval_secs),
+            edr.inventory_full.clone(),
+            edr.inventory_now.clone(),
+            config.full_send_splay_secs,
+        )
+    } else {
+        info!("Inventory is off in this agent's settings");
+        tokio::spawn(async {})
+    };
 
     // Security configuration assessment: every policy at start, on schedule and when the
     // manager asks; each policy's check events, then its summary
@@ -382,6 +392,15 @@ fn start_collection(config: &AgentConfig, identity: &AgentIdentity, buffer: &Arc
     threads.extend(osquery::spawn(
         &config.osquery,
         PathBuf::from("data").join("osquery_positions.json"),
+        buffer.clone(),
+        json!({ "id": &identity.agent_id, "name": &identity.agent_name }),
+        collecting,
+    ));
+    // collector mode: other computers' forwarded Windows events and syslog (collector.rs)
+    threads.extend(collector::spawn(
+        &config.collector,
+        Duration::from_secs(config.event_channel_reconnect_secs),
+        &PathBuf::from("bookmarks").join("collector"),
         buffer.clone(),
         json!({ "id": &identity.agent_id, "name": &identity.agent_name }),
         collecting,

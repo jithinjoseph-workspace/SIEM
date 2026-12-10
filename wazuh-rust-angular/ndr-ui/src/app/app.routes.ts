@@ -58,10 +58,10 @@ export const routes: Routes = [
       { path: 'siem-triage',        canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/triage/siem-triage').then(m => m.SiemTriage) },
       { path: 'siem-suppressions',  canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/suppressions/siem-suppressions').then(m => m.SiemSuppressions) },
       { path: 'integrations',       canActivate: [authGuard], loadComponent: () => import('../pages/siem-ai/integrations/integrations').then(m => m.Integrations) },
-      { path: 'reports-center',     canActivate: [authGuard], loadComponent: () => import('../pages/siem-ai/reports/reports-center').then(m => m.ReportsCenter) },
+      { path: 'reports-center',     canActivate: [authGuard], data: { permission: 'executive' }, loadComponent: () => import('../pages/siem-ai/reports/reports-center').then(m => m.ReportsCenter) },
       { path: 'dashboards',         canActivate: [authGuard], loadComponent: () => import('../pages/siem-ai/dashboards/custom-dashboards').then(m => m.CustomDashboards) },
-      { path: 'siem-coverage',      canActivate: [authGuard], data: { permission: 'siem-agents' }, loadComponent: () => import('../pages/siem-ai/coverage/siem-coverage').then(m => m.SiemCoverage) },
-      { path: 'siem-identity',      canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/identity/siem-identity').then(m => m.SiemIdentity) },
+      { path: 'siem-coverage',      canActivate: [authGuard], data: { permission: 'siem-agents|assets' }, loadComponent: () => import('../pages/siem-ai/coverage/siem-coverage').then(m => m.SiemCoverage) },
+      { path: 'siem-identity',      canActivate: [authGuard], data: { permission: 'siem-alerts|alerts' }, loadComponent: () => import('../pages/siem-ai/identity/siem-identity').then(m => m.SiemIdentity) },
       { path: 'siem-posture',       canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/posture/siem-posture').then(m => m.SiemPosture) },
       { path: 'siem-predictions',   canActivate: [authGuard], data: { permission: 'siem-mitre' },  loadComponent: () => import('../pages/siem-ai/predictions/siem-predictions').then(m => m.SiemPredictions) },
       { path: 'siem-retrospective', canActivate: [authGuard], data: { permission: 'siem-rules' },  loadComponent: () => import('../pages/siem-ai/retrospective/siem-retrospective').then(m => m.SiemRetrospective) },
@@ -74,7 +74,7 @@ export const routes: Routes = [
       { path: 'siem-rules',         canActivate: [authGuard], data: { permission: 'siem-rules' }, loadComponent: () => import('../pages/analyst/rules/rules').then(m => m.Rules) },
       { path: 'siem-investigate',   canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/investigate/siem-investigate').then(m => m.SiemInvestigate) },
       { path: 'siem-copilot',       canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/copilot/siem-copilot').then(m => m.SiemCopilot) },
-      { path: 'siem-threat-intel',  canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/threat-intel/siem-threat-intel').then(m => m.SiemThreatIntel) },
+      { path: 'siem-threat-intel',  canActivate: [authGuard], data: { permission: 'siem-alerts|intel' }, loadComponent: () => import('../pages/siem-ai/threat-intel/siem-threat-intel').then(m => m.SiemThreatIntel) },
       { path: 'siem-sigma',         canActivate: [authGuard], data: { permission: 'siem-rules' },  loadComponent: () => import('../pages/siem-ai/sigma/siem-sigma').then(m => m.SiemSigma) },
 
       /* SIEM pages copied from frontend-angular (pages/siem-classic) */
@@ -124,13 +124,13 @@ export const routes: Routes = [
       {
         path: 'alerts',
         canActivate: [authGuard, xdrGuard],
-        data: { permission: 'alerts' },
+        data: { permission: 'alerts|siem-alerts' },
         loadComponent: () => import('../pages/xdr/alerts/xdr-alerts').then(m => m.XdrAlerts),
       },
       {
         path: 'tuning',
         canActivate: [authGuard, xdrGuard],
-        data: { permission: 'alerts' },
+        data: { permission: 'alerts|siem-alerts' },
         loadComponent: () => import('../pages/xdr/tuning/xdr-tuning').then(m => m.XdrTuning),
       },
     ],

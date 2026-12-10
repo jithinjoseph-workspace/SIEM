@@ -80,12 +80,20 @@ impl AuthCtx {
     }
 
     /// Page permission check, as in the UI (`AuthService.hasPermission`): admin roles have
-    /// every page; others need the page, `all`, or for SIEM pages the `siem` suite.
+    /// every page; others need the page, `all`, or the suite of its product (`siem` for SIEM
+    /// pages, `edr` for EDR pages). `perm` may name alternatives, "siem-alerts|alerts".
     pub fn has_permission(&self, perm: &str) -> bool {
         self.is_super()
             || self.is_tenant_admin()
-            // deploying agents is granted on its own, never by the SIEM suite
-            || self.permissions.iter().any(|p| p == perm || p == "all" || (p == "siem" && perm.starts_with("siem") && perm != "siem-agent-deploy"))
+            || perm.split('|').any(|perm| {
+                let edr = EDR_PERMISSIONS.contains(&perm);
+                self.permissions.iter().any(|p| {
+                    p == perm
+                        || p == "all"
+                        // deploying agents is granted on its own, never by a suite
+                        || (perm != "siem-agent-deploy" && ((p == "siem" && perm.starts_with("siem") && !edr) || (p == "edr" && (edr || perm == "siem-agents"))))
+                })
+            })
     }
 
     /// Whether the caller administers `tenant`.
@@ -550,7 +558,8 @@ pub async fn auth_middleware(
     // Licence: the module an API belongs to (super admins, and clients whose list was never
     // set, may use every module; the platform's own APIs belong to none)
     if let Some(module) = required_module(&path) {
-        if !provigil_common::modules::allows(&ctx.role, &ctx.features, module) {
+        // "ndr|siem": either module
+        if !module.split('|').any(|m| provigil_common::modules::allows(&ctx.role, &ctx.features, m)) {
             crate::activity::record(&state, &ctx, req.method(), &path, 403, req.headers());
             return (StatusCode::FORBIDDEN, [(axum::http::header::CONTENT_TYPE, "application/json")], provigil_common::modules::refusal(module)).into_response();
         }
@@ -572,6 +581,13 @@ pub async fn auth_middleware(
     crate::activity::record(&state, &ctx, &method, &path, resp.status().as_u16(), &headers);
     resp
 }
+
+/// An API any of these modules allows (split on `|` by the auth middleware).
+pub(crate) const NDR_OR_SIEM: &str = "ndr|siem|edr";
+/// The EDR pages' permissions. They keep their `siem-` names from when EDR was part of SIEM, so
+/// the pages already given to users stay given; the `edr` suite grants them, `siem` no longer does.
+/// The agent fleet (`siem-agents`) and deployment belong to both: the agent goes on every PC for either.
+pub(crate) const EDR_PERMISSIONS: [&str; 4] = ["siem-vulnerabilities", "siem-compliance", "siem-fim", "siem-active-response"];
 
 /// The licence module an API belongs to; None = the platform (settings, admin, health, support,
 /// sessions, the platform figures and sensor lists) and SIEM-shaped copies of NDR addresses the
@@ -599,6 +615,37 @@ fn required_module(path: &str) -> Option<&'static str> {
     if ["/api/v1/ai", "/api/aria"].iter().any(|x| under(x)) {
         return Some(AI);
     }
+    // what an NDR licence also needs (agentless logs, UEBA and AD, threat feeds, assets, reports)
+    const SHARED: [&str; 14] = [
+        "/api/v1/ad", "/api/v1/ueba", "/api/v1/siem/intel", "/api/v1/siem/history-import", "/api/v1/assets",
+        "/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/imported", "/api/v1/vulnerabilities/passive",
+        "/api/siem/connectors", "/api/siem/ingest-keys", "/api/siem/sources", "/api/sources", "/api/v1/syslog", "/api/v1/reports",
+    ];
+    if SHARED.iter().any(|x| under(x)) {
+        return Some(NDR_OR_SIEM);
+    }
+    // the agent goes on every PC for SIEM (log collection) and for EDR: the fleet, its groups and
+    // deployment belong to both; the agent's EDR parts (inventory, FIM, configuration checks,
+    // rootcheck, vulnerabilities, live response, tamper protection) to EDR
+    const AGENT_PREFIXES: [&str; 6] = ["/api/v1/agents", "/api/agents", "/agents", "/api/v1/deploy", "/api/v1/groups", "/api/v1/segments"];
+    const EDR_AGENT_PARTS: [&str; 9] = ["fim", "inventory", "live-response", "live", "rootcheck", "sca", "syscollector", "tamper", "vulnerabilities"];
+    if AGENT_PREFIXES.iter().any(|x| under(x)) {
+        let edr_part = p.split('/').skip(4).any(|s| EDR_AGENT_PARTS.contains(&s));
+        return Some(if edr_part { provigil_common::modules::EDR } else { "siem|edr" });
+    }
+    // XDR incidents correlate host alerts (SIEM or EDR) with network detections
+    if under("/api/v1/xdr") {
+        return Some("siem|edr");
+    }
+    // the rest of EDR: responses, configuration checks, FIM, vulnerabilities, endpoint policies
+    const EDR_PREFIXES: [&str; 11] = [
+        "/api/v1/agent", "/api/v1/active-response", "/api/v1/compliance", "/api/v1/edr", "/api/v1/endpoint-policies", "/api/v1/fim",
+        "/api/v1/syscheck", "/syscheck", "/api/v1/vulnerabilities", "/api/v1/risk-fabric", "/api/v1/intent",
+    ];
+    // deception decoys sit on the agents too
+    if EDR_PREFIXES.iter().any(|x| under(x)) || under("/api/v1/deception") {
+        return Some(provigil_common::modules::EDR);
+    }
     if SIEM_PREFIXES.iter().chain(SIEM_MORE.iter()).any(|x| under(x)) {
         return Some(SIEM);
     }
@@ -614,7 +661,15 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         (p.starts_with("/api/v1/agents/") || p.starts_with("/api/agents/"))
             && p.contains(&format!("/{sub}"))
     };
-    if starts("/api/v1/vulnerabilities")
+    // Executive & Access: management figures and the audit trail (who did what)
+    if starts("/api/v1/executive") || starts("/api/v1/audit") {
+        Some("executive")
+    // pages an NDR client uses too take the NDR permission as well
+    } else if starts("/api/v1/siem/intel") {
+        Some("siem-alerts|intel")
+    } else if ["/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/imported", "/api/v1/vulnerabilities/passive"].iter().any(|x| starts(x)) {
+        Some("siem-vulnerabilities|assets")
+    } else if starts("/api/v1/vulnerabilities")
         || agent_sub("vulnerabilities")
         || agent_sub("syscollector/packages")
     {
@@ -654,7 +709,6 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         || starts("/api/v1/siem/memory")
         || starts("/api/v1/swarm/matches")
         || starts("/api/v1/siem/decisions")
-        || starts("/api/v1/siem/intel")
         || starts("/api/v1/siem/investigate")
         || starts("/api/v1/siem/copilot")
     {
@@ -666,7 +720,10 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         Some("siem-mitre")
     } else if starts("/api/v1/siem/retrospective") {
         Some("siem-rules")
-    } else if starts("/api/v1/xdr") || starts("/api/threat-map") {
+    } else if starts("/api/v1/xdr") {
+        // XDR incidents: network and host alerts, open to NDR and SIEM analysts
+        Some("alerts|siem-alerts")
+    } else if starts("/api/threat-map") {
         Some("alerts")
     } else if starts("/api/v1/agents")
         || starts("/api/agents")
@@ -800,7 +857,7 @@ mod tests {
 
     #[test]
     fn apis_belong_to_their_licence_module() {
-        assert_eq!(required_module("/api/v1/agents/001/fim"), Some("siem"));
+        assert_eq!(required_module("/api/v1/agents/001/fim"), Some("edr"), "the agent is EDR");
         assert_eq!(required_module("/api/v1/siem/alerts"), Some("siem"));
         assert_eq!(required_module("/api/siem/dashboard"), Some("siem"));
         assert_eq!(required_module("/api/soar/cases/x/comments"), Some("soar"));
@@ -810,6 +867,18 @@ mod tests {
         assert_eq!(required_module("/api/threat-intel/watchlist"), Some("threat_intel"));
         assert_eq!(required_module("/api/v1/swarm/status"), Some("threat_intel"));
         assert_eq!(required_module("/api/v1/ai/chat"), Some("ai"));
+        // what an NDR-only licence needs too (agentless UEBA, logs, feeds, assets)
+        for p in ["/api/v1/ueba/all-users", "/api/v1/ad/sync", "/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices", "/api/v1/siem/intel/taxii", "/api/v1/assets/coverage", "/api/v1/vulnerabilities/import"] {
+            assert_eq!(required_module(p), Some(NDR_OR_SIEM), "{p}");
+        }
+        assert_eq!(required_module("/api/v1/vulnerabilities/summary"), Some("edr"), "agent vulnerabilities are EDR");
+        assert_eq!(required_module("/api/v1/xdr/incidents"), Some("siem|edr"));
+        assert_eq!(required_module("/api/v1/agents"), Some("siem|edr"), "SIEM pages read the agent list");
+        assert_eq!(required_module("/api/v1/agents/001/upgrade"), Some("siem|edr"), "the fleet is SIEM and EDR");
+        assert_eq!(required_module("/api/agents/001/sca"), Some("edr"));
+        assert_eq!(required_module("/api/v1/deploy/tokens"), Some("siem|edr"));
+        assert_eq!(required_module("/api/v1/executive/compare"), None);
+        assert_eq!(required_permission(&Method::GET, "/api/v1/siem/intel/taxii"), Some("siem-alerts|intel"));
         // the platform belongs to no module: every client may use it
         for p in ["/api/settings/ai/providers", "/api/admin/usage", "/api/health", "/api/license", "/api/stats", "/api/stats/unified", "/api/sensor-keys", "/api/support/messages", "/api/tenant/features", "/ws", "/api/v1/sites/health-report"] {
             assert_eq!(required_module(p), None, "{p}");
@@ -937,14 +1006,24 @@ mod tests {
         assert!(!c.has_permission("siem-agents"));
         c.permissions = vec!["siem-agents".into()];
         assert!(c.has_permission("siem-agents") && !c.has_permission("siem-fim"));
+        c.permissions = vec!["intel".into()];
+        assert!(c.has_permission("siem-alerts|intel") && !c.has_permission("siem-alerts|alerts"), "either alternative");
         c.permissions = vec!["siem".into()];
-        assert!(c.has_permission("siem-fim") && !c.has_permission("dashboard"));
+        assert!(c.has_permission("siem-alerts") && !c.has_permission("dashboard"));
+        assert!(!c.has_permission("siem-fim"), "EDR pages are not in the SIEM suite");
+        c.permissions = vec!["edr".into()];
+        assert!(c.has_permission("siem-fim") && c.has_permission("siem-agents") && !c.has_permission("siem-alerts"), "the EDR suite");
+        c.permissions = vec!["siem".into()];
+        assert!(c.has_permission("siem-agents"), "SIEM clients manage their agents too");
+        c.permissions = vec!["edr".into()];
         assert!(
             !c.has_permission("siem-agent-deploy"),
             "deploying agents is granted on its own"
         );
-        c.permissions = vec!["siem".into(), "siem-agent-deploy".into()];
+        c.permissions = vec!["edr".into(), "siem-agent-deploy".into()];
         assert!(c.has_permission("siem-agent-deploy"));
+        assert!(!c.has_permission("executive"), "Executive & Access is granted on its own");
+        assert_eq!(required_permission(&Method::GET, "/api/v1/audit/activity"), Some("executive"));
         c.permissions = vec!["all".into()];
         assert!(c.has_permission("dashboard"));
     }

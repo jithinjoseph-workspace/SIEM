@@ -93,3 +93,66 @@ per-tenant component weights.
 3. Posture remaining parts (8).
 4. Data engineering view (5), after the event filters are approved.
 5. UEBA (6), then the extras (7).
+
+## Menu by product (2026-12-10)
+
+The analyst menu (`layout/sidebar/sidebar.ts`) is Overview, then one section per product, with a
+product heading when the client has more than one:
+
+- **Overview** (shared): Overview, My Dashboards, Executive & Access, Integrations, XDR Incidents, XDR Tuning.
+- **NDR** (network sensors): Threats (Alerts, Alert Triage, Threat Intel, Attack Map), Network
+  (Network, Network Map, Machine Learning, Assets), Detection (Rules, Retrospective, Honeypots),
+  Response (SOAR, Evidence), AI (AI Activity), Sensors (System Health, Sensor Setup). A client with
+  NDR and no SIEM also gets Identity (UEBA), Threat Feeds and Asset Coverage here.
+- **SIEM** (logs): Log Monitoring (Alerts, Alert Triage, Telemetry), Investigate (AI Copilot,
+  Investigation), Log Detection (Rules, Sigma, Parsers, Logtest, Retrospective, Suppressions,
+  MITRE ATT&CK, Red Swarm), Threat Intel & Identity (Threat Intel, Identity (UEBA), Threat
+  Predictions, Threat Swarm, Security Posture), AI Oversight.
+- **EDR** (the endpoint agent): Endpoints (Agent Fleet, Asset Coverage, Vulnerabilities), Endpoint
+  Response (Active Response, Deception), Integrity & Compliance (FIM, Compliance), Endpoint Risk
+  (Intent Radar, Risk Fabric).
+
+The tenant-admin menu follows the same split: NDR (Sensor Setup), Log Sources (Log Sources, Syslog
+Devices), EDR (Agent Deployment, Endpoint Policies), Data & AI (Detection Settings, Retention &
+Archive, Analyst Insights, Threat Swarm, AI Guardrails).
+
+
+### EDR is a licence module of its own (2026-12-10)
+
+- **Module `edr`** (`provigil_common::modules::EDR`): the agent's APIs (fleet, inventory, FIM,
+  configuration checks, vulnerabilities, endpoint policies, active response, deploy, intent, risk
+  fabric, deception) belong to EDR in siem-api `tenancy.rs` `required_module`. XDR incidents, the
+  agent list and an alert's process tree accept SIEM or EDR; the shared agentless pages accept NDR,
+  SIEM or EDR. The super admin's Tenants page has an EDR switch; a licence's PC limit belongs to EDR.
+  The Linux installer sets up the SIEM servers (siem-api, gateway) for EDR too.
+- **Nobody loses the agent pages.** Licences issued before 2026-12-10 that name SIEM also cover EDR
+  (`modules::with_edr`, applied by auth-service and siem-api). auth-service adds `edr` once to every
+  client with `siem` and to every user with the `siem` suite (`db.rs` `edr_module_migration`,
+  marker `schema_migrations` 'edr-module').
+- **Permissions.** The EDR pages keep their `siem-` permission names (`siem-agents`, `siem-fim`, ...)
+  so the pages already given to users stay given; the new `edr` suite grants them and the `siem`
+  suite no longer does (`tenancy.rs` `EDR_PERMISSIONS`, `auth.ts` `EDR_PERMISSIONS`). The user
+  editor groups them under EDR.
+- **Executive & Access** has its own permission, `executive` (`/api/v1/executive`, `/api/v1/audit`),
+  not in the default analyst set: management figures and the audit trail are given on purpose.
+- Limit: an EDR-only client sees endpoint alerts in XDR Incidents; the SIEM alert console stays SIEM.
+
+### One agent, parts switched by licence (2026-12-10)
+
+There is one agent per operating system (Windows `provigil-agent`, Linux `siem-agent-linux`). It
+goes on every PC for SIEM (log collection) and for EDR. The licence picks its parts:
+
+- **Settings.** provigil-gateway adds `"modules": {"siem", "edr"}` to an agent's group settings
+  when the client lacks one of them (`core.rs` `settings`, client modules from `ndr.tenants`
+  in `cache.rs` `modules_of`). The Windows agent applies it after the group merge and only turns
+  parts off (`config.rs` `apply_modules`): without EDR, file integrity, registry, inventory
+  (`inventory_enabled`), configuration assessment, rootcheck, osquery, endpoint policies and
+  responses; without SIEM, log files, commands and every event channel but Security and Sysmon.
+- **Backstop.** The gateway drops events from parts of an unlicensed module (`core.rs`
+  `licensed_event`), so an older agent, the Linux agent or a changed one cannot push them in.
+- **Fleet.** The agent list, its groups, upgrade and deployment belong to SIEM and EDR
+  (`tenancy.rs` `AGENT_PREFIXES`, permission `siem-agents` granted by either suite); the agent's
+  EDR parts (inventory, FIM, SCA, rootcheck, vulnerabilities, live response, tamper) need EDR.
+  Without EDR the agent page shows only Groups and Upgrade, and Agent Fleet sits in the SIEM menu.
+- To check with the Linux agent's developer: whether `siem-agent-linux` honours `modules`; until
+  then the gateway's filter holds it to the licence.

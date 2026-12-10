@@ -53,6 +53,8 @@ export class TenantAdminLayout implements OnInit {
   }
 
   hasSiem = false;
+  hasNdr = false;
+  hasEdr = false;
   hasSiemInsights = false;
   hasThreatSwarm = false;
   GaugeIcon = Gauge;
@@ -102,9 +104,11 @@ export class TenantAdminLayout implements OnInit {
       return;
     }
 
-    // SIEM nav section temporarily hidden — not needed right now.
-    // Restore `this.auth.hasFeature('siem')` here to bring it back.
-    this.hasSiem = false;
+    // log sources, syslog devices and retention: NDR clients send agentless logs (WEC, Winlogbeat,
+    // Microsoft 365) for UEBA too (siem-api log_intake.rs takes_logs)
+    this.hasSiem = this.auth.hasFeature('siem') || this.auth.hasFeature('ndr');
+    this.hasNdr = this.auth.hasFeature('ndr');
+    this.hasEdr = this.auth.hasFeature('edr');
     // the tenant's own analysts (SIEM triage workload & AI use): shown with the SIEM feature
     this.hasSiemInsights = this.auth.hasFeature('siem');
     // siem-api serves /api/v1/swarm/* only to tenants licensed for threat_intel (tenancy.rs required_module)

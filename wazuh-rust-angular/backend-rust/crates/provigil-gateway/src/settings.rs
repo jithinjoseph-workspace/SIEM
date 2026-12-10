@@ -20,6 +20,8 @@ pub struct Settings {
     pub api_url: String,
     pub max_connections: usize,
     pub agent_max_eps: f64,
+    /// A collector agent's events per second (it sends many computers' logs).
+    pub collector_max_eps: f64,
     pub plain_loopback: bool,
     pub plain_port: u16,
     pub home: PathBuf,
@@ -99,6 +101,7 @@ impl Settings {
             api_url: get("SIEM_API_INTERNAL_URL").unwrap_or_else(|| "http://127.0.0.1:9102".into()).trim_end_matches('/').to_string(),
             max_connections: range(get, "GATEWAY_MAX_CONNECTIONS", 25_000usize, 1, 1_000_000)?,
             agent_max_eps: range(get, "GATEWAY_AGENT_MAX_EPS", 2_000f64, 1.0, 1_000_000.0)?,
+            collector_max_eps: range(get, "GATEWAY_COLLECTOR_MAX_EPS", 50_000f64, 1.0, 1_000_000.0)?,
             plain_loopback: flag(get, "GATEWAY_PLAIN_LOOPBACK"),
             plain_port: range(get, "GATEWAY_PLAIN_PORT", 9088u16, 1, 65535)?,
             home: get("PROVIGIL_MANAGER_HOME").map_or_else(|| base().join("manager"), PathBuf::from),
@@ -129,7 +132,7 @@ impl Settings {
         serde_json::json!({
             "id": self.id, "sender": self.sender, "grpc_port": self.grpc_port, "tls_port": self.tls_port, "bind": self.bind.map(|b| b.to_string()),
             "count": self.count, "public_hosts": self.public_hosts, "stats_addr": self.stats_addr.to_string(),
-            "api_url": self.api_url, "max_connections": self.max_connections, "agent_max_eps": self.agent_max_eps,
+            "api_url": self.api_url, "max_connections": self.max_connections, "agent_max_eps": self.agent_max_eps, "collector_max_eps": self.collector_max_eps,
             "plain_loopback": self.plain_loopback, "home": self.home, "dist": self.dist, "tls_dir": self.tls_dir,
             "clickhouse_url": self.clickhouse_url, "disconnection_secs": self.disconnection_secs,
             "enroll_per_minute": self.enroll_per_minute, "enroll_per_second": self.enroll_per_second,

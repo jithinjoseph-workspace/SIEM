@@ -58,6 +58,11 @@ impl Upstream {
         self.call("events", &json!({ "agent_id": agent, "tenant_id": tenant, "events": events })).await.map(drop)
     }
 
+    /// What a collector agent gathered from other computers (siem-api log_intake.rs).
+    pub async fn forwarded(&self, agent: &str, tenant: &str, name: &str, events: &[Value]) -> Result<(), Refused> {
+        self.call("forwarded", &json!({ "agent_id": agent, "tenant_id": tenant, "name": name, "events": events })).await.map(drop)
+    }
+
     pub async fn keepalives(&self, items: &[Value]) -> Result<(), Refused> {
         self.call("keepalives", &json!({ "items": items })).await.map(drop)
     }

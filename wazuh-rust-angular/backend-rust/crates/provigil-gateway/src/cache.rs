@@ -74,6 +74,7 @@ struct DeployToken {
 struct TenantRow {
     id: String,
     active: u8,
+    features: String,
 }
 
 #[derive(Debug)]
@@ -104,6 +105,8 @@ struct Inner {
     /// Hex SHA-256 of a deployment token -> its tenant and state.
     deploy_tokens: HashMap<String, DeployToken>,
     inactive: HashSet<String>,
+    /// Tenant -> its licensed modules (`ndr.tenants.features`; empty: not limited).
+    modules: HashMap<String, Vec<String>>,
     /// Tenant -> its endpoint policy rules (siem-api `endpoint_policy.rs`).
     policies: HashMap<String, Vec<Rule>>,
 }
@@ -237,6 +240,14 @@ impl Cache {
     }
 
     /// The endpoint policy rules for an agent of `tenant` in these groups (comma list), of this OS.
+    /// Whether the client has SIEM and EDR (an unknown client or an empty list: not limited).
+    pub fn modules_of(&self, tenant: &str) -> (bool, bool) {
+        use provigil_common::modules::{client_has, EDR, SIEM};
+        let c = self.inner.read().unwrap();
+        let f = c.modules.get(&normalize(tenant)).map(Vec::as_slice).unwrap_or_default();
+        (client_has(f, SIEM), client_has(f, EDR))
+    }
+
     pub fn policies_for(&self, tenant: &str, groups: &str, os_type: &str) -> Vec<serde_json::Value> {
         let groups = provigil_agent_server::agent_config::agent_groups(groups);
         self.inner.read().unwrap().policies.get(tenant).map(|r| endpoint_policy::for_agent(r, &groups, os_type)).unwrap_or_default()
@@ -259,7 +270,7 @@ impl Cache {
         let reg_rows: Vec<RegistryRow> = db.query("SELECT ?fields FROM agent_registry FINAL WHERE updated_at >= ?").bind(since(&self.registry_mark)).fetch_all().await?;
         // few rows: read whole, so a rotated key or a tenant switched off counts within a poll
         let tk: Vec<TenantKeyRow> = db.query("SELECT ?fields FROM tenant_agent_keys FINAL").fetch_all().await?;
-        let tenants: Vec<TenantRow> = db.query("SELECT id, active FROM ndr.tenants FINAL").fetch_all().await?;
+        let tenants: Vec<TenantRow> = db.query("SELECT id, active, coalesce(features, '') AS features FROM ndr.tenants FINAL").fetch_all().await?;
         // missing until siem-api created it: no tokens then
         let tokens: Vec<DeployTokenRow> = db.query("SELECT token_hash, tenant_id, expires_at, revoked FROM deploy_tokens FINAL").fetch_all().await.unwrap_or_default();
         // missing until siem-api created it: no rules then; few rows, read whole
@@ -302,6 +313,7 @@ impl Cache {
             c.registry.insert(r.agent_id, Arc::new(reg));
         }
         c.tenant_keys = tk.into_iter().map(|r| (hash(&r.agent_key), (r.agent_key, normalize(&r.tenant_id)))).collect();
+        c.modules = tenants.iter().map(|t| (normalize(&t.id), t.features.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect())).collect();
         c.inactive = tenants.into_iter().filter(|t| t.active == 0).map(|t| t.id).collect();
         let mut policies: HashMap<String, Vec<Rule>> = HashMap::new();
         for (t, doc) in rules {

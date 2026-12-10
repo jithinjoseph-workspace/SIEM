@@ -7,8 +7,8 @@
 //! - **ServiceNow**: `POST {instance_url}/api/now/table/incident` with a user and password (basic).
 //!   Config: `instance_url, username, password, assignment_group` (optional, a group's sys_id or name).
 //!
-//! Returns the ticket's key and its link. One way only: the ticket's own status is not read back.
-//! shortcut: no status sync from the ITSM back to the case; add a poll of the ticket when a client asks.
+//! Returns the ticket's key and its link. `status` reads a ticket's status back (siem-api polls
+//! open tickets and notes changes on the case).
 
 use reqwest::Client;
 use serde_json::{json, Value};
@@ -166,12 +166,79 @@ pub async fn create(kind: &str, cfg: &Value, t: &Ticket) -> Result<Created, Stri
     }
 }
 
+/// A ticket's status in the ITSM, and whether it is finished there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TicketStatus {
+    pub status: String,
+    pub done: bool,
+}
+
+/// `GET /rest/api/2/issue/{key}?fields=status,resolution`
+pub fn jira_status(v: &Value) -> Option<TicketStatus> {
+    let st = &v["fields"]["status"];
+    let name = st["name"].as_str()?.to_string();
+    let done = st["statusCategory"]["key"].as_str() == Some("done");
+    let res = v["fields"]["resolution"]["name"].as_str().map(|r| format!(" ({r})")).unwrap_or_default();
+    Some(TicketStatus { status: format!("{name}{res}"), done })
+}
+
+/// `GET /api/now/table/incident?sysparm_query=number={key}`: state 6 Resolved, 7 Closed, 8 Canceled.
+pub fn snow_status(v: &Value) -> Option<TicketStatus> {
+    let r = v["result"].as_array()?.first()?;
+    let state = r["state"].as_str().map(String::from).or_else(|| r["state"].as_i64().map(|n| n.to_string()))?;
+    let name = match state.as_str() {
+        "1" => "New", "2" => "In Progress", "3" => "On Hold", "6" => "Resolved", "7" => "Closed", "8" => "Canceled", s => s,
+    };
+    let code = r["close_code"].as_str().filter(|c| !c.is_empty()).map(|c| format!(" ({c})")).unwrap_or_default();
+    Some(TicketStatus { status: format!("{name}{code}"), done: matches!(state.as_str(), "6" | "7" | "8") })
+}
+
+/// Reads a ticket's status from the integration of `kind`.
+pub async fn status(kind: &str, cfg: &Value, key: &str) -> Result<TicketStatus, String> {
+    let enc: String = key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    let (req, parse): (reqwest::RequestBuilder, fn(&Value) -> Option<TicketStatus>) = match kind {
+        "jira" => {
+            let b = base(s(cfg, "base_url"))?;
+            let url = format!("{b}/rest/api/2/issue/{enc}?fields=status,resolution");
+            check(&url).await?;
+            let r = http().get(&url);
+            (if s(cfg, "email").is_empty() { r.bearer_auth(s(cfg, "api_token")) } else { r.basic_auth(s(cfg, "email"), Some(s(cfg, "api_token"))) }, jira_status)
+        }
+        "servicenow" => {
+            let b = base(s(cfg, "instance_url"))?;
+            let url = format!("{b}/api/now/table/incident?sysparm_query=number={enc}&sysparm_fields=state,close_code&sysparm_limit=1");
+            check(&url).await?;
+            (http().get(&url).basic_auth(s(cfg, "username"), Some(s(cfg, "password"))).header("Accept", "application/json"), snow_status)
+        }
+        k => return Err(format!("{k} is not a ticketing integration")),
+    };
+    let r = req.send().await.map_err(|e| format!("{kind} request failed: {e}"))?;
+    let code = r.status();
+    let v: Value = r.json().await.unwrap_or_default();
+    if !code.is_success() {
+        return Err(format!("{kind} refused ({code})"));
+    }
+    parse(&v).ok_or_else(|| format!("{kind}: ticket {key} not found"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn t() -> Ticket {
         Ticket { summary: "Brute force on DC01".into(), description: "12 failed logons".into(), severity: "HIGH".into(), reference: "INC-2026-7".into() }
+    }
+
+    #[test]
+    fn statuses() {
+        let j = json!({ "fields": { "status": { "name": "Done", "statusCategory": { "key": "done" } }, "resolution": { "name": "Fixed" } } });
+        assert_eq!(jira_status(&j), Some(TicketStatus { status: "Done (Fixed)".into(), done: true }));
+        let j2 = json!({ "fields": { "status": { "name": "In Review", "statusCategory": { "key": "indeterminate" } }, "resolution": null } });
+        assert_eq!(jira_status(&j2).unwrap().done, false);
+        let n = json!({ "result": [{ "state": "6", "close_code": "Solved (Permanently)" }] });
+        assert_eq!(snow_status(&n), Some(TicketStatus { status: "Resolved (Solved (Permanently))".into(), done: true }));
+        assert_eq!(snow_status(&json!({ "result": [{ "state": "2", "close_code": "" }] })).unwrap().status, "In Progress");
+        assert!(snow_status(&json!({ "result": [] })).is_none());
     }
 
     #[test]

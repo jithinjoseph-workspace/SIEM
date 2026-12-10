@@ -176,12 +176,13 @@ export class Api {
     return this.http.get(`${this.baseUrl}/stats/unified`);
   }
 
-  getRecentEvents(hours?: number): Observable<any[]> {
-    let url = `${this.ndrUrl}/events`;
-    if (hours) {
-      url += `?hours=${hours}`;
-    }
-    return this.http.get<any[]>(url);
+  /** Newest network events; `type` is a protocol log ("rdp", "kerberos", "modbus"...). */
+  getRecentEvents(hours?: number, type?: string, limit?: number): Observable<any[]> {
+    const params: Record<string, string> = {};
+    if (hours) params['hours'] = String(hours);
+    if (type) params['type'] = type;
+    if (limit) params['limit'] = String(limit);
+    return this.http.get<any[]>(`${this.ndrUrl}/events`, { params });
   }
 
   getTopIps(): Observable<any> {
@@ -833,6 +834,10 @@ export class Api {
   getNativePlaybooks(): Observable<any> {
     return this.http.get(`${this.baseUrl}/soar/native/playbooks`);
   }
+  /** Ready-made multi-step playbooks (ransomware, brute force, phishing, C2, exfiltration). */
+  getPlaybookTemplates(): Observable<any> {
+    return this.http.get(`${this.baseUrl}/soar/native/templates`);
+  }
   createNativePlaybook(data: any): Observable<any> {
     return this.http.post(`${this.baseUrl}/soar/native/playbooks`, data);
   }
@@ -915,6 +920,16 @@ export class Api {
 
   getProtocols(): Observable<any> {
     return this.http.get(`${this.ndrUrl}/protocols`);
+  }
+
+  /** Machine learning: the latest hourly run's hosts (most anomalous first) and peer groups. */
+  getMlHosts(): Observable<any> {
+    return this.http.get(`${this.ndrUrl}/ml/hosts`);
+  }
+
+  /** Machine learning: the supervised model trained on case verdicts, and its predictions. */
+  getMlModel(): Observable<any> {
+    return this.http.get(`${this.ndrUrl}/ml/model`);
   }
 
   updateIntegration(id: string, data: any): Observable<any> {

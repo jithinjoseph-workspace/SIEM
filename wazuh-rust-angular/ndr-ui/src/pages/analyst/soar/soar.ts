@@ -25,6 +25,14 @@ const TLS_FIELDS = [
     { key: 'tls_insecure', label: 'Skip TLS certificate check (lab devices only)', placeholder: '', type: 'select', options: ['false', 'true'] },
 ];
 
+/** One step of a multi-step playbook as the editor holds it (`when.step` 0 = always). */
+interface FlowStep {
+    action: string;
+    config: any;
+    when: { step: number; result: string; conditions: { field: string; op: string; value: string }[] };
+    on_failure: string;
+}
+
 @Component({
     selector: 'app-soar',
     standalone: true,
@@ -174,6 +182,12 @@ export class Soar implements OnInit {
     pbActionType     = 'slack';
     pbActionConfig: any = {};
     editingPbId: string | null = null;
+    /** 'single': one action; 'flow': a multi-step playbook (action_type multi_step) */
+    pbMode: 'single' | 'flow' = 'single';
+    pbMatch: 'all' | 'any' = 'all';
+    pbConds: { field: string; op: string; value: string }[] = [];
+    pbSteps: FlowStep[] = [];
+    flowTemplates: any[] = [];
 
     intType          = 'slack';
     intName          = '';
@@ -266,9 +280,14 @@ export class Soar implements OnInit {
         { type: 'opnsense',  name: 'OPNsense',   abbr: 'OPN', group: 'firewall', fields: [{ key: 'host', label: 'Host', placeholder: '192.168.1.1', type: 'text' }, { key: 'api_key', label: 'Key:Secret', placeholder: 'key:secret', type: 'password' }, ...TLS_FIELDS] },
         { type: 'rest',      name: 'REST Firewall', abbr: 'RST', group: 'firewall', fields: [{ key: 'host', label: 'Block URL (POST {action, ip, duration_hours})', placeholder: 'https://fw.example.com/api/block', type: 'text' }, { key: 'api_key', label: 'API Key (X-API-Key)', placeholder: '...', type: 'password' }] },
         { type: 'unifi',     name: 'UniFi',      abbr: 'UFI', group: 'switch',   fields: [{ key: 'host', label: 'Controller URL', placeholder: 'https://192.168.1.1:8443', type: 'text' }, { key: 'username', label: 'Username', placeholder: 'admin', type: 'text' }, { key: 'password', label: 'Password', placeholder: '••••••••', type: 'password' }, { key: 'site', label: 'Site', placeholder: 'default', type: 'text' }, ...TLS_FIELDS] },
-        { type: 'cisco',     name: 'Cisco SNMP', abbr: 'CSC', group: 'switch',   fields: [{ key: 'host', label: 'Switch IP', placeholder: '192.168.1.2', type: 'text' }, { key: 'community', label: 'Write Community', placeholder: 'private', type: 'password' }, { key: 'port_ifindex', label: 'Port ifIndex', placeholder: '1', type: 'text' }] },
+        { type: 'cisco',     name: 'Cisco SNMP', abbr: 'CSC', group: 'switch',   fields: [{ key: 'host', label: 'Switch IP', placeholder: '192.168.1.2', type: 'text' }, { key: 'community', label: 'Write Community', placeholder: 'private', type: 'password' }, { key: 'port_ifindex', label: 'Port ifIndex (VLAN quarantine)', placeholder: '1', type: 'text' }, { key: 'arp_host', label: 'Router with the ARP table (port shutdown; empty: this switch)', placeholder: '192.168.1.1', type: 'text' }] },
         { type: 'aruba',     name: 'Aruba CX',   abbr: 'ARB', group: 'switch',   fields: [{ key: 'host', label: 'Switch URL', placeholder: 'https://192.168.1.3', type: 'text' }, { key: 'username', label: 'Username', placeholder: 'admin', type: 'text' }, { key: 'password', label: 'Password', placeholder: '••••••••', type: 'password' }, { key: 'port', label: 'Port (e.g. 1/1/5)', placeholder: '1/1/5', type: 'text' }, ...TLS_FIELDS] },
-        { type: 'snmp',      name: 'Generic SNMP', abbr: 'SNM', group: 'switch', fields: [{ key: 'host', label: 'Switch IP', placeholder: '192.168.1.4', type: 'text' }, { key: 'community', label: 'Write Community', placeholder: 'private', type: 'password' }, { key: 'port_ifindex', label: 'Port ifIndex', placeholder: '1', type: 'text' }] },
+        { type: 'snmp',      name: 'Generic SNMP', abbr: 'SNM', group: 'switch', fields: [{ key: 'host', label: 'Switch IP', placeholder: '192.168.1.4', type: 'text' }, { key: 'community', label: 'Write Community', placeholder: 'private', type: 'password' }, { key: 'port_ifindex', label: 'Port ifIndex (VLAN quarantine)', placeholder: '1', type: 'text' }, { key: 'arp_host', label: 'Router with the ARP table (port shutdown; empty: this switch)', placeholder: '192.168.1.1', type: 'text' }] },
+        { type: 'defender_endpoint', name: 'Defender for Endpoint', abbr: 'MDE', group: 'edr', fields: [{ key: 'tenant_id', label: 'Directory (tenant) ID', placeholder: '00000000-…', type: 'text' }, { key: 'client_id', label: 'App (client) ID', placeholder: '00000000-…', type: 'text' }, { key: 'client_secret', label: 'Client secret (app permission Machine.Isolate, Machine.Read.All)', placeholder: '…', type: 'password' }] },
+        { type: 'crowdstrike', name: 'CrowdStrike Falcon', abbr: 'CRW', group: 'edr', fields: [{ key: 'base_url', label: 'API URL', placeholder: 'https://api.crowdstrike.com', type: 'text' }, { key: 'client_id', label: 'Client ID', placeholder: '…', type: 'text' }, { key: 'client_secret', label: 'Client secret (scopes Hosts: read + write)', placeholder: '…', type: 'password' }] },
+        { type: 'sentinelone', name: 'SentinelOne', abbr: 'S1', group: 'edr', fields: [{ key: 'base_url', label: 'Management URL', placeholder: 'https://yourtenant.sentinelone.net', type: 'text' }, { key: 'api_token', label: 'API token', placeholder: '…', type: 'password' }] },
+        { type: 'cisco_ise', name: 'Cisco ISE', abbr: 'ISE', group: 'nac', fields: [{ key: 'host', label: 'ISE address (ERS, port 9060)', placeholder: 'ise.company.local', type: 'text' }, { key: 'username', label: 'ERS admin user', placeholder: 'ers-admin', type: 'text' }, { key: 'password', label: 'Password', placeholder: '••••••••', type: 'password' }, { key: 'policy', label: 'ANC policy to apply', placeholder: 'Quarantine', type: 'text' }, ...TLS_FIELDS] },
+        { type: 'clearpass', name: 'Aruba ClearPass', abbr: 'CPP', group: 'nac', fields: [{ key: 'host', label: 'ClearPass address', placeholder: 'clearpass.company.local', type: 'text' }, { key: 'client_id', label: 'API client ID', placeholder: 'provigil', type: 'text' }, { key: 'client_secret', label: 'Client secret', placeholder: '…', type: 'password' }, { key: 'enforcement_profile', label: 'Quarantine enforcement profile', placeholder: 'Quarantine VLAN', type: 'text' }, ...TLS_FIELDS] },
         { type: 'aws_sg',    name: 'AWS SG',     abbr: 'AWS', group: 'cloud',    fields: [{ key: 'sg_id', label: 'Security Group ID', placeholder: 'sg-0123456789abcdef', type: 'text' }, { key: 'region', label: 'Region', placeholder: 'us-east-1', type: 'text' }, { key: 'aws_access_key_id', label: 'Access Key ID', placeholder: 'AKIA...', type: 'text' }, { key: 'aws_secret_access_key', label: 'Secret Access Key', placeholder: '...', type: 'password' }] },
         { type: 'azure_nsg', name: 'Azure NSG',  abbr: 'AZR', group: 'cloud',    fields: [{ key: 'resource_group', label: 'Resource Group', placeholder: 'my-rg', type: 'text' }, { key: 'nsg_name', label: 'NSG Name', placeholder: 'my-nsg', type: 'text' }, { key: 'subscription_id', label: 'Subscription ID (optional)', placeholder: '...', type: 'text' }] },
         { type: 'gcp_vpc',   name: 'GCP VPC',    abbr: 'GCP', group: 'cloud',    fields: [{ key: 'project', label: 'Project ID', placeholder: 'my-project', type: 'text' }, { key: 'network', label: 'Network', placeholder: 'default', type: 'text' }] },
@@ -895,6 +914,9 @@ export class Soar implements OnInit {
         this.loadIntegrations();
         this.loadRuns();
         this.siem.getIncidentMetrics(30).subscribe(m => this.incidentMetrics.set(m));
+        // ?tab=integrations from the Integrations catalogue
+        const tab = new URLSearchParams(location.search).get('tab');
+        if (tab === 'integrations' || tab === 'playbooks') this.switchTab(tab);
         this.loadCaseSettings();
     }
 
@@ -1049,6 +1071,9 @@ export class Soar implements OnInit {
     }
 
     loadPlaybooks() {
+        if (!this.flowTemplates.length) {
+            this.api.getPlaybookTemplates().subscribe({ next: (r: any) => this.flowTemplates = r?.data ?? [], error: () => {} });
+        }
         this.api.getNativePlaybooks().subscribe({
             next: (res: any) => { if (res.status === 'success') this.playbooks.set(res.data); },
             error: reportRxjsError
@@ -2029,10 +2054,15 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
         if (!this.pbName) { this.pbError.set('Name is required'); return; }
         this.savingPb.set(true);
         this.pbError.set('');
+        const flow = this.pbMode === 'flow';
+        if (flow && !this.pbConds.length) { this.pbError.set('Add at least one trigger condition'); this.savingPb.set(false); return; }
+        if (flow && !this.pbSteps.length) { this.pbError.set('Add at least one step'); this.savingPb.set(false); return; }
         const data = {
             name: this.pbName, description: this.pbDesc, enabled: true,
-            cond_field: this.pbCondField, cond_op: this.pbCondOp, cond_value: this.pbCondValue,
-            action_type: this.pbActionType, action_config: JSON.stringify(this.pbActionConfig),
+            // a flow keeps all its trigger conditions in its config
+            cond_field: flow ? '' : this.pbCondField, cond_op: flow ? '' : this.pbCondOp, cond_value: flow ? '' : this.pbCondValue,
+            action_type: this.pbMode === 'flow' ? 'multi_step' : this.pbActionType,
+            action_config: this.pbMode === 'flow' ? this.flowJson() : JSON.stringify(this.pbActionConfig),
         };
         const request$ = this.editingPbId
             ? this.api.updateNativePlaybook(this.editingPbId, data)
@@ -2056,8 +2086,113 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
         this.pbCondValue = '75';
         this.pbActionType = 'slack';
         this.pbActionConfig = {};
+        this.pbMode = 'single';
+        this.pbMatch = 'all';
+        this.pbConds = [];
+        this.pbSteps = [];
         this.pbError.set('');
         this.showNewPlaybook.set(true);
+    }
+
+    // ── Multi-step playbooks (provigil-common flow.rs) ───────────────────────
+    readonly stepActions: { value: string; label: string }[] = [
+        { value: 'virustotal', label: 'VirusTotal lookup (network: the outside IP; SIEM: the file)' },
+        { value: 'collect_evidence', label: 'Collect evidence' },
+        { value: 'create_case', label: 'Create or join a case' },
+        { value: 'block_ip', label: 'Block the IP' },
+        { value: 'isolate_host', label: "Isolate the alert's host" },
+        { value: 'edr_isolate', label: 'Isolate the host in the EDR (Defender, CrowdStrike, SentinelOne)' },
+        { value: 'nac_quarantine', label: 'Quarantine the host in the NAC (Cisco ISE, ClearPass)' },
+        { value: 'switch_port_shutdown', label: "Shut the host's switch port (SNMP)" },
+        { value: 'slack', label: 'Slack' }, { value: 'teams', label: 'Microsoft Teams' }, { value: 'discord', label: 'Discord' },
+        { value: 'email', label: 'E-mail' }, { value: 'webhook', label: 'Webhook' }, { value: 'syslog', label: 'Syslog / SIEM' },
+        { value: 'pagerduty', label: 'PagerDuty' }, { value: 'shuffle', label: 'Shuffle' },
+        { value: 'jira', label: 'Jira issue' }, { value: 'servicenow', label: 'ServiceNow incident' },
+        { value: 'maltiverse', label: 'Maltiverse (SIEM alerts)' },
+        { value: 'entra_disable_user', label: 'Disable the user (Entra ID)' },
+        { value: 'entra_revoke_sessions', label: 'Sign the user out (Entra ID)' },
+        { value: 'ad_disable_user', label: 'Disable the user (Active Directory)' },
+        { value: 'quarantine_email', label: 'Quarantine the e-mail (Microsoft 365)' },
+    ];
+    readonly stepResults = [
+        { value: 'success', label: 'succeeded' }, { value: 'failed', label: 'failed' },
+        { value: 'malicious', label: 'says malicious' }, { value: 'clean', label: 'says clean' },
+        { value: 'skipped', label: 'was skipped' }, { value: 'any', label: 'ran or not' },
+    ];
+    readonly condFields = [
+        { value: 'score', label: 'Risk Score' }, { value: 'severity', label: 'Severity' }, { value: 'threat_intel', label: 'Threat Intel' },
+        { value: 'sigma_tag', label: 'Tag / MITRE ID' }, { value: 'src_ip', label: 'Source IP' }, { value: 'dst_ip', label: 'Destination IP' },
+        { value: 'src_country', label: 'Source country' }, { value: 'rule_level', label: 'Rule Level' }, { value: 'rule_id', label: 'Rule ID' },
+        { value: 'rule_group', label: 'Rule Group' }, { value: 'agent_name', label: 'Agent Name' }, { value: 'location', label: 'Log Location' },
+    ];
+
+    stepLabel(a: string): string { return this.stepActions.find(x => x.value === a)?.label ?? a; }
+
+    addStep() { this.pbSteps.push({ action: 'create_case', config: {}, when: { step: 0, result: 'success', conditions: [] }, on_failure: '' }); }
+    removeStep(i: number) {
+        this.pbSteps.splice(i, 1);
+        // a later step that waited on the removed one now runs always; later numbers shift down
+        for (const s of this.pbSteps) {
+            if (s.when.step === i + 1) s.when.step = 0;
+            else if (s.when.step > i + 1) s.when.step--;
+        }
+    }
+    moveStep(i: number, d: -1 | 1) {
+        const j = i + d;
+        if (j < 0 || j >= this.pbSteps.length) return;
+        [this.pbSteps[i], this.pbSteps[j]] = [this.pbSteps[j], this.pbSteps[i]];
+        for (const s of this.pbSteps) {
+            if (s.when.step === i + 1) s.when.step = j + 1; else if (s.when.step === j + 1) s.when.step = i + 1;
+        }
+        // a step can only wait on an earlier one
+        this.pbSteps.forEach((s, k) => { if (s.when.step > k) s.when.step = 0; });
+    }
+    earlierSteps(i: number): number[] { return Array.from({ length: i }, (_, k) => k + 1); }
+    addCond(list: { field: string; op: string; value: string }[]) { list.push({ field: 'severity', op: '==', value: 'HIGH' }); }
+
+    private flowJson(): string {
+        const steps = this.pbSteps.map(s => {
+            const out: any = { action: s.action, config: s.config ?? {} };
+            const when: any = {};
+            if (s.when.step > 0) { when.step = s.when.step; when.result = s.when.result; }
+            if (s.when.conditions.length) when.conditions = s.when.conditions;
+            if (Object.keys(when).length) out.when = when;
+            if (s.on_failure === 'stop') out.on_failure = 'stop';
+            return out;
+        });
+        return JSON.stringify({ match: this.pbMatch, conditions: this.pbConds, steps });
+    }
+
+    private loadFlow(cfg: any) {
+        this.pbMode = 'flow';
+        this.pbMatch = cfg?.match === 'any' ? 'any' : 'all';
+        this.pbConds = (cfg?.conditions ?? []).map((c: any) => ({ ...c }));
+        this.pbSteps = (cfg?.steps ?? []).map((s: any) => ({
+            action: s.action, config: { ...(s.config ?? {}) }, on_failure: s.on_failure ?? '',
+            when: { step: s.when?.step ?? 0, result: s.when?.result ?? 'success', conditions: (s.when?.conditions ?? []).map((c: any) => ({ ...c })) },
+        }));
+    }
+
+    useTemplate(t: any) {
+        this.initPlaybookModal();
+        this.pbName = t.name;
+        this.pbDesc = t.description;
+        try { this.loadFlow(JSON.parse(t.action_config)); } catch { this.loadFlow({}); }
+    }
+
+    flowSummary(pb: any): string {
+        try {
+            const f = JSON.parse(pb.action_config || '{}');
+            return (f.steps ?? []).map((s: any, i: number) => `${i + 1}. ${s.action}${s.when?.step ? ` (if ${s.when.step} ${s.when.result ?? 'success'})` : ''}`).join(' → ');
+        } catch { return ''; }
+    }
+
+    flowConditions(pb: any): string {
+        try {
+            const f = JSON.parse(pb.action_config || '{}');
+            const all = [...(pb.cond_field ? [`${pb.cond_field} ${pb.cond_op} ${pb.cond_value}`] : []), ...(f.conditions ?? []).map((c: any) => `${c.field} ${c.op} ${c.value}`)];
+            return all.join(f.match === 'any' ? ' OR ' : ' AND ');
+        } catch { return ''; }
     }
 
     /** Starter playbooks (specs/alert-lifecycle.md, phase 5): a click fills the form; the admin
@@ -2090,13 +2225,23 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
         this.pbActionType = pb.action_type;
         try { this.pbActionConfig = typeof pb.action_config === 'string' ? JSON.parse(pb.action_config) : (pb.action_config || {}); }
         catch { this.pbActionConfig = {}; }
+        this.pbMode = 'single'; this.pbMatch = 'all'; this.pbConds = []; this.pbSteps = [];
+        if (pb.action_type === 'multi_step') {
+            this.loadFlow(this.pbActionConfig);
+            // the editor shows every trigger condition in one list
+            if (pb.cond_field) this.pbConds.unshift({ field: pb.cond_field, op: pb.cond_op, value: pb.cond_value });
+            this.pbCondField = 'score'; this.pbCondOp = '>'; this.pbCondValue = '75';
+            this.pbActionType = 'slack'; this.pbActionConfig = {};
+        }
         this.pbError.set('');
         this.showNewPlaybook.set(true);
     }
 
     // ── Condition helpers ─────────────────────────────────────────────────────
-    get condOps(): { value: string; label: string }[] {
-        switch (this.pbCondField) {
+    get condOps(): { value: string; label: string }[] { return this.opsFor(this.pbCondField); }
+
+    opsFor(field: string): { value: string; label: string }[] {
+        switch (field) {
             case 'score':
             case 'rule_level':   return [{ value: '>=', label: '>=' }, { value: '>',  label: '>' }, { value: '<',  label: '<' }, { value: '<=', label: '<=' }, { value: '==', label: '==' }];
             case 'rule_id':      return [{ value: 'in', label: 'is one of' }, { value: '==', label: '==' }];

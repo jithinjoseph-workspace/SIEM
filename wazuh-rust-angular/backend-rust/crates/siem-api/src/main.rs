@@ -85,6 +85,21 @@ mod soar_identity;
 mod xdr_engine;
 mod node_tls;
 pub mod tenant_reports;
+// Active Directory connector and AD security report (specs/ad-connector.md)
+pub mod ad;
+pub mod activity;
+pub mod asset_coverage;
+pub mod connectors;
+pub mod dashboards;
+pub mod ueba_users;
+pub mod executive;
+pub mod passive_vuln;
+pub mod taxii;
+pub mod ms_activity;
+pub mod ticket_sync;
+pub mod scanner_import;
+pub mod history_import;
+pub mod ueba_identity;
 // the ProVigil agent's inventory, FIM, SCA, rootcheck and keepalive written to provigil-db
 pub mod log_rotator;
 // the SIEM analyst AI features, each on its own crate (siem-ai, siem-triage,
@@ -579,6 +594,12 @@ async fn main() {
     posture_store::spawn(state.clone());
     alert_mail::spawn(state.clone());
     tenant_reports::spawn(state.clone());
+    ad::spawn(state.clone());
+    passive_vuln::spawn(state.clone());
+    taxii::spawn(state.clone());
+    ms_activity::spawn(state.clone());
+    connectors::spawn(state.clone());
+    ticket_sync::spawn(state.clone());
     // Sigma rules (SigmaHQ) on archived events; expired firewall / cloud blocks lifted
     platform::mark_start();
     sigma::spawn(state.clone());
@@ -1398,6 +1419,42 @@ async fn main() {
         )
         .route("/api/v1/reports/summary", get(get_reports_summary_handler))
         .route("/api/v1/reports/pdf", get(tenant_reports::get_pdf))
+        .route("/api/v1/ad/settings", get(ad::get_settings).put(ad::put_settings))
+        .route("/api/v1/ad/sync", post(ad::post_sync))
+        .route("/api/v1/ad/objects", get(ad::get_objects))
+        .route("/api/v1/ad/report", get(ad::get_report))
+        .route("/api/v1/ueba/users", get(ueba_identity::get_users))
+        .route("/api/v1/ueba/all-users", get(ueba_users::all_users))
+        .route("/api/v1/ueba/sessions", get(ueba_users::sessions))
+        .route("/api/v1/ueba/activity", get(ueba_users::activity))
+        .route("/api/v1/audit/activity", get(activity::activity))
+        .route("/api/v1/audit/user-activity", get(activity::user_activity))
+        .route("/api/v1/audit/entitlements", get(activity::entitlements))
+        .route("/api/v1/executive/compare", get(executive::compare))
+        .route("/api/v1/dashboards", get(dashboards::list))
+        .route("/api/v1/dashboards/widget-data", post(dashboards::widget_data))
+        .route("/api/v1/dashboards/:id", put(dashboards::put).delete(dashboards::remove))
+        .route("/api/v1/assets/coverage", get(asset_coverage::get_coverage))
+        .route("/api/v1/assets/inventory", get(asset_coverage::get_inventory).post(asset_coverage::post_inventory))
+        .route("/api/v1/assets/users", post(asset_coverage::post_users))
+        .route("/api/v1/vulnerabilities/passive", get(passive_vuln::get_passive))
+        .route("/api/v1/vulnerabilities/import", post(scanner_import::post_import).layer(axum::extract::DefaultBodyLimit::max(200 * 1024 * 1024)))
+        .route("/api/v1/vulnerabilities/imported", get(scanner_import::get_imported))
+        .route("/api/v1/siem/history-import", get(history_import::get_jobs).post(history_import::post_import))
+        .route("/api/v1/siem/intel/taxii", get(taxii::get_settings).put(taxii::put_settings))
+        .route("/api/v1/siem/intel/taxii/poll", post(taxii::post_poll))
+        .route("/api/v1/siem/intel/taxii/share-token", post(taxii::post_share_token))
+        .route("/api/v1/siem/intel/import/preview", post(taxii::post_import_preview).layer(axum::extract::DefaultBodyLimit::max(70 * 1024 * 1024)))
+        .route("/api/v1/siem/intel/import", post(taxii::post_import))
+        .route("/api/taxii2/", get(taxii::taxii_discovery))
+        .route("/api/siem/connectors/custom", get(connectors::list).put(connectors::put))
+        .route("/api/siem/connectors/custom/test", post(connectors::test))
+        .route("/api/siem/connectors/custom/:id/run", post(connectors::run_now))
+        .route("/api/siem/connectors/azure-flows", get(ms_activity::get_flows).put(ms_activity::put_flows))
+        .route("/api/taxii2/root/", get(taxii::taxii_root))
+        .route("/api/taxii2/root/collections/", get(taxii::taxii_collections))
+        .route("/api/taxii2/root/collections/:id/", get(taxii::taxii_collection))
+        .route("/api/taxii2/root/collections/:id/objects/", get(taxii::taxii_objects))
         .route(
             "/api/v1/reports/schedule",
             get(tenant_reports::get_schedule).put(tenant_reports::put_schedule),
@@ -1543,6 +1600,7 @@ async fn main() {
             "/api/soar/native/playbooks/:id",
             put(soar::update_playbook).delete(soar::delete_playbook),
         )
+        .route("/api/soar/native/templates", get(soar::get_playbook_templates))
         .route("/api/soar/runs", get(soar::get_runs))
         .route(
             "/api/soar/cases",
@@ -1558,6 +1616,7 @@ async fn main() {
         .route("/api/soar/cases/:id/attachments/:att", get(case_detail::get_attachment))
         .route("/api/soar/cases/:id/status", put(soar::update_case_status))
         .route("/api/soar/cases/:id/ticket", post(soar::create_ticket))
+        .route("/api/soar/cases/:id/tickets", get(ticket_sync::get_case_tickets))
         .route("/api/v1/soar/email-quarantine", get(soar_identity::list))
         .route("/api/v1/soar/email-quarantine/:id/restore", post(soar_identity::restore))
         .route("/api/v1/soar/identity", post(soar_identity::manual))

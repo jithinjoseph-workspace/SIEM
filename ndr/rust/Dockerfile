@@ -26,7 +26,7 @@ FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y \
     ca-certificates libssl3 libsasl2-2 libcurl4 curl \
-    zstd tcpdump \
+    zstd tcpdump snmp \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/ndr-engine

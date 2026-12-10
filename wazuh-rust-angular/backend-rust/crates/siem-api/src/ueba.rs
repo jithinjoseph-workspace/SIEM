@@ -168,6 +168,10 @@ async fn check_tenant(state: &AppState, tenant: &str, current: i64) -> Vec<siem_
             out.push(alert(tenant, m, &entity, &agent_id, &agent_name, current, obs, mean, sd, z));
         }
     }
+    // disabled accounts, privileged accounts on new computers, impossible travel
+    out.extend(crate::ueba_identity::check(state, tenant, current).await);
+    // every user profiled and compared with all users and its peers
+    out.extend(crate::ueba_users::run(state, tenant, current).await);
     out
 }
 

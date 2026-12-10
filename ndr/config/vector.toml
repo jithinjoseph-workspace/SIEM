@@ -182,9 +182,37 @@ parsed, err = parse_json(.message)
 if err == null { . = parsed; .source = "zeek"; .log_type = "ipam" } else { abort }
 '''
 
+# Protocol logs (RDP, SSH, SMB, Kerberos, NTLM, DCE-RPC, mail, files, certificates) and OT / ICS
+# (Modbus, DNP3 built in; S7comm, BACnet, EtherNet/IP / CIP from the ICSNPP parsers): one source,
+# the log name comes from the file name. A log that is not written yet is simply not read.
+[sources.zeek_proto]
+type = "file"
+include = [
+    "/logs/zeek/rdp.log", "/logs/zeek/ssh.log", "/logs/zeek/smb_files.log", "/logs/zeek/smb_mapping.log",
+    "/logs/zeek/kerberos.log", "/logs/zeek/ntlm.log", "/logs/zeek/dce_rpc.log",
+    "/logs/zeek/smtp.log", "/logs/zeek/ftp.log", "/logs/zeek/x509.log", "/logs/zeek/notice.log",
+    "/logs/zeek/sip.log", "/logs/zeek/snmp.log", "/logs/zeek/tunnel.log", "/logs/zeek/socks.log",
+    "/logs/zeek/radius.log", "/logs/zeek/mysql.log", "/logs/zeek/pe.log",
+    "/logs/zeek/modbus.log", "/logs/zeek/dnp3.log",
+    "/logs/zeek/s7comm.log", "/logs/zeek/s7comm_plus.log", "/logs/zeek/cotp.log",
+    "/logs/zeek/bacnet.log", "/logs/zeek/bacnet_discovery.log", "/logs/zeek/bacnet_property.log",
+    "/logs/zeek/enip.log", "/logs/zeek/cip.log", "/logs/zeek/cip_identity.log", "/logs/zeek/cip_io.log"
+]
+read_from = "end"
+glob_minimum_cooldown_ms = 100
+
+[transforms.zeek_proto_json]
+type = "remap"
+inputs = ["zeek_proto"]
+source = '''
+f = string(.file) ?? ""
+parsed, err = parse_json(.message)
+if err == null { . = parsed; .source = "zeek"; .log_type = replace(replace(f, "/logs/zeek/", ""), ".log", "") } else { abort }
+'''
+
 [transforms.stamp_local]
 type = "remap"
-inputs = ["suricata_json", "zeek_json", "zeek_http_json", "zeek_dns_json", "zeek_ssl_json", "zeek_files_json", "zeek_dhcp_json", "zeek_weird_json", "zeek_quic_json", "zeek_arp_json", "zeek_software_json", "zeek_ipam_json"]
+inputs = ["suricata_json", "zeek_json", "zeek_http_json", "zeek_dns_json", "zeek_ssl_json", "zeek_files_json", "zeek_dhcp_json", "zeek_weird_json", "zeek_quic_json", "zeek_arp_json", "zeek_software_json", "zeek_ipam_json", "zeek_proto_json"]
 source = '''
   .sensor_host = get_env_var("LOCAL_SENSOR_ID") ?? "local-central"
   if !exists(.tenant_id) || .tenant_id == "" {

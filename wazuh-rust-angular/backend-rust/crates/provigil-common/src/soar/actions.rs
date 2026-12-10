@@ -46,6 +46,11 @@ pub async fn execute_action(
     pb: &SoarNativePlaybook,
     ctx: &SoarContext,
 ) -> (String, String) {
+    if pb.action_type == super::flow::ACTION {
+        let (status, detail) = Box::pin(run_flow(store, pb, ctx)).await;
+        let _ = store.soar_insert_run(&run_of(pb, ctx, &status, &detail)).await;
+        return (status, detail);
+    }
     let config: Value = serde_json::from_str(&pb.action_config).unwrap_or(json!({}));
 
     let src = ctx.src_ip.as_str();
@@ -57,6 +62,11 @@ pub async fn execute_action(
     'action: {
     // the product (e.g. the SIEM with its ProVigil integrations) runs it its own way
     if let Some((ok, d)) = store.soar_product_action(pb, &config, ctx).await {
+        status = if ok { "success" } else { "failed" }.to_string();
+        detail = d;
+        break 'action;
+    }
+    if let Some((ok, d)) = super::contain::run(store, pb, &config, ctx).await {
         status = if ok { "success" } else { "failed" }.to_string();
         detail = d;
         break 'action;
@@ -125,8 +135,25 @@ pub async fn execute_action(
             }
         }
 
-        "virustotal" | "maltiverse" => {
-            // they look up file hashes / IOCs of a SIEM alert: nothing to send for a network hit
+        "virustotal" => {
+            // a network detection: the reputation of its outside address
+            let ip = if is_routable(dst) { dst } else { src };
+            if !is_routable(ip) {
+                status = "skipped".to_string();
+                detail = "verdict=none; both addresses are internal".to_string();
+                break 'action;
+            }
+            match find_integration(store, &pb.tenant_id, "virustotal", &config).await.and_then(|c| c["api_key"].as_str().filter(|k| !k.is_empty()).map(String::from)) {
+                Some(key) => match virustotal_ip(&key, ip).await {
+                    Ok(d) => { status = "success".to_string(); detail = d; }
+                    Err(e) => detail = e,
+                },
+                None => detail = "No enabled VirusTotal integration (API key)".to_string(),
+            }
+        }
+
+        "maltiverse" => {
+            // it looks up file hashes / IOCs of a SIEM alert: nothing to send for a network hit
             status = "skipped".to_string();
             detail = format!("{} needs a SIEM alert", pb.action_type);
         }
@@ -601,18 +628,79 @@ pub async fn execute_action(
 
     info!("SOAR Action [{}] for Playbook {}: {} - {}", pb.action_type, pb.name, status, detail);
 
-    let run = SoarPlaybookRun {
+    let _ = store.soar_insert_run(&run_of(pb, ctx, &status, &detail)).await;
+    (status, detail)
+}
+
+fn run_of(pb: &SoarNativePlaybook, ctx: &SoarContext, status: &str, detail: &str) -> SoarPlaybookRun {
+    SoarPlaybookRun {
         id: Uuid::new_v4().to_string(),
         playbook_id: pb.id.clone(),
         playbook_name: pb.name.clone(),
         hit_id: ctx.community_id.clone(),
-        status: status.clone(),
-        detail: detail.clone(),
+        status: status.to_string(),
+        detail: detail.to_string(),
         created_at: Utc::now().to_rfc3339(),
         tenant_id: pb.tenant_id.clone(),
-    };
-    let _ = store.soar_insert_run(&run).await;
-    (status, detail)
+    }
+}
+
+/// Runs a multi-step playbook's steps in order (flow.rs); each step is recorded as its own run.
+/// The flow's summary: "success" when no step failed.
+async fn run_flow(store: &dyn SoarStore, pb: &SoarNativePlaybook, ctx: &SoarContext) -> (String, String) {
+    let flow = super::flow::parse(&pb.action_config);
+    let mut results: Vec<(String, String)> = Vec::new();
+    for (i, step) in flow.steps.iter().enumerate() {
+        let spb = super::flow::step_playbook(pb, i, step);
+        let r = if step.action == super::flow::ACTION {
+            ("failed".to_string(), "a flow cannot run another flow".to_string())
+        } else if let Err(why) = super::flow::should_run(step, i, &results, ctx) {
+            let d = format!("not run: {why}");
+            let _ = store.soar_insert_run(&run_of(&spb, ctx, "skipped", &d)).await;
+            ("skipped".to_string(), d)
+        } else if let Err((s, d)) = store.soar_gate_step(&spb, ctx).await {
+            let _ = store.soar_insert_run(&run_of(&spb, ctx, &s, &d)).await;
+            (s, d)
+        } else {
+            execute_action(store, &spb, ctx).await
+        };
+        let stop = r.0 == "failed" && step.on_failure == "stop";
+        results.push(r);
+        if stop {
+            break;
+        }
+    }
+    let count = |s: &str| results.iter().filter(|r| r.0 == s).count();
+    let failed = count("failed");
+    let summary = format!(
+        "{} of {} steps run: {} succeeded, {} failed, {} skipped{}",
+        results.len(), flow.steps.len(), count("success"), failed, count("skipped"),
+        if results.len() < flow.steps.len() { " (stopped after a failed step)" } else { "" },
+    );
+    (if failed == 0 { "success" } else { "failed" }.to_string(), summary)
+}
+
+/// VirusTotal's verdict on an IP address (API v3): `verdict=malicious|clean; …` for flow.rs.
+async fn virustotal_ip(api_key: &str, ip: &str) -> Result<String, String> {
+    let r = Client::new()
+        .get(format!("https://www.virustotal.com/api/v3/ip_addresses/{ip}"))
+        .header("x-apikey", api_key)
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|e| format!("VirusTotal request failed: {e}"))?;
+    if !r.status().is_success() {
+        return Err(format!("VirusTotal HTTP {}", r.status()));
+    }
+    let v: Value = r.json().await.map_err(|e| format!("VirusTotal reply: {e}"))?;
+    Ok(vt_verdict(ip, &v["data"]["attributes"]["last_analysis_stats"]))
+}
+
+fn vt_verdict(ip: &str, stats: &Value) -> String {
+    let n = |k: &str| stats[k].as_u64().unwrap_or(0);
+    let total: u64 = ["malicious", "suspicious", "harmless", "undetected"].iter().map(|k| n(k)).sum();
+    let verdict = if n("malicious") > 0 { "malicious" } else { "clean" };
+    format!("verdict={verdict}; {} of {total} engines flag {ip} as malicious, {} as suspicious", n("malicious"), n("suspicious"))
 }
 
 /// The ticket a playbook opens for a hit: a SIEM alert's rule and host, or an NDR hit's flow.
@@ -675,7 +763,15 @@ async fn send_syslog(ic: &Value, ctx: &SoarContext) -> Result<String, String> {
 
 #[cfg(test)]
 mod block_ip_tests {
-    use super::block_actually_happened;
+    use super::{block_actually_happened, vt_verdict};
+
+    #[test]
+    fn virustotal_ip_verdict() {
+        let bad = serde_json::json!({"malicious": 7, "suspicious": 1, "harmless": 60, "undetected": 26});
+        assert_eq!(vt_verdict("8.8.4.4", &bad), "verdict=malicious; 7 of 94 engines flag 8.8.4.4 as malicious, 1 as suspicious");
+        assert!(crate::soar::flow::says_malicious(&vt_verdict("8.8.4.4", &bad)));
+        assert!(!crate::soar::flow::says_malicious(&vt_verdict("1.1.1.1", &serde_json::json!({"harmless": 80}))));
+    }
 
     #[test]
     fn nothing_blocking_is_never_reported_as_a_block() {

@@ -349,7 +349,7 @@ pub async fn run_ddl(c: &Client, sql: &str) -> Result<(), clickhouse::error::Err
 /// The SIEM analyst features' tables (one JSON document per row; a new
 /// `version` replaces a row): suppressions, triage state, retrospective scans,
 /// and the threat prediction history.
-pub const ANALYST_DDL: [&str; 35] = [
+pub const ANALYST_DDL: [&str; 47] = [
     // the vulnerability scanner's current results, streamed (vulnerability.rs)
     crate::vulnerability::DDL,
     // each agent's intent dossier (intent_store.rs)
@@ -390,6 +390,19 @@ pub const ANALYST_DDL: [&str; 35] = [
     // per-tenant alert e-mail settings and report schedule
     crate::alert_mail::DDL,
     crate::tenant_reports::DDL,
+    // Active Directory connector (ad.rs)
+    crate::ad::DDL[0],
+    crate::ad::DDL[1],
+    crate::asset_coverage::DDL,
+    crate::passive_vuln::DDL[0],
+    crate::passive_vuln::DDL[1],
+    crate::taxii::DDL,
+    crate::ms_activity::DDL,
+    crate::ticket_sync::DDL,
+    crate::scanner_import::DDL,
+    crate::dashboards::DDL,
+    crate::connectors::DDL,
+    crate::ueba_users::DDL,
     // each agent's latest SCA results, for the compliance audit (posture_store.rs); the
     // rest of an agent's state (inventory, FIM, rootcheck) is read from provigil-db, not copied
     crate::posture_store::DDL[0],
@@ -840,6 +853,7 @@ impl ClickHouseDb {
         let _ = run_ddl(&client, &create_threat_intel_sql).await;
         // the batches of the daemons' streams already stored: a replay skips them
         let _ = run_ddl(&client, &"CREATE TABLE IF NOT EXISTS siem_stream_marks (source LowCardinality(String), first_seq UInt64, last_seq UInt64, at DateTime DEFAULT now()) ENGINE = MergeTree ORDER BY (source, last_seq) TTL at + INTERVAL 7 DAY").await;
+        let _ = run_ddl(&client, crate::activity::DDL).await;
 
         // Remaining SIEM data tables: every tenant database gets a copy of them.
         // active responses, vulnerability detections, queued agent commands
@@ -1029,6 +1043,22 @@ impl ClickHouseDb {
             .execute()
             .await
             .map_err(|e| e.to_string())
+    }
+
+    /// Many documents in one insert.
+    pub async fn put_docs(&self, tenant_id: &str, t: DocTable, docs: &[(String, String)]) -> Result<(), String> {
+        #[derive(clickhouse::Row, serde::Serialize)]
+        struct DocRow<'a> {
+            id: &'a str,
+            doc: &'a str,
+            version: u64,
+        }
+        let version = chrono::Utc::now().timestamp_micros().max(0) as u64;
+        let mut ins = self.tenant_client(tenant_id).insert(t.name()).map_err(|e| e.to_string())?;
+        for (id, doc) in docs {
+            ins.write(&DocRow { id, doc, version }).await.map_err(|e| e.to_string())?;
+        }
+        ins.end().await.map_err(|e| e.to_string())
     }
 
     /// The latest version of every document, newest first.

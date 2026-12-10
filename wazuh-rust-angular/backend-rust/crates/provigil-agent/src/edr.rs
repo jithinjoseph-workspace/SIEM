@@ -78,6 +78,8 @@ pub struct EdrExecutor {
     pub sca_full: Arc<Mutex<HashSet<String>>>,
     /// Woken by `inventory_full`.
     pub inventory_full: Arc<Notify>,
+    /// `inventory_full` with `"now": true` ("Scan now" for this PC): sent without the splay.
+    pub inventory_now: Arc<AtomicBool>,
 }
 
 /// `isolate-host600` -> (`isolate-host`, 600).
@@ -165,6 +167,7 @@ impl EdrExecutor {
             scan_sca: Arc::new(Notify::new()),
             sca_full: Arc::default(),
             inventory_full: Arc::new(Notify::new()),
+            inventory_now: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -286,6 +289,9 @@ impl EdrExecutor {
             }
             Some("inventory_full") => {
                 info!(command_id = %id, "Full inventory requested by the manager");
+                if cmd["now"] == true {
+                    self.inventory_now.store(true, Ordering::SeqCst);
+                }
                 self.inventory_full.notify_one();
                 json!({ "command_id": id, "status": "success", "message": "Full inventory started" })
             }
@@ -444,6 +450,9 @@ mod tests {
         assert_eq!(e.execute_command(&json!({ "command_id": "2", "type": "sca_full" })).await["status"], "error");
         assert_eq!(e.execute_command(&json!({ "command_id": "3", "type": "inventory_full" })).await["status"], "success");
         tokio::time::timeout(Duration::from_secs(1), e.inventory_full.notified()).await.expect("the inventory is woken");
+        assert!(!e.inventory_now.load(Ordering::SeqCst), "the manager's own full request keeps its splay");
+        assert_eq!(e.execute_command(&json!({ "command_id": "4", "type": "inventory_full", "now": true })).await["status"], "success");
+        assert!(e.inventory_now.load(Ordering::SeqCst), "Scan now: at once");
     }
 
     #[tokio::test]

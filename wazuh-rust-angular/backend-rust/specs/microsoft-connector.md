@@ -72,3 +72,57 @@ The Entra ID app needs these application permissions, with admin consent: `Audit
 - three SigmaHQ-style Azure rules: each matches only its own log.
 
 Not yet tested against a real Microsoft tenant.
+
+## Part 2: Office 365 audit and Azure flow logs (built 2026-12-09)
+
+File: `siem-api/src/ms_activity.rs`. Page: Log Sources (`/analyst/siem-sources`).
+
+### Office 365 Management Activity API
+
+- It uses the same Entra app as part 1. The app also needs **ActivityFeed.Read** on "Office 365 Management APIs".
+- The directory id must be the GUID. A domain name is skipped, because the API wants the GUID.
+- Three content types are read every 5 minutes, with the Graph sources:
+  - `Audit.Exchange`;
+  - `Audit.SharePoint` (SharePoint and OneDrive);
+  - `Audit.General` (Teams and others).
+- The subscription is started on the first read; "already enabled" counts as fine.
+- Each read starts 2 hours before the cursor, because content arrives late. Content ids already read are skipped.
+- The API keeps 7 days and takes windows of at most 24 hours.
+- Records become events with the location `microsoft:o365_<kind>`. They are archived, searchable and run through the ProVigil rules.
+- Each source's state shows on the Log Sources page (`o365_exchange`, `o365_sharepoint`, `o365_general`).
+- Four checks raise alerts:
+
+| Rule | Level | When |
+|---|---|---|
+| 930010 | 12 | An inbox rule (`New-InboxRule` / `Set-InboxRule` with ForwardTo, RedirectTo or ForwardAsAttachmentTo) or a mailbox setting (`Set-Mailbox` ForwardingSmtpAddress / ForwardingAddress) forwards mail |
+| 930011 | 10 | Mailbox, recipient or folder permission given to someone else |
+| 930012 | 10 | One user downloads 200 or more files in one read |
+| 930013 | 8 | An anyone-with-the-link sharing link is created |
+
+Choice: these checks are in code, not in Sigma. SigmaHQ's `m365` rules cover the Defender alerts that part 1 already brings in.
+
+### Azure NSG and VNet flow logs
+
+- API: `GET|PUT /api/siem/connectors/azure-flows` (tenant admin).
+- A tenant admin adds each flow-log container with a read-and-list SAS address, which is stored sealed. The containers are `insights-logs-networksecuritygroupflowevent` and `insights-logs-flowlogflowevent`.
+- Every 10 minutes the container is listed. Blobs changed in the last 3 hours are read, and records already sent are skipped (counts are kept per blob).
+- Two kinds of flow go to `ndr_events`, with source `azure`, event `conn` and sensor `azure:<name>`:
+  - finished flows (state E, or NSG version 1 allowed), as `SF` with bytes and packets;
+  - denied flows, as `REJ`.
+- Begin and continuing tuples are skipped. The end tuple carries the totals, just as Zeek writes a connection when it closes.
+- The network detections, the network map and the reports then see cloud traffic. This needs the NDR module, because the table is NDR's.
+
+Choice: SAS rather than a storage account key. A SAS can be limited to read and list on one container, with an end date.
+
+Limit: the whole container is listed each run, because flow-log paths have no date prefix. Very large containers would need Event Grid.
+
+### Part 2 tests
+
+`ms_activity` tests in siem-api cover:
+- the forwarding and mass-download checks;
+- client IP forms;
+- NSG version 2 and VNet tuples (end and denied kept, begin and continuing skipped, records already sent skipped);
+- container listing;
+- the SAS check.
+
+Not yet tested against a real Microsoft tenant or storage account.

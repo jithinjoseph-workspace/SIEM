@@ -68,6 +68,8 @@ siem-intent-engine = { path = "../siem-intent-engine" }
 siem-deception = { path = "../siem-deception" }
 # the vulnerability report (vuln_report.rs)
 rust_xlsxwriter = "0.102"
+ldap3 = "0.11"
+pdf-extract = "0.9"
 
 [dev-dependencies]
 # the internal API tests call the router directly

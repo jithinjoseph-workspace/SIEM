@@ -1132,6 +1132,11 @@ async fn inventory_delta(id: &str, v: &Value) {
 /// [`apply_delta`], and what follows from it: a full send, or a vulnerability scan.
 async fn store_delta(wdb: &dyn DbQuery, id: &str, v: &Value) {
     let (software, same) = apply_delta(wdb, id, v).await;
+    if same == Some(true) {
+        // every count and hash matched the agent's: these lists are the PC's as of now (the
+        // console's "list from", and "Scan now" waiting for a fresh list, read this)
+        mark_synced(wdb, id, &checked_parts(v)).await;
+    }
     if same == Some(false) {
         // the full send asked for here gets its vulnerability scan, also with the same software
         LAST_SOFTWARE.lock().unwrap().get_or_insert_with(HashMap::new).remove(id);
@@ -1140,6 +1145,15 @@ async fn store_delta(wdb: &dyn DbQuery, id: &str, v: &Value) {
         let note = if schedule_rescan(id) { "vulnerability scan scheduled" } else { "joins the scan already scheduled" };
         info!("agent {id}: software changed; {note}");
     }
+}
+
+/// The software parts a delta carried (each checked against the agent's count and hash).
+fn checked_parts(v: &Value) -> Vec<&'static str> {
+    [("packages", "syscollector-packages"), ("hotfixes", "syscollector-hotfixes"), ("os", "syscollector-osinfo")]
+        .into_iter()
+        .filter(|(t, _)| v["tables"][*t].is_object())
+        .map(|(_, c)| c)
+        .collect()
 }
 
 /// Queues a full send, unless one was asked for within [`FULL_AGAIN_AFTER`].
@@ -1794,6 +1808,13 @@ mod tests {
         n["network_interfaces"][0]["addresses"][0]["address"] = json!("10.0.0.9");
         n["hardware"]["ram_free_kb"] = json!(1);
         n
+    }
+
+    #[test]
+    fn a_checked_delta_dates_the_software_parts_it_carried() {
+        let v = json!({ "tables": { "packages": { "count": 1, "hash": "x" }, "hotfixes": { "count": 0, "hash": "y" }, "processes": { "count": 3 } } });
+        assert_eq!(checked_parts(&v), vec!["syscollector-packages", "syscollector-hotfixes"]);
+        assert!(checked_parts(&json!({ "tables": {} })).is_empty());
     }
 
     #[tokio::test]

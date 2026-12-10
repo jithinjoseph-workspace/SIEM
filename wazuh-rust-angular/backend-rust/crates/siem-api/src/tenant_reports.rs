@@ -316,6 +316,131 @@ pub struct ReportData {
     /// (the two field names, rows of (value 1, value 2, alerts))
     pub breakdown: Option<([String; 2], Vec<(String, String, u64)>)>,
     pub samples: Vec<Sample>,
+    /// The network sensors' traffic (Zeek), whole tenant only; `None` without sensor data.
+    pub network: Option<Network>,
+}
+
+/// Normal traffic seen by the network sensors in the period, detections or not.
+#[derive(Default, Debug)]
+pub struct Network {
+    pub conns: u64,
+    pub bytes_out: u64,
+    pub bytes_in: u64,
+    pub hosts: u64,
+    /// (Zeek log, records)
+    pub logs: Vec<(String, u64)>,
+    /// (service, connections, bytes)
+    pub services: Vec<(String, u64, u64)>,
+    /// (internal host, bytes, connections, peers)
+    pub talkers: Vec<(String, u64, u64, u64)>,
+    /// (label, [bytes out, bytes in]) per hour or day, oldest first
+    pub trend: Vec<(String, [u64; 2])>,
+    /// (country code, bytes, connections) of outside peers
+    pub countries: Vec<(String, u64, u64)>,
+}
+
+/// The tenant's sensor traffic of the last `hours` (`None` when it has no sensor data).
+async fn network(state: &AppState, tenant: &str, hours: u32, to: DateTime<Utc>) -> Option<Network> {
+    let c = state.db.tenant_client(tenant);
+    let w = format!("source = 'agent-z' AND timestamp >= now() - INTERVAL {hours} HOUR");
+    let conn = format!("{w} AND event_type = 'conn'");
+    let (conns, bytes_out, bytes_in, hosts) = c
+        .query(&format!("SELECT count(), sum(JSONExtractUInt(raw, 'orig_bytes')), sum(JSONExtractUInt(raw, 'resp_bytes')), uniq(src_ip) FROM ndr_events WHERE {conn}"))
+        .fetch_one::<(u64, u64, u64, u64)>()
+        .await
+        .ok()?;
+    let logs = c.query(&format!("SELECT toString(event_type), count() AS n FROM ndr_events WHERE {w} GROUP BY event_type ORDER BY n DESC LIMIT 15")).fetch_all::<(String, u64)>().await.ok()?;
+    if conns == 0 && logs.is_empty() {
+        return None;
+    }
+    let services = c
+        .query(&format!("SELECT if(JSONExtractString(raw, 'service') = '', concat(toString(proto), '/', toString(dst_port)), JSONExtractString(raw, 'service')) AS s, count(), sum(JSONExtractUInt(raw, 'orig_bytes') + JSONExtractUInt(raw, 'resp_bytes')) FROM ndr_events WHERE {conn} GROUP BY s ORDER BY count() DESC LIMIT 12"))
+        .fetch_all::<(String, u64, u64)>().await.unwrap_or_default();
+    let talkers = c
+        .query(&format!("SELECT src_ip, sum(JSONExtractUInt(raw, 'orig_bytes') + JSONExtractUInt(raw, 'resp_bytes')) AS b, count(), uniq(dst_ip) FROM ndr_events WHERE {conn} AND src_ip != '' GROUP BY src_ip ORDER BY b DESC LIMIT 10"))
+        .fetch_all::<(String, u64, u64, u64)>().await.unwrap_or_default();
+    let (step, n) = if hours <= 48 { (3600u64, hours as usize) } else { (86_400u64, (hours as usize).div_ceil(24)) };
+    let now_s = to.timestamp().max(0) as u64;
+    let mut trend = vec![[0u64; 2]; n];
+    for (ago, o, i) in c
+        .query(&format!("SELECT intDiv({now_s} - toUInt64(toUnixTimestamp(timestamp)), {step}) AS ago, sum(JSONExtractUInt(raw, 'orig_bytes')), sum(JSONExtractUInt(raw, 'resp_bytes')) FROM ndr_events WHERE {conn} GROUP BY ago"))
+        .fetch_all::<(u64, u64, u64)>().await.unwrap_or_default()
+    {
+        if let Some(slot) = (ago as usize).checked_add(1).and_then(|a| n.checked_sub(a)) {
+            trend[slot] = [o, i];
+        }
+    }
+    let trend = trend
+        .into_iter()
+        .enumerate()
+        .map(|(k, b)| {
+            let start = to - ChronoDuration::seconds((step * (n - k) as u64) as i64);
+            (if step == 3600 { start.format("%H:00").to_string() } else { start.format("%d %b").to_string() }, b)
+        })
+        .collect();
+    // countries of the outside peers, placed here with GeoLite2 (the 500 busiest addresses)
+    let peers = c
+        .query(&format!("SELECT dst_ip, sum(JSONExtractUInt(raw, 'orig_bytes') + JSONExtractUInt(raw, 'resp_bytes')) AS b, count() FROM ndr_events WHERE {conn} AND dst_ip != '' AND NOT (isIPAddressInRange(dst_ip, '10.0.0.0/8') OR isIPAddressInRange(dst_ip, '172.16.0.0/12') OR isIPAddressInRange(dst_ip, '192.168.0.0/16') OR isIPAddressInRange(dst_ip, '127.0.0.0/8') OR isIPAddressInRange(dst_ip, '169.254.0.0/16') OR isIPAddressInRange(dst_ip, '224.0.0.0/4') OR position(dst_ip, ':') > 0) GROUP BY dst_ip ORDER BY b DESC LIMIT 500"))
+        .fetch_all::<(String, u64, u64)>().await.unwrap_or_default();
+    let mut by: HashMap<String, (u64, u64)> = HashMap::new();
+    for (ip, b, k) in peers {
+        let cc = crate::geomap::country_code(&ip);
+        let e = by.entry(if cc.is_empty() { "unknown".into() } else { cc }).or_default();
+        e.0 += b;
+        e.1 += k;
+    }
+    let mut countries: Vec<(String, u64, u64)> = by.into_iter().map(|(c, (b, k))| (c, b, k)).collect();
+    countries.sort_by(|a, b| b.1.cmp(&a.1));
+    countries.truncate(12);
+    Some(Network { conns, bytes_out, bytes_in, hosts, logs, services, talkers, trend, countries })
+}
+
+fn size(b: u64) -> String {
+    let units = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = b as f64;
+    let mut u = 0;
+    while v >= 1024.0 && u < units.len() - 1 {
+        v /= 1024.0;
+        u += 1;
+    }
+    if u == 0 { format!("{b} B") } else { format!("{v:.1} {}", units[u]) }
+}
+
+/// The network section of the PDF.
+fn render_network(p: &mut Pdf, net: &Network) {
+    p.heading("Network traffic seen by the sensors");
+    p.paragraph("Everything the network sensors saw in the period, whether or not anything was detected: volume, the protocols and services in use, the busiest internal hosts and where outside traffic went.");
+    p.tiles(&[
+        ("Connections", n(net.conns), ACCENT),
+        ("Sent", size(net.bytes_out), ACCENT),
+        ("Received", size(net.bytes_in), ACCENT),
+        ("Internal hosts", n(net.hosts), MUTED),
+    ]);
+    if net.trend.iter().any(|(_, b)| b[0] + b[1] > 0) {
+        p.heading("Traffic volume (MB)");
+        let mb = |v: u64| v.div_ceil(1_048_576);
+        let cols: Vec<(String, Vec<u64>)> = net.trend.iter().map(|(l, b)| (l.clone(), vec![mb(b[0]), mb(b[1])])).collect();
+        p.columns(&cols, &[ACCENT, LOW], &["Sent", "Received"]);
+    }
+    if !net.logs.is_empty() {
+        p.heading("Protocols seen (sensor records)");
+        p.bars(&net.logs.iter().map(|(l, k)| (l.clone(), *k, ACCENT)).collect::<Vec<_>>());
+    }
+    if !net.services.is_empty() {
+        p.heading("Services");
+        let rows: Vec<Vec<String>> = net.services.iter().map(|(s, k, b)| vec![s.clone(), n(*k), size(*b)]).collect();
+        p.table(&["Service", "Connections", "Volume"], &[0.5, 0.25, 0.25], &rows);
+    }
+    if !net.talkers.is_empty() {
+        p.heading("Top talkers");
+        let rows: Vec<Vec<String>> = net.talkers.iter().map(|(ip, b, k, d)| vec![ip.clone(), size(*b), n(*k), n(*d)]).collect();
+        p.table(&["Host", "Volume", "Connections", "Peers"], &[0.34, 0.22, 0.22, 0.22], &rows);
+    }
+    if !net.countries.is_empty() {
+        p.heading("Outside traffic by country");
+        let rows: Vec<Vec<String>> = net.countries.iter().map(|(c, b, k)| vec![c.clone(), size(*b), n(*k)]).collect();
+        p.table(&["Country", "Volume", "Connections"], &[0.4, 0.3, 0.3], &rows);
+    }
 }
 
 #[derive(clickhouse::Row, Deserialize)]
@@ -511,6 +636,7 @@ pub async fn gather(
     } else {
         Vec::new()
     };
+    let network = if f.is_filtered() { None } else { network(state, tenant, hours, to).await };
     let title = text(&f.title)
         .map(|t| t.chars().take(120).collect())
         .unwrap_or_else(|| "Security report".to_string());
@@ -528,6 +654,7 @@ pub async fn gather(
         vulns,
         breakdown,
         samples,
+        network,
     })
 }
 
@@ -806,6 +933,9 @@ pub fn render(d: &ReportData) -> Vec<u8> {
         }
     }
 
+    if let Some(net) = &d.network {
+        render_network(&mut p, net);
+    }
     finish_report(p, d)
 }
 
@@ -1274,6 +1404,7 @@ mod tests {
             filters: Vec::new(),
             breakdown: None,
             samples: Vec::new(),
+            network: None,
             from: t("2026-10-28T00:00:00Z"),
             to: t("2026-11-04T00:00:00Z"),
             counts,
@@ -1413,6 +1544,25 @@ mod tests {
         );
         assert!(!s.contains("(Top vulnerabilities)"));
         assert!(summary_text(&d)[0].contains("alerts matching the filters (Rule group: sshd)"));
+    }
+
+    #[test]
+    fn network_section_is_drawn_when_sensors_saw_traffic() {
+        let mut d = data();
+        assert!(!String::from_utf8_lossy(&render(&d)).contains("(Network traffic seen by the sensors)"));
+        d.network = Some(Network {
+            conns: 1200, bytes_out: 5 << 30, bytes_in: 9 << 30, hosts: 40,
+            logs: vec![("conn".into(), 1200), ("dns".into(), 800)],
+            services: vec![("ssl".into(), 700, 3 << 30)],
+            talkers: vec![("10.0.0.5".into(), 4 << 30, 300, 12)],
+            trend: (0..7).map(|i| (format!("{:02} Nov", i + 1), [i << 20, 2 << 20])).collect(),
+            countries: vec![("US".into(), 2 << 30, 400)],
+        });
+        let s = String::from_utf8_lossy(&render(&d)).into_owned();
+        for want in ["(Network traffic seen by the sensors)", "(Top talkers)", "(10.0.0.5)", "(Outside traffic by country)", "(5.0 GB)"] {
+            assert!(s.contains(want), "{want}");
+        }
+        assert_eq!(size(1536), "1.5 KB");
     }
 
     #[test]

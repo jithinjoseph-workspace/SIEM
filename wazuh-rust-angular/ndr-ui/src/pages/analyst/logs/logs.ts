@@ -27,6 +27,9 @@ export class Logs implements OnInit, OnDestroy {
   activeTab: 'logs' | 'live' = 'logs';
   timeRange: number = 24;
   exportFormat: string = 'csv';
+  /** Protocol log shown ("" = all); `applications` = protocols seen in 24 h with their counts. */
+  protocol: string = '';
+  applications: { protocol: string; count: number; sources: number; destinations: number }[] = [];
 
   TerminalIcon = Terminal;
   SearchIcon = Search;
@@ -84,6 +87,7 @@ export class Logs implements OnInit, OnDestroy {
     // Real-time new events via WebSocket
     this.subs.push(
       this.ws.events$.subscribe((event: any) => {
+        if (this.protocol && this.normalizeEventType(event.event_type) !== this.protocol) return;
         const evtTime = event.ts
           ? new Date(event.ts * 1000).toLocaleTimeString('en-US', {
               hour: '2-digit', minute: '2-digit', second: '2-digit'
@@ -110,19 +114,24 @@ export class Logs implements OnInit, OnDestroy {
 
   loadLogs() {
     this.loading = true;
-    this.api.getRecentEvents(this.timeRange).subscribe({
+    this.api.getProtocols().subscribe({
+      next: (r: any) => { this.applications = r?.applications || []; this.cdr.detectChanges(); },
+      error: () => {}
+    });
+    this.api.getRecentEvents(this.timeRange, this.protocol, this.protocol ? 200 : 50).subscribe({
       next: (data: any[]) => {
         this.logs = data.map(e => ({
           ts: new Date(e.timestamp * 1000).toLocaleTimeString('en-US', {
             hour: '2-digit', minute: '2-digit', second: '2-digit'
           }),
           proto: e.proto?.toUpperCase() || '',
-          src: e.src_ip || '',
-          dst: e.dst_ip || '',
+          src: e.src_ip ? (e.src_port ? `${e.src_ip}:${e.src_port}` : e.src_ip) : '',
+          dst: e.dst_ip ? (e.dst_port ? `${e.dst_ip}:${e.dst_port}` : e.dst_ip) : '',
           source: e.source || '',
           sensor_name: this.sensorMap.get(e.sensor_id || e.key_prefix) || e.sensor_id || e.key_prefix || 'Unknown Sensor',
           action: 'ALLOW',
           event_type: this.normalizeEventType(e.event_type),
+          detail: e.detail || '',
         }));
         this.totalCount = data.length;
         this.applyFilter();
@@ -153,7 +162,8 @@ export class Logs implements OnInit, OnDestroy {
           l.src?.toLowerCase().includes(s) ||
           l.dst?.toLowerCase().includes(s) ||
           l.proto?.toLowerCase().includes(s) ||
-          l.source?.toLowerCase().includes(s)
+          l.source?.toLowerCase().includes(s) ||
+          l.detail?.toLowerCase().includes(s)
         ).slice(0, MAX_DISPLAY);
     }
   }
@@ -169,6 +179,12 @@ export class Logs implements OnInit, OnDestroy {
   }
 
   onTimeRangeChange() {
+    this.loadLogs();
+  }
+
+  /** Shows one protocol's log ("" = all); a chip clicked again clears it. */
+  selectProtocol(p: string) {
+    this.protocol = this.protocol === p ? '' : p;
     this.loadLogs();
   }
 

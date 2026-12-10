@@ -872,6 +872,25 @@ ARPSCRIPT
 
 /opt/zeek/bin/zkg install zeek/corelight/zeek-community-id \
     --force >/dev/null 2>&1 || true
+
+# OT / ICS parsers (CISA ICSNPP): S7comm (Siemens), BACnet, EtherNet/IP + CIP. Modbus and DNP3
+# are built into Zeek. They are compiled here: best effort, a failure only warns.
+sudo apt-get install -y -qq cmake make g++ >/dev/null 2>&1 || true
+sudo /opt/zeek/bin/zkg autoconfig --force >/dev/null 2>&1 || true
+for p in icsnpp-s7comm icsnpp-bacnet icsnpp-enip; do
+    if sudo /opt/zeek/bin/zkg install --force "$p" >/dev/null 2>&1 && [ -d "$ZEEK_SITE/packages/$p" ]; then
+        echo "@load packages/$p" | sudo tee -a "$ZEEK_SITE/local.zeek" > /dev/null
+        # a script that does not parse would crash-loop Zeek: take it out again
+        if sudo /opt/zeek/bin/zeek -a local >/dev/null 2>&1; then
+            log "Agent-Z: OT parser $p added"
+        else
+            sudo sed -i "\|^@load packages/$p\$|d" "$ZEEK_SITE/local.zeek"
+            warn "Agent-Z: OT parser $p does not load on this Zeek, left out"
+        fi
+    else
+        warn "Agent-Z: OT parser $p not installed (needs github.com and a compiler)"
+    fi
+done
 log "Agent-Z configured"
 
 sudo tee /etc/logrotate.d/zeek-ndr > /dev/null << 'EOF'

@@ -299,6 +299,7 @@ fn start_collection(config: &AgentConfig, identity: &AgentIdentity, buffer: &Arc
         buffer.clone(),
         Duration::from_secs(config.inventory_interval_secs),
         edr.inventory_full.clone(),
+        edr.inventory_now.clone(),
         config.full_send_splay_secs,
     );
 

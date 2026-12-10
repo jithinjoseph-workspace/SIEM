@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
+import { AzureFlows } from './azure-flows';
+import { HistoryImport } from './history-import';
 import { LucideAngularModule, Plus, Radio, RefreshCw, CheckCircle, XCircle, AlertTriangle } from 'lucide-angular';
 
 interface SiemSource {
@@ -42,7 +44,7 @@ interface MsConnector {
 @Component({
   selector: 'app-siem-sources',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, AzureFlows, HistoryImport],
   templateUrl: './siem-sources.html',
   styleUrl: './siem-sources.css',
 })

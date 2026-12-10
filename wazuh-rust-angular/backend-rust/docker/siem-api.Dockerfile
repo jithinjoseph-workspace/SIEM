@@ -40,7 +40,7 @@ RUN cargo build --release -j ${JOBS} --target x86_64-pc-windows-gnu -p provigil-
 
 FROM debian:bookworm-slim
 # expect: the agentless monitoring scripts
-RUN apt-get update && apt-get install -y ca-certificates wget libssl3 expect && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y ca-certificates wget libssl3 expect snmp && rm -rf /var/lib/apt/lists/*
 # The manager's service user: the rules engine and agentless monitoring drop to it. Its home is
 # group provigil with set-group-ID folders, so what the root programs make there (sockets, logs)
 # is the group's too (siem-api-start sets umask 002 and fixes an older volume).

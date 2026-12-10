@@ -1,6 +1,8 @@
 pub mod actions;
 pub mod conditions;
+pub mod contain;
 pub mod firewall;
+pub mod flow;
 pub mod itsm;
 pub mod switch;
 
@@ -260,6 +262,11 @@ pub trait SoarStore: Send + Sync {
     /// `None` for the generic action in `execute_action`.
     async fn soar_product_action(&self, _pb: &SoarNativePlaybook, _config: &serde_json::Value, _ctx: &SoarContext) -> Option<(bool, String)> {
         None
+    }
+    /// Whether one step of a multi-step playbook may run now: `Err((status, detail))` holds it
+    /// back (e.g. it waits for an admin's approval), and is recorded as the step's result.
+    async fn soar_gate_step(&self, _step: &SoarNativePlaybook, _ctx: &SoarContext) -> Result<(), (String, String)> {
+        Ok(())
     }
 }
 

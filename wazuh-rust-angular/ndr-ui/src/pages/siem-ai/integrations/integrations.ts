@@ -1,0 +1,123 @@
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
+import { AuthService } from '../../../services/auth/auth';
+
+/**
+ * Integrations catalogue: every connector ProVigil ships, where it is set up, and the plugin kit
+ * for customer-built connectors (siem-api connectors.rs: GET|PUT /api/siem/connectors/custom,
+ * POST /api/siem/connectors/custom/test, POST /api/siem/connectors/custom/:id/run).
+ */
+interface Item { name: string; what: string; category: string; link: string; query?: Record<string, string> }
+
+const SOAR = '/analyst/soar', INT = { tab: 'integrations' };
+const SOURCES = '/tenant-admin/siem-sources';
+const CATALOGUE: Item[] = [
+  // data in
+  { category: 'Data sources', name: 'ProVigil agent (Windows, Linux, macOS)', what: 'Endpoint events, inventory, FIM, EDR, configuration checks', link: '/analyst/agents' },
+  { category: 'Data sources', name: 'Network sensor (Zeek, Suricata)', what: 'Every connection and 40+ protocol logs, including OT', link: '/analyst/setup' },
+  { category: 'Data sources', name: 'Syslog devices', what: 'Firewalls, switches, appliances (syslog, CEF, LEEF)', link: '/tenant-admin/syslog-devices' },
+  { category: 'Data sources', name: 'Beats, Windows Event Collector, REST', what: 'Winlogbeat / Filebeat, WEC, NXLog, any HTTP sender with an ingest key', link: SOURCES },
+  { category: 'Data sources', name: 'Microsoft 365, Entra ID, Defender', what: 'Sign-ins, audit logs, Exchange / SharePoint activity, Defender alerts', link: SOURCES },
+  { category: 'Data sources', name: 'Azure network flow logs', what: 'NSG / VNet flow logs from Azure storage', link: SOURCES },
+  { category: 'Data sources', name: 'Splunk, Elastic, QRadar history', what: 'One-off import of past Windows events', link: SOURCES },
+  { category: 'Data sources', name: 'Active Directory', what: 'Users, groups, privileged accounts, weak points', link: '/analyst/siem-identity' },
+  { category: 'Data sources', name: 'Asset inventory and users (CSV)', what: 'Your own device and user lists', link: '/analyst/siem-coverage' },
+  { category: 'Data sources', name: 'Vulnerability scanners', what: 'Nessus, Qualys, OpenVAS, Rapid7 exports', link: '/analyst/siem-coverage' },
+  // threat intel
+  { category: 'Threat intelligence', name: 'TAXII 2.1 feeds (in and out)', what: 'Read partner collections; share your indicators', link: '/analyst/siem-threat-intel' },
+  { category: 'Threat intelligence', name: 'Report import (PDF, STIX, text)', what: 'Indicators from advisories and reports', link: '/analyst/siem-threat-intel' },
+  { category: 'Threat intelligence', name: 'VirusTotal, Maltiverse', what: 'Look-ups during playbooks', link: SOAR, query: INT },
+  // response
+  { category: 'Response', name: 'EDR: Defender for Endpoint, CrowdStrike, SentinelOne', what: 'Isolate hosts, run scans', link: SOAR, query: INT },
+  { category: 'Response', name: 'NAC: Cisco ISE, Aruba ClearPass', what: 'Quarantine a device on the network', link: SOAR, query: INT },
+  { category: 'Response', name: 'Firewalls: FortiGate, PAN-OS, pfSense, OPNsense, REST', what: 'Block addresses', link: SOAR, query: INT },
+  { category: 'Response', name: 'Switches: Cisco, Aruba CX, UniFi, SNMP', what: 'Shut a switch port', link: SOAR, query: INT },
+  { category: 'Response', name: 'Cloud: AWS security groups, Azure NSG, GCP VPC', what: 'Block addresses in the cloud', link: SOAR, query: INT },
+  // collaboration
+  { category: 'Tickets & notifications', name: 'Jira, ServiceNow', what: 'Tickets from cases, status synced back', link: SOAR, query: INT },
+  { category: 'Tickets & notifications', name: 'Slack, Teams, Discord, Telegram, PagerDuty, e-mail', what: 'Alerts and case updates', link: SOAR, query: INT },
+  { category: 'Tickets & notifications', name: 'Webhook, Shuffle, syslog forward', what: 'Send alerts to any other tool', link: SOAR, query: INT },
+];
+
+@Component({
+  selector: 'app-integrations',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink],
+  templateUrl: './integrations.html',
+})
+export class Integrations implements OnInit {
+  private http = inject(HttpClient);
+  private auth = inject(AuthService);
+
+  readonly admin = this.auth.isAdmin() || this.auth.isTenantAdmin();
+  q = signal('');
+  readonly categories = [...new Set(CATALOGUE.map(i => i.category))];
+  shown = computed(() => {
+    const q = this.q().toLowerCase();
+    return CATALOGUE.filter(i => !q || (i.name + ' ' + i.what).toLowerCase().includes(q));
+  });
+  inCategory(c: string) { return this.shown().filter(i => i.category === c); }
+
+  // custom connectors
+  connectors = signal<any[]>([]);
+  editing = signal<any | null>(null);
+  error = signal('');
+  msg = signal('');
+  testResult = signal<any>(null);
+
+  ngOnInit() { this.load(); }
+
+  load() {
+    this.http.get<any>('/api/siem/connectors/custom').subscribe({
+      next: r => this.connectors.set(r.connectors || []),
+      error: () => this.connectors.set([]),
+    });
+  }
+
+  add() {
+    this.testResult.set(null);
+    this.editing.set({ name: '', enabled: true, url: 'https://', method: 'GET', body: '', headers: [{ name: 'Authorization', value: '', secret: true }],
+      records_path: '', cursor_field: '', cursor_start: '', next_page_path: '', every_minutes: 5 });
+  }
+  edit(c: any) { this.testResult.set(null); this.editing.set(structuredClone(c)); }
+
+  private saveAll(list: any[]) {
+    this.error.set(''); this.msg.set('');
+    this.http.put<any>('/api/siem/connectors/custom', { connectors: list }).subscribe({
+      next: r => { this.connectors.set(r.connectors || []); this.editing.set(null); this.msg.set('Saved'); },
+      error: e => this.error.set(e?.error?.message || 'Could not save'),
+    });
+  }
+
+  save() {
+    const c = this.editing();
+    const list = this.connectors().filter(x => x.id !== c.id);
+    this.saveAll([...list, c]);
+  }
+
+  remove(c: any) {
+    if (confirm(`Delete the connector "${c.name}"?`)) this.saveAll(this.connectors().filter(x => x.id !== c.id));
+  }
+
+  test() {
+    this.error.set(''); this.testResult.set(null);
+    this.http.post<any>('/api/siem/connectors/custom/test', this.editing()).subscribe({
+      next: r => this.testResult.set(r),
+      error: e => this.error.set(e?.error?.message || 'The test failed'),
+    });
+  }
+
+  run(c: any) {
+    this.msg.set(''); this.error.set('');
+    this.http.post<any>(`/api/siem/connectors/custom/${encodeURIComponent(c.id)}/run`, {}).subscribe({
+      next: r => { this.msg.set(r.connector.last_error ? `${c.name}: ${r.connector.last_error}` : `${c.name}: ${r.connector.last_count} records read`); this.load(); },
+      error: e => this.error.set(e?.error?.message || 'Could not run'),
+    });
+  }
+
+  when(ts: number) { return ts ? new Date(ts * 1000).toLocaleString() : 'never'; }
+  json(v: any) { return JSON.stringify(v, null, 2); }
+}

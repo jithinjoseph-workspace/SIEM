@@ -62,36 +62,36 @@ fn http() -> &'static reqwest::Client {
     C.get_or_init(|| reqwest::Client::builder().timeout(Duration::from_secs(60)).build().expect("http client"))
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     Utc::now().timestamp() as u64
 }
 
 // ───────────────────────────── configuration ─────────────────────────────
 
 #[derive(Clone, Debug, clickhouse::Row, serde::Serialize, Deserialize)]
-struct Config {
-    tenant_id: String,
-    azure_tenant: String,
-    client_id: String,
-    secret: String,
+pub(crate) struct Config {
+    pub(crate) tenant_id: String,
+    pub(crate) azure_tenant: String,
+    pub(crate) client_id: String,
+    pub(crate) secret: String,
     enabled: u8,
     updated_by: String,
     updated_at: u64,
 }
 
 #[derive(Clone, Debug, clickhouse::Row, serde::Serialize, Deserialize)]
-struct SourceState {
-    tenant_id: String,
-    source: String,
-    cursor: String,
-    last_run: u64,
-    last_ok: u64,
-    last_error: String,
-    fetched: u64,
-    updated_at: u64,
+pub(crate) struct SourceState {
+    pub(crate) tenant_id: String,
+    pub(crate) source: String,
+    pub(crate) cursor: String,
+    pub(crate) last_run: u64,
+    pub(crate) last_ok: u64,
+    pub(crate) last_error: String,
+    pub(crate) fetched: u64,
+    pub(crate) updated_at: u64,
 }
 
-async fn insert<T: clickhouse::Row + serde::Serialize>(state: &AppState, table: &str, row: &T) -> Result<(), String> {
+pub(crate) async fn insert<T: clickhouse::Row + serde::Serialize>(state: &AppState, table: &str, row: &T) -> Result<(), String> {
     let mut ins = state.db.main().insert(table).map_err(|e| e.to_string())?;
     ins.write(row).await.map_err(|e| e.to_string())?;
     ins.end().await.map_err(|e| e.to_string())
@@ -126,10 +126,15 @@ pub async fn load(state: &AppState) {
 // ───────────────────────────── Graph ─────────────────────────────
 
 async fn token(azure_tenant: &str, client_id: &str, secret: &str) -> Result<String, String> {
+    token_for(azure_tenant, client_id, secret, "https://graph.microsoft.com/.default").await
+}
+
+/// A client-credentials token for another Microsoft API (`scope` = "<resource>/.default").
+pub(crate) async fn token_for(azure_tenant: &str, client_id: &str, secret: &str, scope: &str) -> Result<String, String> {
     let url = format!("{}/{}/oauth2/v2.0/token", login_url(), azure_tenant);
     let r = http()
         .post(&url)
-        .form(&[("grant_type", "client_credentials"), ("client_id", client_id), ("client_secret", secret), ("scope", "https://graph.microsoft.com/.default")])
+        .form(&[("grant_type", "client_credentials"), ("client_id", client_id), ("client_secret", secret), ("scope", scope)])
         .send()
         .await
         .map_err(|e| format!("token request: {e}"))?;
@@ -181,7 +186,7 @@ fn first_url(path: &str, field: &str, from: DateTime<Utc>) -> String {
     format!("{}/{path}?$filter={field}%20ge%20{}&$orderby={field}%20asc&$top={PAGE}", graph_url(), graph_time(from))
 }
 
-fn parse_time(s: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_time(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s).ok().map(|t| t.with_timezone(&Utc))
 }
 
@@ -193,7 +198,7 @@ fn agent_id(tenant: &str) -> String {
     format!("ms365-{h}")
 }
 
-fn s(v: &Value) -> String {
+pub(crate) fn s(v: &Value) -> String {
     match v {
         Value::String(x) => x.clone(),
         Value::Null => String::new(),
@@ -317,7 +322,7 @@ fn defender_alert(r: &Value, agent: &str) -> siem_core::Alert {
 
 /// Ids sent in the overlap window, per (client, source).
 /// shortcut: kept in memory, so a restart can send the last LAG_MINUTES again (duplicates, never gaps); store them if that matters.
-fn seen() -> &'static Mutex<HashMap<(String, String), HashMap<String, DateTime<Utc>>>> {
+pub(crate) fn seen() -> &'static Mutex<HashMap<(String, String), HashMap<String, DateTime<Utc>>>> {
     static S: std::sync::OnceLock<Mutex<HashMap<(String, String), HashMap<String, DateTime<Utc>>>>> = std::sync::OnceLock::new();
     S.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -401,6 +406,7 @@ async fn run(state: &AppState, cfg: &Config) {
             tracing::warn!("microsoft connector state not saved: {e}");
         }
     }
+    crate::ms_activity::run_o365(state, cfg, &agent, &before).await;
 }
 
 pub fn spawn(state: AppState) {
@@ -452,7 +458,7 @@ pub async fn get_config(State(state): State<AppState>, Extension(ctx): Extension
         "enabled": c.as_ref().is_some_and(|c| c.enabled == 1),
         "agent_id": agent_id(&tenant),
         "sources": sources,
-        "permissions": ["AuditLog.Read.All", "SecurityAlert.Read.All"],
+        "permissions": ["AuditLog.Read.All", "SecurityAlert.Read.All", "ActivityFeed.Read (Office 365 Management APIs, for Exchange / SharePoint audit)"],
     }))
     .into_response()
 }

@@ -98,7 +98,11 @@ function windowsLoggingSteps(p: DeployParams): string[] {
       // Sysmon writes UTF-16 to stderr (an error under 'Stop'): drop the NULs, keep its last
       // lines as the reason of a failure
       `$eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; ` +
-      `$o = (& $exe -accepteula $op "$t\\sysmon.xml" 2>&1 | Out-String) -replace [char]0, ''; $ErrorActionPreference = $eap; ` +
+      `$o = (& $exe -accepteula $op "$t\\sysmon.xml" 2>&1 | Out-String) -replace [char]0, ''; ` +
+      // a Sysmon removed earlier can leave its event manifest registered, and -i then fails on
+      // it: -u force clears what is left, then one more try
+      `if ($LASTEXITCODE -ne 0 -and $op -eq '-i' -and $o -match 'manifest') { & $exe -u force 2>&1 | Out-Null; $o = (& $exe -accepteula -i "$t\\sysmon.xml" 2>&1 | Out-String) -replace [char]0, '' }; ` +
+      `$ErrorActionPreference = $eap; ` +
       `if ($LASTEXITCODE -ne 0) { throw "Sysmon $op exited with $($LASTEXITCODE): $((($o -split '\\r?\\n') | Where-Object { $_.Trim() } | Select-Object -Last 3) -join ' / ')" }; ` +
       `Write-Host $(if ($op -eq '-c') { 'Sysmon configuration updated' } else { 'Sysmon installed with the SIEM configuration' }) ` +
       `} finally { Remove-Item -Recurse -Force $t -ErrorAction SilentlyContinue } } ` +

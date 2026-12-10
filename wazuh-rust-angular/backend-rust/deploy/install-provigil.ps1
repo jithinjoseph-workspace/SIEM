@@ -153,7 +153,13 @@ function ApplyOptions([bool]$all) {
             $sig = Get-AuthenticodeSignature $exe
             if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw "$exe is not signed by Microsoft ($($sig.Status))" }
             $ErrorActionPreference = 'Continue'
-            & $exe -accepteula $op "$t\sysmon.xml" 2>&1 | Out-Null
+            $o = (& $exe -accepteula $op "$t\sysmon.xml" 2>&1 | Out-String) -replace [char]0, ''
+            # a Sysmon removed earlier can leave its event manifest registered, and -i then fails on it:
+            # -u force clears what is left, then one more try
+            if ($LASTEXITCODE -ne 0 -and $op -eq '-i' -and $o -match 'manifest') {
+                & $exe -u force 2>&1 | Out-Null
+                & $exe -accepteula -i "$t\sysmon.xml" 2>&1 | Out-Null
+            }
             $ErrorActionPreference = 'Stop'
             if ($LASTEXITCODE -ne 0) { throw "Sysmon $op exited with $LASTEXITCODE" }
             Log 'Sysmon installed or updated'; $added.Add('Sysmon') | Out-Null

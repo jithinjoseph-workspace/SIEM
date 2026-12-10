@@ -1121,6 +1121,10 @@
       <span class="text-xs text-on-surface-variant">Start from:</span>
       <button *ngFor="let t of starters" (click)="useStarter(t)" [title]="t.desc"
         class="text-[11px] px-2.5 py-1 rounded-md border border-white/10 bg-[#121212] text-on-surface-variant hover:text-white hover:border-primary/50 transition-colors">{{ t.name }}</button>
+      <span *ngIf="flowTemplates.length" class="w-full h-0"></span>
+      <span *ngIf="flowTemplates.length" class="text-xs text-on-surface-variant">Multi-step flows:</span>
+      <button *ngFor="let t of flowTemplates" (click)="useTemplate(t)" [title]="t.description"
+        class="text-[11px] px-2.5 py-1 rounded-md border border-primary/25 bg-[#121212] text-on-surface-variant hover:text-white hover:border-primary/60 transition-colors">{{ t.name }}</button>
     </div>
 
     <!-- Empty -->
@@ -1169,7 +1173,7 @@
             <!-- Condition -->
             <td class="px-4 py-3.5">
               <code class="text-xs font-mono text-primary/90 bg-primary/8 border border-primary/15 px-2 py-1 rounded">
-                {{ pb.cond_field }}&nbsp;{{ pb.cond_op }}&nbsp;{{ pb.cond_value }}
+                {{ pb.action_type === 'multi_step' ? flowConditions(pb) : (pb.cond_field + ' ' + pb.cond_op + ' ' + pb.cond_value) }}
               </code>
             </td>
             <!-- Action -->
@@ -1178,6 +1182,7 @@
                 <span class="int-abbr text-primary/70 text-[10px]">{{ getIntAbbr(pb.action_type) }}</span>
                 {{ pb.action_type }}
               </span>
+              <div *ngIf="pb.action_type === 'multi_step'" class="text-[11px] text-on-surface-variant/70 mt-1 font-mono">{{ flowSummary(pb) }}</div>
             </td>
             <!-- Runs -->
             <td class="px-4 py-3.5 text-right">
@@ -1904,7 +1909,7 @@
        MODAL — Playbook (Create / Edit)
   ══════════════════════════════════════════════════════════════════════════ -->
   <div *ngIf="showNewPlaybook()" class="fixed inset-0 z-40 flex items-start pt-32 justify-center pb-8 overflow-y-auto bg-black/60 backdrop-blur-sm">
-    <div class="soar-modal bg-[#121212] border border-white/10 rounded-xl w-full max-w-lg shadow-2xl">
+    <div class="soar-modal bg-[#121212] border border-white/10 rounded-xl w-full shadow-2xl" [class.max-w-lg]="pbMode === 'single'" [class.max-w-3xl]="pbMode === 'flow'">
 
       <!-- Header -->
       <div class="flex items-center justify-between px-6 py-4 border-b border-outline/10">
@@ -1930,6 +1935,96 @@
             class="soar-input w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-sm text-white outline-none focus:border-primary/50 placeholder:text-on-surface-variant/40 transition-colors"/>
         </div>
 
+        <!-- Single action or multi-step flow -->
+        <div class="flex gap-1 p-1 bg-surface-container rounded-lg w-fit" role="radiogroup" aria-label="Playbook type">
+          <button type="button" role="radio" [attr.aria-checked]="pbMode === 'single'" (click)="pbMode = 'single'"
+            [class]="'text-xs px-3 py-1.5 rounded-md ' + (pbMode === 'single' ? 'bg-primary text-black font-semibold' : 'text-on-surface-variant hover:text-white')">One action</button>
+          <button type="button" role="radio" [attr.aria-checked]="pbMode === 'flow'" (click)="pbMode = 'flow'"
+            [class]="'text-xs px-3 py-1.5 rounded-md ' + (pbMode === 'flow' ? 'bg-primary text-black font-semibold' : 'text-on-surface-variant hover:text-white')">Multi-step flow</button>
+        </div>
+
+        <!-- ── Flow: trigger conditions ── -->
+        <div *ngIf="pbMode === 'flow'" class="border border-outline/10 rounded-lg p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant">Runs when</div>
+            <select [(ngModel)]="pbMatch" aria-label="How the conditions combine"
+              class="bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs outline-none">
+              <option value="all">all conditions hold (AND)</option>
+              <option value="any">any condition holds (OR)</option>
+            </select>
+          </div>
+          <div *ngFor="let c of pbConds; let ci = index" class="flex gap-2 items-center">
+            <select [(ngModel)]="c.field" (ngModelChange)="c.op = opsFor(c.field)[0].value" aria-label="Field"
+              class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1.5 text-white text-xs outline-none">
+              <option *ngFor="let f of condFields" [value]="f.value">{{ f.label }}</option>
+            </select>
+            <select [(ngModel)]="c.op" aria-label="Operator" class="w-28 bg-surface-container border border-outline/15 rounded-lg px-2 py-1.5 text-white text-xs font-mono outline-none">
+              <option *ngFor="let op of opsFor(c.field)" [value]="op.value">{{ op.label }}</option>
+            </select>
+            <input [(ngModel)]="c.value" aria-label="Value" class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1.5 text-white text-xs font-mono outline-none"/>
+            <button type="button" (click)="pbConds.splice(ci, 1)" class="text-on-surface-variant hover:text-red-400 text-xs px-1" [attr.aria-label]="'Remove condition ' + (ci + 1)">✕</button>
+          </div>
+          <button type="button" (click)="addCond(pbConds)" class="text-xs text-primary hover:underline">+ Add condition</button>
+        </div>
+
+        <!-- ── Flow: steps ── -->
+        <div *ngIf="pbMode === 'flow'" class="border border-outline/10 rounded-lg p-4 space-y-3">
+          <div class="text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant">Steps, in order</div>
+          <ol class="space-y-2">
+            <li *ngFor="let st of pbSteps; let i = index" class="flow-step border border-outline/10 rounded-lg p-3 space-y-2 bg-[#0d0d0d]">
+              <div class="flex gap-2 items-center">
+                <span class="flow-step-num" aria-hidden="true">{{ i + 1 }}</span>
+                <select [(ngModel)]="st.action" (ngModelChange)="st.config = {}" [attr.aria-label]="'Step ' + (i + 1) + ' action'"
+                  class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1.5 text-white text-xs outline-none">
+                  <option *ngFor="let a of stepActions" [value]="a.value">{{ a.label }}</option>
+                </select>
+                <button type="button" (click)="moveStep(i, -1)" [disabled]="i === 0" class="text-on-surface-variant hover:text-white disabled:opacity-30 text-xs px-1" [attr.aria-label]="'Move step ' + (i + 1) + ' up'">↑</button>
+                <button type="button" (click)="moveStep(i, 1)" [disabled]="i === pbSteps.length - 1" class="text-on-surface-variant hover:text-white disabled:opacity-30 text-xs px-1" [attr.aria-label]="'Move step ' + (i + 1) + ' down'">↓</button>
+                <button type="button" (click)="removeStep(i)" class="text-on-surface-variant hover:text-red-400 text-xs px-1" [attr.aria-label]="'Remove step ' + (i + 1)">✕</button>
+              </div>
+              <!-- when -->
+              <div class="flex flex-wrap gap-2 items-center text-xs text-on-surface-variant pl-8">
+                <span>Run</span>
+                <select [(ngModel)]="st.when.step" [attr.aria-label]="'Step ' + (i + 1) + ' depends on'" class="bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs outline-none">
+                  <option [ngValue]="0">always</option>
+                  <option *ngFor="let n of earlierSteps(i)" [ngValue]="n">if step {{ n }}</option>
+                </select>
+                <select *ngIf="st.when.step > 0" [(ngModel)]="st.when.result" [attr.aria-label]="'Step ' + (i + 1) + ' needs result'" class="bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs outline-none">
+                  <option *ngFor="let r of stepResults" [value]="r.value">{{ r.label }}</option>
+                </select>
+                <label class="flex items-center gap-1 ml-auto"><input type="checkbox" [checked]="st.on_failure === 'stop'" (change)="st.on_failure = $any($event.target).checked ? 'stop' : ''" class="accent-red-500"/> stop the flow if it fails</label>
+              </div>
+              <div *ngFor="let c of st.when.conditions; let ci = index" class="flex gap-2 items-center pl-8">
+                <span class="text-xs text-on-surface-variant">and</span>
+                <select [(ngModel)]="c.field" (ngModelChange)="c.op = opsFor(c.field)[0].value" aria-label="Field" class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs outline-none">
+                  <option *ngFor="let f of condFields" [value]="f.value">{{ f.label }}</option>
+                </select>
+                <select [(ngModel)]="c.op" aria-label="Operator" class="w-24 bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs font-mono outline-none">
+                  <option *ngFor="let op of opsFor(c.field)" [value]="op.value">{{ op.label }}</option>
+                </select>
+                <input [(ngModel)]="c.value" aria-label="Value" class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs font-mono outline-none"/>
+                <button type="button" (click)="st.when.conditions.splice(ci, 1)" class="text-on-surface-variant hover:text-red-400 text-xs px-1" aria-label="Remove step condition">✕</button>
+              </div>
+              <!-- step settings -->
+              <div class="pl-8 flex flex-wrap gap-2 items-center">
+                <button type="button" (click)="addCond(st.when.conditions)" class="text-[11px] text-primary hover:underline">+ only when the alert…</button>
+                <input *ngIf="['slack','teams','discord','webhook'].includes(st.action)" [(ngModel)]="st.config['webhook_url']" placeholder="Webhook URL https://…" aria-label="Webhook URL"
+                  class="flex-1 min-w-[220px] bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs font-mono outline-none"/>
+                <input *ngIf="st.action === 'email'" [(ngModel)]="st.config['to_addr']" placeholder="soc@company.com" aria-label="Recipient e-mail"
+                  class="flex-1 min-w-[200px] bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs font-mono outline-none"/>
+                <label *ngIf="st.action === 'block_ip'" class="text-xs text-on-surface-variant flex items-center gap-1">for
+                  <input type="number" [(ngModel)]="st.config['duration_hours']" placeholder="24" min="1" max="720" aria-label="Block hours"
+                    class="w-16 bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs font-mono outline-none"/> hours</label>
+                <label class="text-xs text-on-surface-variant flex items-center gap-1"><input type="checkbox" [checked]="st.config['require_approval'] === true" (change)="st.config['require_approval'] = $any($event.target).checked" class="accent-violet-500"/> needs approval</label>
+                <span *ngIf="['syslog','pagerduty','shuffle','virustotal','maltiverse','jira','servicenow'].includes(st.action) && !hasIntegration(st.action)" class="text-[11px] text-amber-400">No {{ getIntName(st.action) }} integration yet</span>
+              </div>
+            </li>
+          </ol>
+          <button type="button" (click)="addStep()" class="text-xs text-primary hover:underline">+ Add step</button>
+          <p class="text-[10px] text-on-surface-variant/50">Each step is logged as its own run. A step that waits on an earlier one is skipped when that result does not match. Blocks, isolations and identity actions pass the same approval policy as single playbooks.</p>
+        </div>
+
+        <ng-container *ngIf="pbMode === 'single'">
         <!-- Trigger condition -->
         <div class="border border-outline/10 rounded-lg p-4 space-y-3">
           <div class="text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant">Trigger Condition</div>
@@ -1998,6 +2093,9 @@
               <option value="webhook">Call Custom Webhook</option>
               <option value="block_ip">Block Source IP (RST + Firewall; SIEM: the agent + firewall / cloud)</option>
               <option value="isolate_host">Isolate the Alert's Host (switch quarantine VLAN or cloud deny; SIEM)</option>
+              <option value="edr_isolate">Isolate the Host in the EDR (Defender, CrowdStrike, SentinelOne)</option>
+              <option value="nac_quarantine">Quarantine the Host in the NAC (Cisco ISE, ClearPass)</option>
+              <option value="switch_port_shutdown">Shut the Host's Switch Port (SNMP)</option>
               <option value="syslog">Forward to Syslog / SIEM</option>
               <option value="pagerduty">Trigger PagerDuty Incident</option>
               <option value="shuffle">Send to Shuffle</option>
@@ -2073,6 +2171,13 @@
             </div>
             <p class="text-[10px] text-on-surface-variant/50">Blocks will appear in the Active Blocks tab and can be revoked at any time.</p>
           </div>
+          <div *ngIf="['edr_isolate','nac_quarantine','switch_port_shutdown'].includes(pbActionType)"
+            class="text-xs text-on-surface-variant bg-surface-container border border-outline/8 px-3 py-2 rounded-lg space-y-1">
+            <div>Contains the alert's internal host (a SIEM alert: the agent's host) through your
+              {{ pbActionType === 'edr_isolate' ? 'EDR' : pbActionType === 'nac_quarantine' ? 'NAC' : 'Cisco / Generic SNMP switch' }} integration (Integrations tab).
+              Waits for an admin's approval unless the AI guardrails allow it automatically.</div>
+            <div *ngIf="pbActionType === 'switch_port_shutdown'">The port is found from the ARP and MAC tables (optional <code>arp_host</code> router); a port with more than 2 MAC addresses (an uplink) is never shut.</div>
+          </div>
           <div *ngIf="pbActionType === 'isolate_host'" class="space-y-2">
             <div>
               <label for="pb-iso-method" class="block text-[10px] text-on-surface-variant/70 mb-1">Isolate with</label>
@@ -2096,6 +2201,7 @@
             <p class="text-[10px] text-on-surface-variant/50">The host that raised the alert is isolated. It passes the AI guardrails first (protected assets, isolations per hour, evidence) and shows in the Device Isolation tab.</p>
           </div>
         </div>
+        </ng-container>
 
         <!-- Error message -->
         <div *ngIf="pbError()" class="text-xs text-red-400 bg-red-500/8 border border-red-500/15 px-3 py-2.5 rounded-lg">
@@ -2143,6 +2249,8 @@
           <div *ngFor="let group of [
             {key:'notify', label:'Notification'},
             {key:'firewall', label:'Firewall / Block'},
+            {key:'edr', label:'EDR (host isolation)'},
+            {key:'nac', label:'NAC (quarantine)'},
             {key:'switch', label:'Switch Isolation'},
             {key:'cloud', label:'Cloud Firewall'},
             {key:'ticketing', label:'Ticketing (ITSM)'},

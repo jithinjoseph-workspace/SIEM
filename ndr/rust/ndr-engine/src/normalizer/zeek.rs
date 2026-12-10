@@ -96,7 +96,9 @@ pub fn normalize_zeek(raw: &Value) -> Option<NormalizedEvent> {
         .or_else(|| {
             let p = proto.clone().or_else(|| match log_source.as_deref()? {
                 "dns" => Some("udp".to_string()),
-                "http" | "ssl" | "ssh" | "smtp" | "ftp" | "rdp" | "smb_mapping" | "smb_files" | "ntlm" => Some("tcp".to_string()),
+                "http" | "ssl" | "ssh" | "smtp" | "ftp" | "rdp" | "smb_mapping" | "smb_files" | "ntlm"
+                | "dce_rpc" | "mysql" | "socks" | "modbus" | "dnp3" | "s7comm" | "s7comm_plus" | "cotp" | "enip" => Some("tcp".to_string()),
+                "snmp" | "sip" | "radius" | "bacnet" | "bacnet_discovery" | "bacnet_property" | "cip_io" => Some("udp".to_string()),
                 _ => None,
             })?;
             let ip = |s: &Option<String>| s.as_deref()?.parse().ok();
@@ -133,6 +135,94 @@ pub fn normalize_zeek(raw: &Value) -> Option<NormalizedEvent> {
         dst_asn_org:      String::new(),
         direction:        String::new(),
     })
+}
+
+/// The fields worth showing for each protocol log (Zeek writes nested names flat, "certificate.subject";
+/// Suricata nests them, "alert.signature": both are looked up). SNMP's community string is left
+/// out on purpose: it is a password.
+const SUMMARY_FIELDS: &[(&str, &[&str])] = &[
+    ("conn", &["service", "duration", "orig_bytes", "resp_bytes", "conn_state"]),
+    ("dns", &["query", "qtype_name", "rcode_name", "answers", "dns.rrname"]),
+    ("http", &["method", "host", "uri", "status_code", "user_agent", "http.hostname", "http.url"]),
+    ("ssl", &["server_name", "version", "validation_status"]),
+    ("tls", &["tls.sni", "tls.version"]),
+    ("files", &["mime_type", "filename", "sha256"]),
+    ("fileinfo", &["fileinfo.filename", "fileinfo.sha256"]),
+    ("alert", &["alert.signature", "alert.category"]),
+    ("flow", &["app_proto", "flow.state"]),
+    ("weird", &["name", "addl"]),
+    ("dhcp", &["host_name", "assigned_addr", "mac"]),
+    ("quic", &["server_name", "version"]),
+    ("software", &["software_type", "name", "unparsed_version"]),
+    ("rdp", &["cookie", "result", "security_protocol", "client_name"]),
+    ("ssh", &["auth_success", "client", "server"]),
+    ("smb_files", &["action", "path", "name"]),
+    ("smb_mapping", &["path", "share_type"]),
+    ("kerberos", &["request_type", "client", "service", "success", "error_msg"]),
+    ("ntlm", &["domainname", "username", "hostname", "success"]),
+    ("dce_rpc", &["endpoint", "operation"]),
+    ("smtp", &["mailfrom", "rcptto", "subject"]),
+    ("ftp", &["user", "command", "arg", "reply_code"]),
+    ("x509", &["certificate.subject", "certificate.issuer", "certificate.not_valid_after"]),
+    ("notice", &["note", "msg"]),
+    ("sip", &["method", "uri", "status_msg"]),
+    ("snmp", &["version", "display_string"]),
+    ("tunnel", &["tunnel_type", "action"]),
+    ("socks", &["version", "status"]),
+    ("radius", &["username", "result"]),
+    ("mysql", &["cmd", "arg", "success"]),
+    ("pe", &["machine", "os", "subsystem"]),
+    ("modbus", &["func", "exception"]),
+    ("dnp3", &["fc_request", "fc_reply", "iin"]),
+    ("s7comm", &["rosctr_name", "function_name", "subfunction_name", "error_code"]),
+    ("s7comm_plus", &["opcode_name", "function_name"]),
+    ("cotp", &["pdu_name"]),
+    ("bacnet", &["bvlc_function", "pdu_type", "pdu_service", "result_code"]),
+    ("bacnet_discovery", &["pdu_service", "object_type", "vendor"]),
+    ("bacnet_property", &["pdu_service", "object_type", "property", "value"]),
+    ("enip", &["enip_command", "enip_status"]),
+    ("cip", &["cip_service", "cip_status", "class_name"]),
+    ("cip_identity", &["vendor_name", "product_name", "device_type_name"]),
+    ("cip_io", &["connection_id", "data_length"]),
+];
+
+/// One line with the key fields of an event of log `log` ("rdp", "kerberos", "s7comm"...):
+/// `field=value` pairs, empty and "-" values left out, at most 240 characters.
+pub fn summary(log: &str, raw: &Value) -> String {
+    let Some((_, fields)) = SUMMARY_FIELDS.iter().find(|(l, _)| *l == log) else { return String::new() };
+    let text = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(|x| x.as_str().map(String::from).unwrap_or_else(|| x.to_string())).collect::<Vec<_>>().join(","),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    let out = fields
+        .iter()
+        .filter_map(|f| {
+            let v = raw.get(*f).or_else(|| raw.pointer(&format!("/{}", f.replace('.', "/"))))?;
+            let s = text(v);
+            (!s.is_empty() && s != "-").then(|| format!("{}={s}", f.rsplit('.').next().unwrap_or(f)))
+        })
+        .collect::<Vec<_>>()
+        .join("  ");
+    out.chars().take(240).collect()
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::summary;
+    use serde_json::json;
+
+    #[test]
+    fn key_fields_of_each_protocol_flat_or_nested() {
+        assert_eq!(summary("rdp", &json!({"cookie": "admin", "result": "Success", "client_name": "-"})), "cookie=admin  result=Success");
+        assert_eq!(summary("kerberos", &json!({"request_type": "TGS", "client": "bob/CORP", "service": ["krbtgt/CORP", "x"], "success": true})), "request_type=TGS  client=bob/CORP  service=krbtgt/CORP,x  success=true");
+        assert_eq!(summary("x509", &json!({"certificate.subject": "CN=a"})), "subject=CN=a", "Zeek's flat dotted names");
+        assert_eq!(summary("alert", &json!({"alert": {"signature": "ET X", "category": "C"}})), "signature=ET X  category=C", "Suricata's nested ones");
+        assert_eq!(summary("snmp", &json!({"version": "2c", "community": "secret"})), "version=2c", "the community string is never shown");
+        assert_eq!(summary("unknown_log", &json!({"a": 1})), "");
+        assert_eq!(summary("smtp", &json!({"subject": "x".repeat(500)})).chars().count(), 240);
+    }
 }
 
 #[cfg(test)]

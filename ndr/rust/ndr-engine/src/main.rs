@@ -24,6 +24,7 @@ mod monitor;
 mod threat;
 mod triage;
 mod leader;
+mod ml;
 
 use api::{websocket::ws_handler, AppState};
 use futures_util::StreamExt;
@@ -73,6 +74,7 @@ fn soar_routes() -> Router<AppState> {
         .route("/api/soar/cases/:id/comments", get(api::get_soar_case_comments).post(api::add_soar_case_comment))
         .route("/api/soar/cases/:id/status", put(api::update_soar_case_status))
         .route("/api/soar/native/playbooks", get(api::get_native_playbooks).post(api::create_native_playbook))
+        .route("/api/soar/native/templates", get(api::get_playbook_templates))
         .route("/api/soar/native/playbooks/:id", put(api::update_native_playbook).delete(api::delete_native_playbook))
         .route("/api/soar/runs", get(api::get_soar_runs))
         .route("/api/soar/integrations/delete",post(api::delete_integration)) // legacy
@@ -819,6 +821,8 @@ if role.full_platform() {
     // so all singleton background work stays on one instance.
     if role.leader_jobs() {
         detection::multiflow::spawn(ch_storage_arc.clone(), election.clone());
+        // hourly network machine learning (isolation forest, peer groups)
+        ml::spawn(ch_storage_arc.clone(), election.clone());
     }
 
 
@@ -867,6 +871,10 @@ if role.full_platform() {
         .route("/api/events",        get(api::get_recent_events))
         .route("/api/top-ips",       get(api::get_top_ips))
         .route("/api/protocols",     get(api::get_protocols))
+        .route("/api/ml/hosts",      get(ml::get_hosts))
+        .route("/api/ml/model",      get(ml::get_model))
+        .route("/api/ml/custom-models", get(ml::custom::get_models).put(ml::custom::put_models))
+        .route("/api/ml/custom-models/preview", post(ml::custom::preview))
         .route("/api/severity",      get(api::get_severity))
         .route("/api/hits",          get(api::get_hits))
         .route("/api/entity-scores", get(api::get_entity_scores))

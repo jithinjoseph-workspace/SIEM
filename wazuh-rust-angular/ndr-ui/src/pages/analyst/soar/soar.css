@@ -1413,3 +1413,8 @@
   .case-title { font-size: 14px; max-width: 240px; }
   .soar-tabbar > button { padding-left: 18px; padding-right: 18px; }
 }
+
+/* multi-step playbook editor */
+.flow-step-num { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #000; background: var(--color-primary, #69f6b8); flex-shrink: 0; }
+.flow-step + .flow-step { position: relative; }
+.flow-step + .flow-step::before { content: ''; position: absolute; left: 22px; top: -9px; height: 8px; border-left: 2px solid rgba(105,246,184,0.35); }

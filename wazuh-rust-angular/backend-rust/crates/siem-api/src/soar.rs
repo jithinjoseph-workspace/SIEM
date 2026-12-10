@@ -21,7 +21,7 @@ use crate::tenancy::AuthCtx;
 use crate::AppState;
 
 /// Config keys that are secrets: returned empty, kept when a save leaves them empty.
-pub(crate) const SECRET_KEYS: [&str; 10] = provigil_common::secrets::INTEGRATION_SECRET_KEYS;
+pub(crate) const SECRET_KEYS: [&str; 11] = provigil_common::secrets::INTEGRATION_SECRET_KEYS;
 /// Runs of one playbook per minute; more matching alerts in that minute are not acted on.
 const MAX_RUNS_PER_MINUTE: u32 = 30;
 const CACHE_TTL: Duration = Duration::from_secs(30);
@@ -475,6 +475,11 @@ impl SoarStore for Store {
         Ok(())
     }
 
+    async fn soar_gate_step(&self, step: &SoarNativePlaybook, ctx: &SoarContext) -> Result<(), (String, String)> {
+        let alert = ctx.alert.clone().unwrap_or_default();
+        gate(self, step, ctx, &alert, &step.tenant_id).await
+    }
+
     async fn soar_product_action(
         &self,
         pb: &SoarNativePlaybook,
@@ -921,54 +926,63 @@ pub async fn run_playbooks(store: &Store, alerts: Vec<(Value, String)>) {
             if !allow_run(pb) {
                 continue;
             }
-            // high-impact actions: the policy decides first (decisions.rs). A playbook that asks
-            // for approval, and identity / mail actions, wait for an admin; blocks and
-            // isolations follow the block and isolation policy
-            if let Some(state) = &store.state {
-                let config: Value = serde_json::from_str(&pb.action_config).unwrap_or_default();
-                let required = config["require_approval"] == json!(true);
-                let identity = crate::soar_identity::ACTIONS.contains(&pb.action_type.as_str());
-                let gate = if required || identity {
-                    let target = if pb.action_type == "quarantine_email" {
-                        crate::soar_identity::alert_mails(&alert, &config).first().map(|m| format!("{} {}", m.mailbox, m.internet_message_id))
-                    } else if identity {
-                        crate::soar_identity::alert_user(&alert, &config)
-                    } else {
-                        None
-                    }
-                    .unwrap_or_else(|| alert["id"].as_str().unwrap_or("").to_string());
-                    let params = json!({ "playbook_id": pb.id, "playbook": pb.name, "alert": alert });
-                    crate::decisions::gate_action(state, &tenant, &format!("soar:{}", pb.name), &pb.action_type, &target, required, params).await
-                } else if matches!(pb.action_type.as_str(), "block_ip" | "isolate_host") {
-                    crate::decisions::gate_network(state, pb, &ctx).await
-                } else {
-                    Ok(())
+            if let Err((status, detail)) = gate(store, pb, &ctx, &alert, &tenant).await {
+                let run = SoarPlaybookRun {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    playbook_id: pb.id.clone(),
+                    playbook_name: pb.name.clone(),
+                    hit_id: ctx.community_id.clone(),
+                    status,
+                    detail,
+                    created_at: chrono::Utc::now().to_rfc3339(),
+                    tenant_id: tenant.clone(),
                 };
-                if let Err((status, detail)) = gate
-                {
-                    let run = SoarPlaybookRun {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        playbook_id: pb.id.clone(),
-                        playbook_name: pb.name.clone(),
-                        hit_id: ctx.community_id.clone(),
-                        status,
-                        detail,
-                        created_at: chrono::Utc::now().to_rfc3339(),
-                        tenant_id: tenant.clone(),
-                    };
-                    let _ = store.soar_insert_run(&run).await;
-                    continue;
-                }
+                let _ = store.soar_insert_run(&run).await;
+                continue;
             }
             ps::actions::execute_action(store, pb, &ctx).await;
         }
     }
 }
 
+/// High-impact actions: the policy decides first (decisions.rs). A playbook that asks for
+/// approval, and identity / mail actions, wait for an admin; blocks and isolations follow the
+/// block and isolation policy. Each step of a multi-step playbook passes here too
+/// (`soar_gate_step`), so a flow cannot run what a single playbook could not.
+async fn gate(store: &Store, pb: &SoarNativePlaybook, ctx: &SoarContext, alert: &Value, tenant: &str) -> Result<(), (String, String)> {
+    let Some(state) = &store.state else { return Ok(()) };
+    let config: Value = serde_json::from_str(&pb.action_config).unwrap_or_default();
+    let required = config["require_approval"] == json!(true);
+    let identity = crate::soar_identity::ACTIONS.contains(&pb.action_type.as_str());
+    // EDR / NAC / switch-port containment cuts a host off: an admin approves it unless the AI
+    // guardrails allow it automatically, like identity actions
+    let contain = ps::contain::ACTIONS.contains(&pb.action_type.as_str());
+    if required || identity || contain {
+        let target = if contain {
+            ps::contain::target(ctx, &config)
+        } else if pb.action_type == "quarantine_email" {
+            crate::soar_identity::alert_mails(alert, &config).first().map(|m| format!("{} {}", m.mailbox, m.internet_message_id))
+        } else if identity {
+            crate::soar_identity::alert_user(alert, &config)
+        } else {
+            None
+        }
+        .unwrap_or_else(|| alert["id"].as_str().unwrap_or("").to_string());
+        let params = json!({ "playbook_id": pb.id, "playbook": pb.name, "alert": alert });
+        crate::decisions::gate_action(state, tenant, &format!("soar:{}", pb.name), &pb.action_type, &target, required, params).await
+    } else if matches!(pb.action_type.as_str(), "block_ip" | "isolate_host") {
+        crate::decisions::gate_network(state, pb, ctx).await
+    } else {
+        Ok(())
+    }
+}
+
 /// Runs playbook `playbook_id` on `alert` once an admin approved it (decisions.rs): its result.
 pub(crate) async fn run_approved(state: &AppState, tenant: &str, playbook_id: &str, alert: &Value, reason: &str) -> Result<String, String> {
     let st = store(state);
-    let pb = st.playbooks(tenant).await.unwrap_or_default().into_iter().find(|p| p.id == playbook_id).ok_or("The playbook was deleted; nothing was run")?;
+    let all = st.playbooks(tenant).await.unwrap_or_default();
+    // one step of a multi-step playbook is `<playbook id>#<step>`
+    let pb = all.iter().find(|p| p.id == playbook_id).cloned().or_else(|| ps::flow::find_step(&all, playbook_id)).ok_or("The playbook was deleted; nothing was run")?;
     let ctx = context(alert, tenant);
     let (status, detail) = ps::actions::execute_action(&st, &pb, &ctx).await;
     if status == "success" { Ok(format!("{detail} ({reason})")) } else { Err(detail) }
@@ -997,6 +1011,7 @@ pub async fn create_ticket(State(state): State<AppState>, Extension(ctx): Extens
     match ps::itsm::create(kind, &ic, &ticket).await {
         Ok(c) => {
             st.soar_add_comment(&id, &ctx.username, &format!("Ticket {} opened: {}", c.key, c.url), &tenant).await;
+            crate::ticket_sync::record(&state, &tenant, &id, kind, &c.key, &c.url, p["integration_id"].as_str().unwrap_or("")).await;
             crate::case_detail::journey(&state, &tenant, &id, &ctx.username, "ticket", &format!("Ticket {} ({kind})", c.key)).await;
             Json(json!({ "status": "success", "key": c.key, "url": c.url }))
         }
@@ -1321,6 +1336,11 @@ pub async fn test_integration(
     }
 }
 
+/// `GET /api/soar/native/templates`: ready-made multi-step playbooks (flow.rs).
+pub async fn get_playbook_templates() -> Json<Value> {
+    ok_data(ps::flow::templates())
+}
+
 /// `GET /api/soar/native/playbooks`
 pub async fn get_playbooks(
     State(state): State<AppState>,
@@ -1363,6 +1383,11 @@ async fn validate_playbook(r: &PlaybookReq) -> Result<(), String> {
     .map_err(|_| "action_config must be JSON")?;
     if let Some(u) = cfg["webhook_url"].as_str().filter(|u| !u.is_empty()) {
         ps::check_url(u).await?;
+    }
+    if r.action_type == ps::flow::ACTION {
+        for u in ps::flow::webhook_urls(&ps::flow::validate(&r.action_config)?) {
+            ps::check_url(&u).await?;
+        }
     }
     Ok(())
 }

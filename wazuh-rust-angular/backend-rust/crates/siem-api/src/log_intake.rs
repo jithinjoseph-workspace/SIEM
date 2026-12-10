@@ -220,6 +220,11 @@ fn text(v: &Value) -> String {
 
 /// A Winlogbeat document (`winlog.*`), or NXLog JSON (`EventID`, `Channel`, ...). None for
 /// anything else.
+/// Whether a JSON document is a Windows event this intake reads (history_import.rs).
+pub(crate) fn is_windows_doc(doc: &Value) -> bool {
+    from_json(doc).is_some()
+}
+
 fn from_json(doc: &Value) -> Option<WinEvent> {
     if let Some(w) = doc.get("winlog").filter(|w| w.is_object()) {
         let mut data: Vec<(String, String)> = w["event_data"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), text(v))).collect()).unwrap_or_default();
@@ -385,6 +390,47 @@ fn analyse_windows(state: &AppState, src: &Source, events: Vec<WinEvent>) -> usi
     let vs: Vec<Value> = events.iter().map(|e| manager_event(e, &id, &src.name)).collect();
     tokio::spawn(crate::provigil_manager::on_events(state.clone(), vs));
     n
+}
+
+/// Windows events from another SIEM's history (history_import.rs): event XML and Winlogbeat /
+/// NXLog JSON, with their own times. Returns (events analysed, records that were not Windows events).
+pub(crate) async fn analyse_history(state: &AppState, tenant: &str, source_id: &str, name: &str, xml: &[String], docs: &[Value]) -> (usize, usize) {
+    let src = Source { tenant: tenant.to_string(), source_id: source_id.to_string(), name: name.to_string() };
+    let mut events = Vec::new();
+    let mut other = 0;
+    for x in xml {
+        let e = from_xml(x);
+        other += usize::from(e.is_empty());
+        events.extend(e);
+    }
+    for d in docs {
+        match from_json(d) {
+            Some(e) => events.push(e),
+            None => other += 1,
+        }
+    }
+    if events.is_empty() {
+        return (0, other);
+    }
+    let id = register(state, &src, "Windows (history import)");
+    let n = events.len();
+    let vs: Vec<Value> = events.iter().map(|e| manager_event(e, &id, &src.name)).collect();
+    crate::provigil_manager::on_events(state.clone(), vs).await;
+    (n, other)
+}
+
+/// Records from a custom connector (connectors.rs): Windows events take the Windows path, every
+/// other record goes through the syslog path as one JSON line (the client's parsers read it).
+pub(crate) fn analyse_records(state: &AppState, tenant: &str, source_id: &str, name: &str, docs: &[Value]) -> usize {
+    let src = Source { tenant: tenant.to_string(), source_id: source_id.to_string(), name: name.to_string() };
+    let (mut win, mut other) = (Vec::new(), Vec::new());
+    for d in docs.iter().take(MAX_DOCS) {
+        match from_json(d) {
+            Some(e) => win.push(e),
+            None => other.push(d.to_string()),
+        }
+    }
+    analyse_windows(state, &src, win) + analyse_lines(state, &src, "connector", other)
 }
 
 /// Other log lines into the syslog path (rules, the client's parsers, storage).

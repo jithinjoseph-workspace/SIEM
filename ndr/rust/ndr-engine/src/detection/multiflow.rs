@@ -59,6 +59,10 @@ const SUP_DNS_TUNNEL:     Duration = Duration::from_secs(3600);
 const SUP_TLS_CERT:       Duration = Duration::from_secs(3600);
 const SUP_PROTO_MISUSE:   Duration = Duration::from_secs(1800);
 const SUP_LARGE_EXFIL:    Duration = Duration::from_secs(3600);
+const SUP_NEW_PORT:       Duration = Duration::from_secs(86400);
+const SUP_LONG_SESSION:   Duration = Duration::from_secs(86400);
+const SUP_ODD_PORT:       Duration = Duration::from_secs(3600);
+const SUP_PROTOCOL:       Duration = Duration::from_secs(3600);
 
 // In-memory suppression cache: key = (pattern, tenant, identifier), value = Instant of last emit.
 // Wrapped in a Mutex (instead of a plain &mut passed around) because tenants are now
@@ -105,6 +109,20 @@ async fn load_suppressions_from_db(ch: &ClickhouseStorage) -> SuppressMap {
         ("abnormalhours", "abnormal-hours",         3600),
         ("nxdomain",      "nxdomain-flood",         1800),
         ("dnstunnel",     "dns-tunneling",          3600),
+        ("newport",       "new-port",               86400),
+        ("newlisten",     "new-listening-port",     86400),
+        ("longsession",   "long-session",           86400),
+        ("oddport",       "nonstandard-port",       3600),
+        ("kerberoast",    "kerberoasting",          3600),
+        ("krbbrute",      "kerberos-bruteforce",    3600),
+        ("krbenum",       "kerberos-user-enum",     3600),
+        ("ntlmspray",     "ntlm-spray",             3600),
+        ("rdpbrute",      "rdp-bruteforce",         3600),
+        ("rdpexternal",   "rdp-from-internet",      3600),
+        ("mailattach",    "risky-mail-attachment",  3600),
+        ("rat",           "remote-access-tool",     3600),
+        ("otcritical",    "ot-critical-command",    3600),
+        ("otnewcmd",      "ot-new-control-command", 3600),
     ];
 
     let tag_list = PATTERNS.iter()
@@ -301,7 +319,7 @@ fn make_cid(pattern: &str, tenant: &str, key: &str) -> String {
 
 // Look up the sensor that most recently saw src_ip for this tenant.
 // Returns empty string on miss so the hit is still written without a sensor tag.
-async fn sensor_for(ch: &ClickhouseStorage, db: &str, tenant: &str, src_ip: &str) -> String {
+pub(crate) async fn sensor_for(ch: &ClickhouseStorage, db: &str, tenant: &str, src_ip: &str) -> String {
     #[derive(Row, Serialize, Deserialize)]
     struct SRow { sensor_id: String }
     let q = format!(
@@ -362,7 +380,7 @@ async fn emit(
 // Private IP range SQL fragment for a named column.
 // Covers IPv4 RFC-1918, IPv4 loopback, IPv6 ULA (fc00::/7), IPv6 link-local (fe80::/10),
 // and IPv6 loopback (::1) so multiflow detectors work correctly on dual-stack networks.
-fn is_private(col: &str) -> String {
+pub(crate) fn is_private(col: &str) -> String {
     // ClickHouse evaluates isIPAddressInRange over the whole column block before
     // combining with other WHERE conditions (no short-circuit on `dst_ip != ''`
     // guards elsewhere in the query), so a single empty-string row throws
@@ -415,6 +433,9 @@ async fn run_tier12(ch: &ClickhouseStorage, sup: &SharedSuppressMap) {
             detect_tls_cert_anomaly(&ch2, &tenant, &sup2).await;
             detect_protocol_misuse(&ch2, &tenant, &sup2).await;
             detect_large_volume_exfil(&ch2, &tenant, &sup2).await;
+            detect_long_session(&ch2, &tenant, &sup2).await;
+            detect_nonstandard_port(&ch2, &tenant, &sup2).await;
+            detect_protocol_abuse(&ch2, &tenant, &sup2).await;
         }));
     }
     futures_util::future::join_all(handles).await;
@@ -466,7 +487,7 @@ async fn detect_credential_stuffing(ch: &ClickhouseStorage, tenant: &str, sup: &
            AND tenant_id = '{t}' AND src_ip != '' \
            AND ( \
              JSONExtractUInt(raw, 'status_code') IN (401, 403, 407, 429) \
-             OR (event_type = 'ssh'  AND JSONExtractString(raw, 'auth_success') = 'false') \
+             OR (event_type = 'ssh'  AND JSONHas(raw, 'auth_success') AND NOT JSONExtractBool(raw, 'auth_success')) \
              OR JSONExtractUInt(raw, 'reply_code') IN (530, 430, 332) \
              OR (event_type IN ('conn', 'flow') \
                  AND dst_port IN (22, 389, 445, 636, 3389, 5985, 5986)) \
@@ -759,6 +780,10 @@ async fn refresh_baselines(ch: &ClickhouseStorage, tenant: &str) {
         )
     ).await;
 
+    for (metric, q) in port_baseline_queries(&db, &t, "timestamp >= yesterday() AND timestamp < today()") {
+        baseline_compute(ch, tenant, &db, &t, metric, midnight, &q).await;
+    }
+
     tracing::info!("multiflow: baseline refresh done for {}", tenant);
 }
 
@@ -825,6 +850,10 @@ async fn bootstrap_baselines(ch: ClickhouseStorage, tenant: String) {
              GROUP BY src_ip"
         )
     ).await;
+
+    for (metric, q) in port_baseline_queries(&db, &t, "timestamp >= now() - INTERVAL 24 HOUR") {
+        baseline_compute(&ch, &tenant, &db, &t, metric, window, &q).await;
+    }
 
     tracing::info!("multiflow: baseline bootstrap done for {}", tenant);
 }
@@ -916,6 +945,7 @@ async fn run_tier3(ch: &ClickhouseStorage, sup: &SharedSuppressMap) {
             detect_volume_anomaly(&ch2, &tenant, &sup2).await;
             detect_new_external_contact(&ch2, &tenant, &sup2).await;
             detect_abnormal_hours(&ch2, &tenant, &sup2).await;
+            detect_new_ports(&ch2, &tenant, &sup2).await;
         }));
     }
     futures_util::future::join_all(handles).await;
@@ -1260,6 +1290,334 @@ async fn detect_dns_tunneling(ch: &ClickhouseStorage, tenant: &str, sup: &Shared
 }
 
 
+// ── Port and session baselines (specs/ndr-network-baselines.md) ──────────────
+
+// Ports at or above this are ephemeral (client side of a connection); never baselined.
+const EPHEMERAL: u16 = 49152;
+// Days of port history a host needs before a "new port" counts as news.
+const PORT_MATURE_DAYS: u32 = 3;
+// conn_state values where the responder answered: the port really listens.
+const ANSWERED: &str = "('S1','S2','S3','SF','RSTO','RSTR')";
+
+/// port_out: ports a host connects to. port_in: ports an internal host answers on.
+/// Both keyed by the host in src_ip, the port as text in value_s.
+fn port_baseline_queries(db: &str, t: &str, range: &str) -> [(&'static str, String); 2] {
+    let prv_src = is_private("src_ip");
+    let prv_dst = is_private("dst_ip");
+    [
+        ("port_out", format!(
+            "SELECT src_ip, toFloat64(count()) AS value_f, toString(dst_port) AS value_s \
+             FROM {db}.ndr_events \
+             WHERE {range} AND tenant_id = '{t}' AND event_type = 'conn' \
+               AND {prv_src} AND dst_port > 0 AND dst_port < {EPHEMERAL} \
+             GROUP BY src_ip, dst_port")),
+        ("port_in", format!(
+            "SELECT dst_ip AS src_ip, toFloat64(count()) AS value_f, toString(dst_port) AS value_s \
+             FROM {db}.ndr_events \
+             WHERE {range} AND tenant_id = '{t}' AND event_type = 'conn' \
+               AND {prv_dst} AND dst_port > 0 AND dst_port < {EPHEMERAL} \
+               AND JSONExtractString(raw, 'conn_state') IN {ANSWERED} \
+             GROUP BY dst_ip, dst_port")),
+    ]
+}
+
+#[derive(Row, Serialize, Deserialize)]
+struct PortRow {
+    src_ip:   String,
+    dst_ip:   String,
+    dst_port: u16,
+}
+
+/// New port per host against its own history: a port it never contacted before (LOW),
+/// and a port an internal host never answered on before (MEDIUM — a new service or a backdoor).
+pub(crate) fn new_port_queries(db: &str, t: &str) -> [(&'static str, String); 2] {
+    let prv_src = is_private("e.src_ip");
+    let prv_dst = is_private("e.dst_ip");
+    let mature = |metric: &str| format!(
+        "SELECT src_ip FROM {db}.ndr_baselines WHERE tenant_id = '{t}' AND metric = '{metric}' \
+         GROUP BY src_ip HAVING uniqExact(toDate(window_ts)) >= {PORT_MATURE_DAYS}");
+    let known = |metric: &str| format!(
+        "SELECT src_ip, value_s FROM {db}.ndr_baselines WHERE tenant_id = '{t}' AND metric = '{metric}'");
+    [
+        ("port_out", format!(
+            "SELECT e.src_ip, any(e.dst_ip) AS dst_ip, e.dst_port \
+             FROM {db}.ndr_events e \
+             WHERE e.timestamp > now() - INTERVAL 1 HOUR AND e.tenant_id = '{t}' \
+               AND e.event_type = 'conn' AND {prv_src} \
+               AND e.dst_port > 0 AND e.dst_port < {EPHEMERAL} \
+               AND e.src_ip IN ({}) \
+               AND (e.src_ip, toString(e.dst_port)) NOT IN ({}) \
+             GROUP BY e.src_ip, e.dst_port LIMIT 100", mature("port_out"), known("port_out"))),
+        ("port_in", format!(
+            "SELECT any(e.src_ip) AS src_ip, e.dst_ip, e.dst_port \
+             FROM {db}.ndr_events e \
+             WHERE e.timestamp > now() - INTERVAL 1 HOUR AND e.tenant_id = '{t}' \
+               AND e.event_type = 'conn' AND {prv_dst} \
+               AND e.dst_port > 0 AND e.dst_port < {EPHEMERAL} \
+               AND JSONExtractString(e.raw, 'conn_state') IN {ANSWERED} \
+               AND e.dst_ip IN ({}) \
+               AND (e.dst_ip, toString(e.dst_port)) NOT IN ({}) \
+             GROUP BY e.dst_ip, e.dst_port LIMIT 100", mature("port_in"), known("port_in"))),
+    ]
+}
+
+async fn detect_new_ports(ch: &ClickhouseStorage, tenant: &str, sup: &SharedSuppressMap) {
+    let db = db_for(tenant);
+    let t  = esc(tenant);
+    for (metric, q) in new_port_queries(&db, &t) {
+        let rows: Vec<PortRow> = match ch.client.query(&q).fetch_all().await {
+            Ok(r) => r,
+            Err(e) => { tracing::warn!("multiflow[new-port] {}/{}: {}", tenant, metric, e); continue; }
+        };
+        for r in rows {
+            let listen = metric == "port_in";
+            let host = if listen { &r.dst_ip } else { &r.src_ip };
+            let key = format!("{}-{}", host, r.dst_port);
+            let (pat, tag, score) = if listen { ("newlisten", "new-listening-port", 50.0) }
+                                    else      { ("newport",   "new-port",           30.0) };
+            if is_suppressed(sup, pat, tenant, &key, SUP_NEW_PORT).await { continue; }
+            tracing::info!("multiflow[{}] {}/{} port {} (not in its history)", tag, tenant, host, r.dst_port);
+            let sid = sensor_for(ch, &db, tenant, host).await;
+            emit(ch, tenant, &make_cid(pat, tenant, &key), &r.src_ip, &r.dst_ip, score,
+                vec![tag.into()], &sid).await;
+        }
+    }
+}
+
+// Long-running session: a connection to an outside address open for 8 hours or more.
+// Zeek writes conn only when the connection closes, so duration is final.
+const LONG_SESSION_SECS: f64 = 8.0 * 3600.0;
+
+#[derive(Row, Serialize, Deserialize)]
+struct LongRow {
+    src_ip:   String,
+    dst_ip:   String,
+    dst_port: u16,
+    secs:     f64,
+}
+
+async fn detect_long_session(ch: &ClickhouseStorage, tenant: &str, sup: &SharedSuppressMap) {
+    let db  = db_for(tenant);
+    let t   = esc(tenant);
+    let prv = is_private("dst_ip");
+    let q = format!(
+        "SELECT src_ip, dst_ip, dst_port, max(JSONExtractFloat(raw, 'duration')) AS secs \
+         FROM {db}.ndr_events \
+         WHERE timestamp > now() - INTERVAL 10 MINUTE AND tenant_id = '{t}' \
+           AND event_type = 'conn' AND NOT {prv} AND src_ip != '' AND dst_ip != '' \
+           AND JSONExtractFloat(raw, 'duration') >= {LONG_SESSION_SECS} \
+         GROUP BY src_ip, dst_ip, dst_port LIMIT 50");
+    let rows: Vec<LongRow> = ch.client.query(&q).fetch_all().await.unwrap_or_default();
+    for r in rows {
+        let key = format!("{}_{}", r.src_ip, r.dst_ip);
+        if is_suppressed(sup, "longsession", tenant, &key, SUP_LONG_SESSION).await { continue; }
+        tracing::info!("multiflow[long-session] {}/{} -> {}:{} open {:.1} h",
+            tenant, r.src_ip, r.dst_ip, r.dst_port, r.secs / 3600.0);
+        let sid = sensor_for(ch, &db, tenant, &r.src_ip).await;
+        emit(ch, tenant, &make_cid("longsession", tenant, &key), &r.src_ip, &r.dst_ip, 40.0,
+            vec!["long-session".into()], &sid).await;
+    }
+}
+
+/// True when `service` runs on a port that is not its usual one.
+/// Unknown services are never flagged. Web (http/ssl) only counts towards outside
+/// addresses: internal web apps on odd ports are everyday. TLS on 80 and HTTP on 443
+/// are left to detect_protocol_misuse.
+pub(crate) fn odd_port(service: &str, port: u16, external: bool) -> bool {
+    let svc = service.split(',').next().unwrap_or("").trim().to_ascii_lowercase();
+    let usual: &[u16] = match svc.as_str() {
+        "http"          => &[80, 443, 8000, 8008, 8080, 8081, 8443, 8888, 3128],
+        "ssl" | "tls"   => &[443, 80, 465, 563, 636, 853, 989, 990, 993, 995, 3269, 5061, 5986, 8443, 9443],
+        "ssh"           => &[22],
+        "dns"           => &[53, 5353, 5355],
+        "ftp"           => &[21],
+        "smtp"          => &[25, 465, 587],
+        "rdp"           => &[3389],
+        "smb"           => &[139, 445],
+        "krb" | "krb_tcp" | "kerberos" => &[88],
+        "ldap" | "ldap_tcp" => &[389, 3268],
+        "ntp"           => &[123],
+        "snmp"          => &[161, 162],
+        "mysql"         => &[3306],
+        "irc"           => &[6660, 6661, 6662, 6663, 6664, 6665, 6666, 6667, 6668, 6669, 6697],
+        "telnet"        => &[23],
+        "sip"           => &[5060, 5061],
+        _               => return false,
+    };
+    if matches!(svc.as_str(), "http" | "ssl" | "tls") && !external { return false; }
+    !usual.contains(&port)
+}
+
+#[derive(Row, Serialize, Deserialize)]
+struct SvcRow {
+    src_ip:   String,
+    dst_ip:   String,
+    dst_port: u16,
+    service:  String,
+    external: u8,
+}
+
+async fn detect_nonstandard_port(ch: &ClickhouseStorage, tenant: &str, sup: &SharedSuppressMap) {
+    let db  = db_for(tenant);
+    let t   = esc(tenant);
+    let prv = is_private("dst_ip");
+    // Zeek conn carries `service`, Suricata flow `app_proto`.
+    let q = format!(
+        "SELECT src_ip, dst_ip, dst_port, svc AS service, toUInt8(NOT {prv}) AS external \
+         FROM ( \
+           SELECT src_ip, dst_ip, dst_port, \
+                  if(JSONExtractString(raw, 'service') NOT IN ('', '-'), JSONExtractString(raw, 'service'), \
+                     JSONExtractString(raw, 'app_proto')) AS svc \
+           FROM {db}.ndr_events \
+           WHERE timestamp > now() - INTERVAL 10 MINUTE AND tenant_id = '{t}' \
+             AND event_type IN ('conn', 'flow') AND src_ip != '' AND dst_ip != '' AND dst_port > 0 \
+         ) WHERE svc NOT IN ('', '-', 'failed', 'unknown') \
+         GROUP BY src_ip, dst_ip, dst_port, service, external LIMIT 500");
+    let rows: Vec<SvcRow> = ch.client.query(&q).fetch_all().await.unwrap_or_default();
+    for r in rows {
+        if !odd_port(&r.service, r.dst_port, r.external == 1) { continue; }
+        let key = format!("{}-{}-{}", r.src_ip, r.service, r.dst_port);
+        if is_suppressed(sup, "oddport", tenant, &key, SUP_ODD_PORT).await { continue; }
+        tracing::info!("multiflow[nonstandard-port] {}/{} -> {}:{} speaks {}",
+            tenant, r.src_ip, r.dst_ip, r.dst_port, r.service);
+        let sid = sensor_for(ch, &db, tenant, &r.src_ip).await;
+        emit(ch, tenant, &make_cid("oddport", tenant, &key), &r.src_ip, &r.dst_ip, 55.0,
+            vec!["nonstandard-port".into(), "t:defense-evasion".into()], &sid).await;
+    }
+}
+
+// ── Protocol abuse on the Zeek logs of gap row 1.1 (specs/ndr-protocol-detections.md) ──────
+// SigmaHQ's Zeek rules (synced) already cover single events: SMB PsExec / secretsdump / admin
+// shares, DCE-RPC PetitPotam / PrintNightmare, Kerberos RC4 tickets, RDP public listeners. These
+// add what needs counting or history: one row per (src, dst) with a count and a detail line.
+
+/// Remote-access tools, by TLS server name or DNS query (the vendor's relay / login domains).
+pub(crate) const RAT_DOMAINS: [&str; 16] = [
+    "anydesk.com", "net.anydesk.com", "teamviewer.com", "screenconnect.com", "splashtop.com", "rustdesk.com", "atera.com",
+    "ngrok.io", "ngrok-free.app", "logmein.com", "remoteutilities.com", "getscreen.me", "supremocontrol.com",
+    "dwservice.net", "assist.zoho.com", "remotepc.com",
+];
+
+/// Attachment types that phishing uses (MIME types and file name endings).
+const RISKY_MIME: &str = "('application/x-dosexec','application/x-msdownload','application/x-executable','application/x-msi','application/vnd.ms-office.vbaProject','application/x-ms-shortcut','application/hta','application/x-iso9660-image','application/vnd.ms-cab-compressed')";
+const RISKY_EXT: &str = r"(?i)\.(exe|scr|com|pif|bat|cmd|js|jse|vbs|vbe|wsf|hta|lnk|iso|img|vhd|msi|ps1|docm|xlsm|pptm|one|cab)$";
+
+/// (pattern, tag, score, extra tags, query) per detection; `{db}` and `{t}` filled in.
+pub(crate) fn protocol_queries(db: &str, t: &str) -> Vec<(&'static str, &'static str, f32, &'static [&'static str], String)> {
+    let base = |types: &str| format!("FROM {db}.ndr_events WHERE timestamp > now() - INTERVAL 10 MINUTE AND tenant_id = '{t}' AND event_type IN ({types}) AND src_ip != ''");
+    let prv_src = is_private("src_ip");
+    let prv_dst = is_private("dst_ip");
+    let rat = RAT_DOMAINS.iter().map(|d| format!("'{d}'")).collect::<Vec<_>>().join(",");
+    let host = "lower(if(event_type = 'ssl', JSONExtractString(raw, 'server_name'), JSONExtractString(raw, 'query')))";
+    vec![
+        // many service tickets with RC4 from one client: Kerberoasting
+        ("kerberoast", "kerberoasting", 80.0, &["t:credential-access"], format!(
+            "SELECT src_ip, any(dst_ip) AS dst_ip, uniqExact(JSONExtractString(raw, 'service')) AS cnt, \
+                    concat('RC4 service tickets for ', toString(uniqExact(JSONExtractString(raw, 'service'))), ' services, e.g. ', any(JSONExtractString(raw, 'service'))) AS detail \
+             {} AND JSONExtractString(raw, 'request_type') = 'TGS' AND positionCaseInsensitive(JSONExtractString(raw, 'cipher'), 'rc4') > 0 \
+             GROUP BY src_ip HAVING cnt >= 5", base("'kerberos'"))),
+        ("krbbrute", "kerberos-bruteforce", 75.0, &["t:credential-access"], format!(
+            "SELECT src_ip, any(dst_ip) AS dst_ip, count() AS cnt, concat(toString(count()), ' wrong passwords for ', toString(uniqExact(JSONExtractString(raw, 'client'))), ' accounts') AS detail \
+             {} AND JSONExtractString(raw, 'error_msg') = 'KDC_ERR_PREAUTH_FAILED' GROUP BY src_ip HAVING cnt >= 20", base("'kerberos'"))),
+        ("krbenum", "kerberos-user-enum", 70.0, &["t:discovery"], format!(
+            "SELECT src_ip, any(dst_ip) AS dst_ip, uniqExact(JSONExtractString(raw, 'client')) AS cnt, concat(toString(uniqExact(JSONExtractString(raw, 'client'))), ' unknown account names tried') AS detail \
+             {} AND JSONExtractString(raw, 'error_msg') = 'KDC_ERR_C_PRINCIPAL_UNKNOWN' GROUP BY src_ip HAVING cnt >= 15", base("'kerberos'"))),
+        ("ntlmspray", "ntlm-spray", 75.0, &["t:credential-access"], format!(
+            "SELECT src_ip, any(dst_ip) AS dst_ip, uniqExact(JSONExtractString(raw, 'username')) AS cnt, concat('failed NTLM sign-ins for ', toString(uniqExact(JSONExtractString(raw, 'username'))), ' accounts') AS detail \
+             {} AND JSONHas(raw, 'success') AND NOT JSONExtractBool(raw, 'success') GROUP BY src_ip HAVING cnt >= 10", base("'ntlm'"))),
+        ("rdpbrute", "rdp-bruteforce", 70.0, &["t:credential-access"], format!(
+            "SELECT src_ip, dst_ip, uniqExact(JSONExtractString(raw, 'cookie')) AS cnt, concat('RDP with ', toString(uniqExact(JSONExtractString(raw, 'cookie'))), ' user names') AS detail \
+             {} AND JSONExtractString(raw, 'cookie') NOT IN ('', '-') GROUP BY src_ip, dst_ip HAVING cnt >= 5", base("'rdp'"))),
+        ("rdpexternal", "rdp-from-internet", 60.0, &["t:initial-access"], format!(
+            "SELECT src_ip, dst_ip, count() AS cnt, concat('RDP from the internet, user ', any(JSONExtractString(raw, 'cookie')), ', result ', any(JSONExtractString(raw, 'result'))) AS detail \
+             {} AND NOT {prv_src} AND {prv_dst} GROUP BY src_ip, dst_ip", base("'rdp'"))),
+        // files.log from mail (Zeek: source SMTP); the receiving side is the mail server
+        ("mailattach", "risky-mail-attachment", 70.0, &["t:initial-access", "phishing"], format!(
+            "SELECT src_ip, any(dst_ip) AS dst_ip, count() AS cnt, concat('mail attachment ', any(JSONExtractString(raw, 'filename')), ' (', any(JSONExtractString(raw, 'mime_type')), ')') AS detail \
+             {} AND upper(JSONExtractString(raw, 'source')) = 'SMTP' \
+             AND (JSONExtractString(raw, 'mime_type') IN {RISKY_MIME} OR match(JSONExtractString(raw, 'filename'), '{RISKY_EXT}')) \
+             GROUP BY src_ip", base("'files'"))),
+        ("rat", "remote-access-tool", 50.0, &["t:command-and-control"], format!(
+            "SELECT src_ip, any(dst_ip) AS dst_ip, count() AS cnt, concat('remote access tool: ', any({host})) AS detail \
+             {} AND {prv_src} AND arrayExists(d -> {host} = d OR endsWith({host}, concat('.', d)), [{rat}]) GROUP BY src_ip", base("'ssl', 'dns'"))),
+        // stop / restart / program download on a controller: always worth a look
+        ("otcritical", "ot-critical-command", 85.0, &["t:impact", "ot"], format!(
+            "SELECT src_ip, dst_ip, count() AS cnt, concat(any(event_type), ': ', any(if(event_type = 'dnp3', JSONExtractString(raw, 'fc_request'), JSONExtractString(raw, 'function_name')))) AS detail \
+             {} AND ((event_type = 'dnp3' AND JSONExtractString(raw, 'fc_request') IN ('COLD_RESTART', 'WARM_RESTART', 'STOP_APPL', 'START_APPL', 'INITIALIZE_DATA')) \
+               OR (event_type IN ('s7comm', 's7comm_plus') AND match(JSONExtractString(raw, 'function_name'), '(?i)plc stop|download|delete block|plc control'))) \
+             GROUP BY src_ip, dst_ip", base("'dnp3', 's7comm', 's7comm_plus'"))),
+        // a write / operate command from a host that sent none to that controller in the last 7 days
+        // (and only once the sensor has 3 days of that protocol: no flood on a new sensor)
+        ("otnewcmd", "ot-new-control-command", 75.0, &["t:impact", "ot"], format!(
+            "WITH cmds AS (SELECT src_ip, dst_ip, event_type, timestamp, \
+                    multiIf(event_type = 'modbus', JSONExtractString(raw, 'func'), event_type = 'dnp3', JSONExtractString(raw, 'fc_request'), JSONExtractString(raw, 'function_name')) AS cmd \
+                FROM {db}.ndr_events WHERE tenant_id = '{t}' AND timestamp > now() - INTERVAL 7 DAY AND event_type IN ('modbus', 'dnp3', 's7comm', 's7comm_plus') AND src_ip != '' \
+                AND (startsWith(upper(JSONExtractString(raw, 'func')), 'WRITE') OR JSONExtractString(raw, 'fc_request') IN ('WRITE', 'SELECT', 'OPERATE', 'DIRECT_OPERATE', 'DIRECT_OPERATE_NR') \
+                     OR match(JSONExtractString(raw, 'function_name'), '(?i)write'))) \
+             SELECT src_ip, dst_ip, count() AS cnt, concat(any(event_type), ' ', any(cmd), ' from a host that never sent it to this controller') AS detail \
+             FROM cmds WHERE timestamp > now() - INTERVAL 10 MINUTE \
+               AND (src_ip, dst_ip, event_type) NOT IN (SELECT src_ip, dst_ip, event_type FROM cmds WHERE timestamp <= now() - INTERVAL 10 MINUTE) \
+               AND event_type IN (SELECT event_type FROM {db}.ndr_events WHERE tenant_id = '{t}' AND event_type IN ('modbus', 'dnp3', 's7comm', 's7comm_plus') \
+                                  AND timestamp > now() - INTERVAL 30 DAY GROUP BY event_type HAVING min(timestamp) < now() - INTERVAL 3 DAY) \
+             GROUP BY src_ip, dst_ip")),
+    ]
+}
+
+#[derive(Row, Serialize, Deserialize)]
+struct ProtoAbuseRow {
+    src_ip: String,
+    dst_ip: String,
+    cnt:    u64,
+    detail: String,
+}
+
+async fn detect_protocol_abuse(ch: &ClickhouseStorage, tenant: &str, sup: &SharedSuppressMap) {
+    let db = db_for(tenant);
+    let t  = esc(tenant);
+    for (pat, tag, score, extra, q) in protocol_queries(&db, &t) {
+        let rows: Vec<ProtoAbuseRow> = match ch.client.query(&q).fetch_all().await {
+            Ok(r) => r,
+            Err(e) => { tracing::warn!("multiflow[{tag}] {tenant}: {e}"); continue; }
+        };
+        for r in rows {
+            let key = format!("{}-{}", r.src_ip, r.dst_ip);
+            if is_suppressed(sup, pat, tenant, &key, SUP_PROTOCOL).await { continue; }
+            tracing::info!("multiflow[{tag}] {tenant}/{} -> {}: {} ({})", r.src_ip, r.dst_ip, r.detail, r.cnt);
+            let sid = sensor_for(ch, &db, tenant, &r.src_ip).await;
+            let mut tags: Vec<String> = vec![tag.into()];
+            tags.extend(extra.iter().map(|x| x.to_string()));
+            emit(ch, tenant, &make_cid(pat, tenant, &key), &r.src_ip, &r.dst_ip, score, tags, &sid).await;
+        }
+    }
+}
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    #[test]
+    fn odd_ports() {
+        assert!(odd_port("ssh", 443, true));
+        assert!(odd_port("ssh", 2222, false));
+        assert!(!odd_port("ssh", 22, true));
+        assert!(odd_port("dns", 4444, false));
+        assert!(odd_port("ssl,http", 4443, true));       // Zeek lists several; first counts
+        assert!(!odd_port("http", 9000, false));          // internal web on odd port: normal
+        assert!(odd_port("http", 9000, true));
+        assert!(!odd_port("ssl", 80, true));              // left to protocol-misuse
+        assert!(!odd_port("dce_rpc", 49712, false));      // unknown service: never
+        assert!(odd_port("IRC", 443, true));
+    }
+
+    #[test]
+    fn port_queries_name_their_metrics() {
+        let b = port_baseline_queries("ndr_x", "x", "1");
+        assert_eq!((b[0].0, b[1].0), ("port_out", "port_in"));
+        assert!(b[1].1.contains("conn_state") && b[1].1.contains("dst_ip AS src_ip"));
+        let n = new_port_queries("ndr_x", "x");
+        assert!(n[0].1.contains("metric = 'port_out'") && n[1].1.contains("metric = 'port_in'"));
+        assert!(n[1].1.contains(&format!(">= {PORT_MATURE_DAYS}")));
+    }
+}
 #[cfg(test)]
 mod volume_tests {
     use super::*;

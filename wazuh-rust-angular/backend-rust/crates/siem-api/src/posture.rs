@@ -187,7 +187,7 @@ async fn inputs(state: &AppState, tenant: &str) -> Result<Inputs, String> {
     Ok(Inputs { alerts, load_history, vulns, sca, progression, hygiene })
 }
 
-async fn stored_days(state: &AppState, tenant: &str, days: u32) -> Vec<Day> {
+pub(crate) async fn stored_days(state: &AppState, tenant: &str, days: u32) -> Vec<Day> {
     state
         .db
         .tenant_client(tenant)

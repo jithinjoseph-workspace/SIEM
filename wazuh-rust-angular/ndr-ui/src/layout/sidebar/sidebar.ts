@@ -3,12 +3,12 @@ import { CommonModule } from '@angular/common';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import {
-  LayoutDashboard, Bell, FileText, ShieldAlert, Search,
+  LayoutDashboard, LayoutGrid, FileBarChart, Plug, Bell, FileText, ShieldAlert, Search,
   Database, Settings, Network, Zap, FolderSearch, Bot, Server,
   ChevronDown, Map as MapIcon, Shield, RotateCcw,
   ScrollText, ListChecks,
   Cpu, Bug, ShieldCheck, FileCheck, Terminal, Monitor, Globe,
-  ListFilter, EyeOff, Crosshair, Gauge, Brain, Share2, Target, Sparkles, Scale, ScanSearch, FileSearch,
+  ListFilter, EyeOff, Crosshair, Gauge, Brain, Users, Share2, Target, Sparkles, Scale, ScanSearch, FileSearch,
   LucideAngularModule
 } from 'lucide-angular';
 import { AuthService } from '../../services/auth/auth';
@@ -86,6 +86,9 @@ export class Sidebar implements OnInit, OnDestroy {
     const overviewHasSiem = this.auth.hasFeature('siem') && has('siem-dashboard');
     if (hasNdr && (has('dashboard') || overviewHasSiem)) overviewItems.push({ label: 'Overview', route: '/analyst/dashboard', icon: LayoutDashboard, permission: 'dashboard' });
     else if (overviewHasSiem) overviewItems.push({ label: 'Overview', route: '/analyst/siem-classic/console/overview', icon: LayoutDashboard, permission: 'siem-dashboard' });
+    if (overviewItems.length) overviewItems.push({ label: 'My Dashboards', route: '/analyst/dashboards', icon: LayoutGrid });
+    if (overviewItems.length) overviewItems.push({ label: 'Executive & Access', route: '/analyst/reports-center', icon: FileBarChart });
+    if (overviewItems.length) overviewItems.push({ label: 'Integrations', route: '/analyst/integrations', icon: Plug });
 
     const threatItems: NavItem[] = [];
     if (hasNdr && has('alerts')) threatItems.push({ label: 'Alerts',       route: '/analyst/alerts',     icon: Bell,    permission: 'alerts' });
@@ -96,6 +99,7 @@ export class Sidebar implements OnInit, OnDestroy {
     const networkItems: NavItem[] = [];
     if (hasNdr && has('logs'))        networkItems.push({ label: 'Network',     route: '/analyst/logs',        icon: FileText, permission: 'logs'        });
     if (hasNdr && has('network-map')) networkItems.push({ label: 'Network Map', route: '/analyst/network-map', icon: Network,  permission: 'network-map' });
+    if (hasNdr && has('alerts'))      networkItems.push({ label: 'Machine Learning', route: '/analyst/ml', icon: Brain, permission: 'alerts' });
     if (hasNdr && has('assets'))      networkItems.push({ label: 'Assets',      route: '/analyst/assets',      icon: Server,   permission: 'assets'      });
 
     const enforceItems: NavItem[] = [];
@@ -141,6 +145,7 @@ export class Sidebar implements OnInit, OnDestroy {
       respondItems.splice(2, 0, { label: 'Cases & Playbooks', route: '/analyst/soar', icon: FolderSearch, permission: 'soar' });
     const postureItems = siemGroup([
       { label: 'Agent Fleet',         route: '/analyst/agents',          icon: Server,      permission: 'siem-agents' },
+      { label: 'Asset Coverage',      route: '/analyst/siem-coverage',   icon: Monitor,     permission: 'siem-agents' },
       { label: 'Vulnerabilities',     route: '/analyst/vulnerabilities', icon: Bug,         permission: 'siem-vulnerabilities' },
       { label: 'Compliance',          route: '/analyst/compliance',      icon: ShieldCheck, permission: 'siem-compliance' },
       { label: 'File Integrity (FIM)', route: '/analyst/fim',            icon: FileCheck,   permission: 'siem-fim' },
@@ -156,6 +161,7 @@ export class Sidebar implements OnInit, OnDestroy {
     ]);
     const intelSiemItems = siemGroup([
       { label: 'Threat Intel',        route: '/analyst/siem-threat-intel',  icon: Globe,     permission: 'siem-alerts' },
+      { label: 'Identity',            route: '/analyst/siem-identity',      icon: Users,     permission: 'siem-alerts' },
       { label: 'Security Posture',    route: '/analyst/siem-posture',       icon: ShieldCheck, permission: 'siem-alerts' },
       { label: 'Threat Predictions',  route: '/analyst/siem-predictions',   icon: Crosshair, permission: 'siem-mitre' },
       { label: 'Threat Swarm',        route: '/analyst/siem-swarm',         icon: Share2,    permission: 'siem-alerts' },

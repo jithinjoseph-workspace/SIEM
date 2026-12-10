@@ -1054,13 +1054,17 @@ async fn org_memory_end_to_end() {
         let cr = crate::soar::create_case(State(st.clone()), Extension(c.clone()), Json(json!({ "title": "Rule 5710 brute force against web servers", "src_ip": "198.51.100.77", "tags": ["sshd", "T1110"], "severity": "HIGH" }))).await.0;
         let cid = cr["id"].as_str().unwrap().to_string();
         let _ = crate::soar::add_case_comment(State(st.clone()), Extension(c.clone()), Path(cid.clone()), Json(json!({ "comment": "Confirmed attack from a known botnet, blocked at the perimeter firewall" }))).await;
-        let _ = crate::soar::update_case_status(
+        // a case closes only with a verdict
+        let _ = crate::case_detail::set_disposition(State(st.clone()), Extension(c.clone()), Path(cid.clone()), Json(json!({ "disposition": "True Positive" }))).await;
+        let closed = crate::soar::update_case_status(
             State(st.clone()),
             Extension(c.clone()),
             Path(cid.clone()),
             Json(json!({ "status": "Resolved" })),
         )
-        .await;
+        .await
+        .0;
+        assert_eq!(closed["status"], "success", "{closed}");
         let sim = crate::org_memory::similar(
             State(st.clone()),
             Extension(c.clone()),

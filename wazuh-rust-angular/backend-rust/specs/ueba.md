@@ -165,3 +165,21 @@ retention configurable.
   https://www.exabeam.com/ueba/behavioral-profiling/
 - Splunk UBA: https://help.splunk.com/en/security-offerings/splunk-user-behavior-analytics/use-splunk-user-behavior-analytics/5.4.3/splunk-uba-models
 - Elastic entity analytics: https://www.elastic.co/docs/solutions/security/advanced-entity-analytics/overview
+
+## User analytics
+
+Code: `siem-api/src/ueba_users.rs`. Console: the Identity page, tabs All users, Privileged sessions and Live activity.
+
+- **Profiles**: every hour, each account gets 12 numbers from its last 7 days of Windows security events: logons, failed logons, computers, source addresses, remote desktop logons, network logons, night share, weekend share, admin-rights uses (4672), explicit credentials (4648), processes (4688) and account changes. Machine accounts and built-in accounts are left out, and an account needs 5 or more events.
+- **Models**: the same algorithms as the NDR host models, now shared in `provigil_common::ml`.
+  - An isolation forest scores how unusual each user is among all users.
+  - k-means, with k chosen by silhouette, forms peer groups. A user far from its group is a peer outlier. A user in a group of fewer than 5 is measured against the nearest real group.
+  - At least 20 users are needed.
+- **Storage**: `siem_user_scores`, kept 30 days.
+- **Alert 930007** (level 8): a user who is unusual or a peer outlier, and has a reason (a feature 3 or more robust standard deviations above the typical user). Raised at most once a day per user.
+- **APIs**:
+  - `GET /api/v1/ueba/all-users`: every user ranked by risk, the larger of the behaviour score and the alert risk. Gives department, title, peer group and reasons. AD users with no activity are listed last.
+  - `GET /api/v1/ueba/sessions?days=&user=&all=`: logon (4624) to logoff (4634 / 4647) on the same computer and logon ID, with the logon type, the address, and admin rights (4672). Covers privileged accounts by default.
+  - `GET /api/v1/ueba/activity?minutes=&user=`: users' sign-ins, failures, sign-outs, admin rights, processes and account changes, newest first. The console refreshes it every 10 seconds.
+
+Tested: a unit test (40 ordinary users and one outlier; session building). The feature and event SQL was run on real Windows events in ClickHouse.

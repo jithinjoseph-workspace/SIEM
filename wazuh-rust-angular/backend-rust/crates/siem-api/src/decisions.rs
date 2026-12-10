@@ -157,7 +157,8 @@ pub async fn is_protected_account(state: &AppState, tenant: &str, user: &str) ->
 /// `required` forces approval. Ok = run now; Err((run status, detail)).
 pub async fn gate_action(state: &AppState, tenant: &str, by: &str, action: &str, target: &str, required: bool, params: Value) -> Result<(), (String, String)> {
     let loaded = settings(state, tenant).await;
-    let identity = crate::soar_identity::ACTIONS.contains(&action) || action.ends_with("_user");
+    // EDR / NAC / switch-port containment waits for approval like identity actions (unless automatic)
+    let identity = crate::soar_identity::ACTIONS.contains(&action) || action.ends_with("_user") || provigil_common::soar::contain::ACTIONS.contains(&action);
     let mut f = Facts::new();
     f.insert("target.protected_account".into(), fact(Val::Bool(identity && loaded.as_ref().is_none_or(|s| account_protected(s, target))), Origin::Symbolic, "built-in accounts and the client's protected list"));
     let auto = loaded.as_ref().is_some_and(|s| s.auto_identity_actions);

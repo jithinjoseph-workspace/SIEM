@@ -1,0 +1,220 @@
+<div class="p-6 w-full max-w-[1720px] mx-auto space-y-5 text-slate-200">
+  <div class="pb-4 border-b border-slate-800/80">
+    <h1 class="text-2xl font-bold text-white">Identity</h1>
+    <p class="text-xs text-slate-400 mt-1">Users ranked by risk and by how they behave, their sessions and what they do now; the Active Directory weak points; the directory itself.</p>
+  </div>
+
+  <div class="flex gap-2" role="tablist">
+    <button *ngFor="let t of [['users','Risky users'],['all','All users'],['sessions','Privileged sessions'],['live','Live activity'],['report','AD security report'],['directory','Directory'],['settings','AD connection']]"
+      role="tab" [attr.aria-selected]="tab() === t[0]" (click)="show($any(t[0]))"
+      class="px-3 py-1.5 rounded-lg text-xs font-semibold border"
+      [ngClass]="tab() === t[0] ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'border-slate-700 text-slate-400 hover:text-slate-200'">{{ t[1] }}</button>
+  </div>
+
+  <div *ngIf="error()" class="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-sm" role="alert">{{ error() }}</div>
+  <div *ngIf="busy()" class="text-xs text-slate-500">Loading…</div>
+
+  <!-- Risky users -->
+  <section *ngIf="tab() === 'users'" class="space-y-3">
+    <label class="text-xs text-slate-400">Days
+      <select [(ngModel)]="days" (change)="loadUsers()" class="ml-2 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+        <option [ngValue]="1">1</option><option [ngValue]="7">7</option><option [ngValue]="30">30</option>
+      </select>
+    </label>
+    <div *ngIf="!busy() && !users().length" class="text-sm text-slate-500">No alerts name a user in this period.</div>
+    <table *ngIf="users().length" class="w-full text-sm">
+      <thead class="text-xs text-slate-500 text-left"><tr>
+        <th class="py-2">User</th><th>Risk</th><th>Alerts</th><th>Highest level</th><th>Why</th>
+      </tr></thead>
+      <tbody>
+        <tr *ngFor="let u of users()" class="border-t border-slate-800 align-top">
+          <td class="py-2 font-mono">{{ u.user }}
+            <span *ngIf="u.privileged" class="ml-1 px-1.5 rounded text-[10px] bg-red-500/20 text-red-300">privileged</span>
+            <span *ngIf="u.executive" class="ml-1 px-1.5 rounded text-[10px] bg-violet-500/20 text-violet-300">executive</span>
+            <span *ngIf="!u.enabled" class="ml-1 px-1.5 rounded text-[10px] bg-slate-600/40 text-slate-300">disabled</span>
+          </td>
+          <td class="font-bold" [ngClass]="riskClass(u.risk)">{{ u.risk | number:'1.0-0' }}</td>
+          <td>{{ u.alerts }}</td>
+          <td>{{ u.max_level }}</td>
+          <td class="text-xs text-slate-400"><div *ngFor="let r of u.reasons">{{ r }}</div></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- All users: behaviour (isolation forest, peer groups) and alerts -->
+  <section *ngIf="tab() === 'all'" class="space-y-3">
+    <div class="flex flex-wrap gap-3 items-end">
+      <label class="text-xs text-slate-400">Search <input [ngModel]="allQ()" (ngModelChange)="allQ.set($event)" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+      <label class="text-sm flex items-center gap-1"><input type="checkbox" [ngModel]="onlyFlagged()" (ngModelChange)="onlyFlagged.set($event)" /> Unusual behaviour only</label>
+      <span class="text-xs text-slate-500">{{ allUsers().length }} users · {{ allMeta().groups || 0 }} peer groups · behaviour scored {{ allMeta().scored_at ? time(allMeta().scored_at * 1000) : 'not yet (needs 20 active users)' }}</span>
+    </div>
+    <table *ngIf="shownUsers().length" class="w-full text-sm">
+      <thead class="text-xs text-slate-500 text-left"><tr>
+        <th class="py-2">User</th><th>Department</th><th class="text-right">Risk</th><th class="text-right">Behaviour</th><th class="text-right">Alert risk</th><th>Peer group</th><th>Why</th><th></th>
+      </tr></thead>
+      <tbody>
+        <tr *ngFor="let u of shownUsers()" class="border-t border-slate-800 align-top">
+          <td class="py-2 font-mono">{{ u.user }}
+            <span *ngIf="u.flagged" class="ml-1 px-1.5 rounded text-[10px] bg-amber-500/20 text-amber-300">unusual</span>
+            <span *ngIf="u.privileged" class="ml-1 px-1.5 rounded text-[10px] bg-red-500/20 text-red-300">privileged</span>
+            <span *ngIf="u.enabled === false" class="ml-1 px-1.5 rounded text-[10px] bg-slate-600/40 text-slate-300">disabled</span>
+            <span *ngIf="!u.active" class="ml-1 px-1.5 rounded text-[10px] bg-slate-700/60 text-slate-400">no activity</span>
+          </td>
+          <td class="text-xs">{{ u.department }}<div class="text-slate-500">{{ u.title }}</div></td>
+          <td class="text-right font-bold" [ngClass]="riskClass(u.risk)">{{ u.risk | number:'1.0-0' }}</td>
+          <td class="text-right tabular-nums">{{ u.behaviour | number:'1.0-0' }}</td>
+          <td class="text-right tabular-nums">{{ u.alert_risk | number:'1.0-0' }}</td>
+          <td class="text-xs">{{ u.peer_group ?? '' }}<span *ngIf="u.peer_ratio != null" class="text-slate-500"> ({{ u.peer_ratio | number:'1.1-1' }}×)</span></td>
+          <td class="text-xs text-slate-400"><div *ngFor="let r of u.reasons">{{ r }}</div></td>
+          <td class="text-right whitespace-nowrap">
+            <button class="text-xs px-1 text-cyan-400" (click)="sessionsOf(u.user)">sessions</button>
+            <button class="text-xs px-1 text-cyan-400" (click)="watch(u.user)">live</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- Privileged sessions -->
+  <section *ngIf="tab() === 'sessions'" class="space-y-3">
+    <div class="flex flex-wrap gap-3 items-end">
+      <label class="text-xs text-slate-400">Days
+        <select [(ngModel)]="sessDays" (change)="loadSessions()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+          <option [ngValue]="1">1</option><option [ngValue]="3">3</option><option [ngValue]="7">7</option>
+        </select></label>
+      <label class="text-xs text-slate-400">User (empty: every privileged account)
+        <input [(ngModel)]="sessUser" (keyup.enter)="loadSessions()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+      <label class="text-sm flex items-center gap-1"><input type="checkbox" [(ngModel)]="sessAll" (change)="loadSessions()" /> All accounts</label>
+      <button class="px-3 py-1.5 rounded border border-slate-700 text-sm" (click)="loadSessions()">Show</button>
+    </div>
+    <div *ngIf="sessionNote()" class="text-sm text-slate-400">{{ sessionNote() }}</div>
+    <table *ngIf="sessions().length" class="w-full text-sm">
+      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">User</th><th>Computer</th><th>How</th><th>From</th><th>Start</th><th>End</th><th>Length</th><th>Admin rights</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let s of sessions()" class="border-t border-slate-800">
+          <td class="py-1.5 font-mono">{{ s.user }} <span *ngIf="s.privileged_account" class="ml-1 px-1.5 rounded text-[10px] bg-red-500/20 text-red-300">privileged</span></td>
+          <td class="font-mono text-xs">{{ s.computer }}</td><td class="text-xs">{{ s.type }}</td><td class="text-xs">{{ s.address }}</td>
+          <td class="text-xs whitespace-nowrap">{{ time(s.start) }}</td>
+          <td class="text-xs whitespace-nowrap">{{ s.end ? time(s.end) : 'still open' }}</td>
+          <td class="text-xs">{{ dur(s.minutes) }}</td>
+          <td class="text-xs" [ngClass]="s.admin_rights ? 'text-amber-300' : 'text-slate-500'">{{ s.admin_rights ? 'yes' : 'no' }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <div *ngIf="!busy() && !sessions().length && !sessionNote()" class="text-sm text-slate-500">No sessions in this period.</div>
+  </section>
+
+  <!-- Live activity, refreshed every 10 seconds -->
+  <section *ngIf="tab() === 'live'" class="space-y-3">
+    <div class="flex flex-wrap gap-3 items-end">
+      <label class="text-xs text-slate-400">User (empty: everyone)
+        <input [(ngModel)]="liveUser" (keyup.enter)="loadLive()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+      <label class="text-xs text-slate-400">Last
+        <select [(ngModel)]="liveMinutes" (change)="loadLive()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+          <option [ngValue]="5">5 minutes</option><option [ngValue]="15">15 minutes</option><option [ngValue]="60">1 hour</option><option [ngValue]="1440">24 hours</option>
+        </select></label>
+      <span class="text-xs text-slate-500">Refreshes every 10 seconds.</span>
+    </div>
+    <table *ngIf="live().length" class="w-full text-sm" aria-live="off">
+      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">Time</th><th>User</th><th>Computer</th><th>What</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let e of live()" class="border-t border-slate-800">
+          <td class="py-1 text-xs whitespace-nowrap">{{ time(e.at) }}</td>
+          <td class="font-mono">{{ e.user }} <span *ngIf="e.privileged_account" class="ml-1 px-1.5 rounded text-[10px] bg-red-500/20 text-red-300">privileged</span></td>
+          <td class="font-mono text-xs">{{ e.computer }}</td>
+          <td class="text-xs" [ngClass]="e.event === '4625' || e.event === '4740' ? 'text-amber-300' : ''">{{ e.what }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <div *ngIf="!live().length" class="text-sm text-slate-500">No user activity in this period.</div>
+  </section>
+
+  <!-- AD security report -->
+  <section *ngIf="tab() === 'report' && report() as r" class="space-y-4">
+    <div *ngIf="!r.configured" class="text-sm text-slate-400">Active Directory is not connected yet. Set it up on the AD connection tab.</div>
+    <div *ngIf="r.configured" class="text-xs text-slate-500">Last read {{ when(r.last_sync) }}<span *ngIf="r.last_error" class="text-red-400"> · {{ r.last_error }}</span></div>
+    <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
+      <div *ngFor="let k of ['users','computers','privileged','service','executive','disabled']" class="p-3 rounded-lg bg-slate-900/60 border border-slate-800">
+        <div class="text-[11px] uppercase text-slate-500">{{ k }}</div>
+        <div class="text-xl font-bold text-white">{{ r.summary?.[k] ?? 0 }}</div>
+      </div>
+    </div>
+    <div *ngIf="r.configured && !r.findings?.length" class="text-sm text-emerald-400">No weak points found.</div>
+    <div *ngFor="let f of r.findings" class="rounded-lg border border-slate-800 bg-slate-900/40">
+      <button class="w-full flex items-center gap-3 p-3 text-left" (click)="openFinding.set(openFinding() === f.id ? null : f.id)" [attr.aria-expanded]="openFinding() === f.id">
+        <span class="px-2 py-0.5 rounded text-[10px] uppercase font-semibold" [ngClass]="sevClass(f.severity)">{{ f.severity }}</span>
+        <span class="flex-1 font-semibold">{{ f.title }}</span>
+        <span class="text-slate-400 text-sm">{{ f.count }}</span>
+      </button>
+      <div *ngIf="openFinding() === f.id" class="px-3 pb-3 text-sm space-y-2">
+        <p class="text-slate-300"><b>Why it matters:</b> {{ f.why }}</p>
+        <p class="text-slate-300"><b>Fix:</b> {{ f.fix }}</p>
+        <div class="flex flex-wrap gap-1"><span *ngFor="let o of f.objects" class="px-1.5 rounded bg-slate-800 font-mono text-xs">{{ o }}</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Directory -->
+  <section *ngIf="tab() === 'directory'" class="space-y-3">
+    <form class="flex flex-wrap gap-2 items-end" (ngSubmit)="loadObjects()">
+      <label class="text-xs text-slate-400">Kind
+        <select name="kind" [(ngModel)]="kind" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+          <option value="user">Users</option><option value="computer">Computers</option><option value="">All</option>
+        </select></label>
+      <label class="text-xs text-slate-400">Show
+        <select name="filter" [(ngModel)]="filter" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+          <option value="">All</option><option value="privileged">Privileged</option><option value="service">Service accounts</option>
+          <option value="executive">Executives</option><option value="disabled">Disabled</option>
+        </select></label>
+      <label class="text-xs text-slate-400">Search
+        <input name="q" [(ngModel)]="q" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+      <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/30 border border-cyan-500/40 text-cyan-200">Search</button>
+      <span class="text-xs text-slate-500">{{ total() }} found{{ total() > 1000 ? ', first 1,000 shown' : '' }}</span>
+    </form>
+    <table *ngIf="objects().length" class="w-full text-sm">
+      <thead class="text-xs text-slate-500 text-left"><tr>
+        <th class="py-2">Name</th><th>Title / OS</th><th>OU</th><th>Flags</th><th>Last logon</th><th>Password set</th>
+      </tr></thead>
+      <tbody>
+        <tr *ngFor="let o of objects()" class="border-t border-slate-800 align-top">
+          <td class="py-2"><div class="font-mono">{{ o.sam }}</div><div class="text-xs text-slate-500">{{ o.display }}</div></td>
+          <td class="text-xs">{{ o.kind === 'computer' ? o.os : o.title }}<div class="text-slate-500">{{ o.department }}</div></td>
+          <td class="text-xs text-slate-400">{{ o.ou }}</td>
+          <td class="text-xs space-x-1">
+            <span *ngIf="o.privileged" class="px-1.5 rounded bg-red-500/20 text-red-300" [title]="o.via?.join(', ')">privileged</span>
+            <span *ngIf="o.service" class="px-1.5 rounded bg-sky-500/20 text-sky-300">service</span>
+            <span *ngIf="o.executive" class="px-1.5 rounded bg-violet-500/20 text-violet-300">executive</span>
+            <span *ngIf="!o.enabled" class="px-1.5 rounded bg-slate-600/40 text-slate-300">disabled</span>
+          </td>
+          <td class="text-xs">{{ when(o.last_logon) }}</td>
+          <td class="text-xs">{{ when(o.pwd_last_set) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- AD connection -->
+  <section *ngIf="tab() === 'settings' && settings" class="max-w-xl space-y-3">
+    <form class="space-y-3" (ngSubmit)="save()">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" [(ngModel)]="settings.enabled" /> Read Active Directory every 6 hours</label>
+      <label class="block text-xs text-slate-400">Domain controller address
+        <input name="url" [(ngModel)]="settings.url" placeholder="ldaps://dc1.corp.local:636" class="block w-full mt-1 bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-slate-200" /></label>
+      <label class="block text-xs text-slate-400">Bind account (read-only)
+        <input name="bind_dn" [(ngModel)]="settings.bind_dn" placeholder="CN=provigil-read,OU=Service,DC=corp,DC=local" class="block w-full mt-1 bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-slate-200" /></label>
+      <label class="block text-xs text-slate-400">Password {{ settings.password_set ? '(stored; leave empty to keep it)' : '' }}
+        <input type="password" name="password" [(ngModel)]="settings.password" autocomplete="new-password" class="block w-full mt-1 bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-slate-200" /></label>
+      <label class="block text-xs text-slate-400">Search base
+        <input name="base_dn" [(ngModel)]="settings.base_dn" placeholder="DC=corp,DC=local" class="block w-full mt-1 bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-slate-200" /></label>
+      <label class="block text-xs text-slate-400">Executive job titles (comma list)
+        <input name="executive_titles" [(ngModel)]="settings.executive_titles" placeholder="CEO, CFO, Director" class="block w-full mt-1 bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-slate-200" /></label>
+      <label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" name="tls_insecure" [(ngModel)]="settings.tls_insecure" /> Accept any certificate (lab only)</label>
+      <div class="flex gap-2 items-center">
+        <button type="submit" [disabled]="busy()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600/30 border border-cyan-500/40 text-cyan-200">Save</button>
+        <button type="button" [disabled]="busy() || !settings.url" (click)="syncNow()" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600 text-slate-200">Read now</button>
+        <span class="text-xs text-emerald-400" role="status">{{ saved() }}</span>
+      </div>
+    </form>
+    <div class="text-xs text-slate-500">Last read {{ when(settings.last_sync) }}<span *ngIf="settings.last_error" class="text-red-400"> · {{ settings.last_error }}</span></div>
+  </section>
+</div>

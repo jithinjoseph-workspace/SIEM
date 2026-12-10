@@ -2310,11 +2310,27 @@ pub async fn get_unified_stats(State(state): State<AppState>, headers: axum::htt
     }))
 }
 
-pub async fn get_recent_events(State(state): State<AppState>, headers: axum::http::HeaderMap) -> Json<Value> {
+#[derive(serde::Deserialize, Default)]
+pub struct EventsQuery {
+    /// a protocol log ("rdp", "kerberos", "modbus"...); none = every type
+    #[serde(rename = "type", default)]
+    pub event_type: String,
+    #[serde(default)]
+    pub hours: u32,
+    pub limit: Option<u64>,
+}
+
+/// `GET /api/events?type=&hours=&limit=`: the newest events (50 by default, at most 500).
+pub async fn get_recent_events(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<EventsQuery>,
+) -> Json<Value> {
     let claims = extract_claims(&headers);
     let tenant_id = claims.as_ref().map(|c| c.tenant_id.clone()).unwrap_or_else(|| "default".to_string());
     let sensor_ids = claims.map(|c| c.sensor_ids).unwrap_or_default();
-    match state.ch_storage.get_recent_events_by_tenant(50, &tenant_id, &sensor_ids).await {
+    let limit = q.limit.unwrap_or(50).clamp(1, 500);
+    match state.ch_storage.get_recent_events_by_tenant(limit, &tenant_id, &sensor_ids, q.event_type.trim(), q.hours.min(24 * 90)).await {
         Ok(events) => Json(json!(events)),
         Err(e) => {
             tracing::warn!("Recent events query error: {}", e);
@@ -2386,7 +2402,12 @@ pub async fn get_protocols(State(state): State<AppState>, headers: axum::http::H
         .unwrap_or_else(|| "default".to_string());
     let sensor_ids = extract_claims(&headers).map(|c| c.sensor_ids).unwrap_or_default();
     let protos = state.ch_storage.get_top_protocols_by_tenant(5, &tenant_id, &sensor_ids).await.unwrap_or_default();
-    Json(json!({ "protocols": protos }))
+    // the application protocols (one per Zeek log) seen in the last 24 hours
+    let applications = state.ch_storage.get_protocol_activity_by_tenant(&tenant_id, &sensor_ids).await.unwrap_or_else(|e| {
+        tracing::warn!("Protocol activity query error: {}", e);
+        Vec::new()
+    });
+    Json(json!({ "protocols": protos, "applications": applications }))
 }
 
 // GET /api/admin/protocols-all-tenants — platform-wide protocol distribution (super admin only)
@@ -8156,6 +8177,24 @@ pub async fn get_native_playbooks(
     }
 }
 
+/// A multi-step playbook's flow is checked before it is saved (provigil_common flow.rs).
+#[cfg(feature = "soar")]
+async fn check_flow(action_type: &str, action_config: &str) -> Result<(), String> {
+    use provigil_common::soar as ps;
+    if action_type == ps::flow::ACTION {
+        for u in ps::flow::webhook_urls(&ps::flow::validate(action_config)?) {
+            ps::check_url(&u).await?;
+        }
+    }
+    Ok(())
+}
+
+/// `GET /api/soar/native/templates`: ready-made multi-step playbooks.
+#[cfg(feature = "soar")]
+pub async fn get_playbook_templates() -> Json<Value> {
+    Json(json!({"status": "success", "data": provigil_common::soar::flow::templates()}))
+}
+
 #[cfg(feature = "soar")]
 pub async fn create_native_playbook(
     State(state): State<AppState>,
@@ -8179,6 +8218,9 @@ pub async fn create_native_playbook(
         tenant_id: claims.tenant_id,
     };
 
+    if let Err(e) = check_flow(&pb.action_type, &pb.action_config).await {
+        return Json(json!({"status": "error", "message": e}));
+    }
     match state.ch_storage.insert_native_playbook(&pb).await {
         Ok(_) => Json(json!({"status": "success", "message": "Playbook created"})),
         Err(e) => Json(json!({"status": "error", "message": e.to_string()}))
@@ -8201,6 +8243,9 @@ pub async fn update_native_playbook(
     let action_type = payload.get("action_type").and_then(|v| v.as_str()).unwrap_or("");
     let action_config = payload.get("action_config").and_then(|v| v.as_str()).unwrap_or("{}");
 
+    if let Err(e) = check_flow(action_type, action_config).await {
+        return Json(json!({"status": "error", "message": e}));
+    }
     match state.ch_storage.update_native_playbook(
         &id, name, description, enabled, cond_field, cond_op, cond_value, action_type, action_config, &claims.tenant_id
     ).await {

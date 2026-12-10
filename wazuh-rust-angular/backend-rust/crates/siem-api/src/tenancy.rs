@@ -407,6 +407,8 @@ fn is_public(method: &Method, path: &str) -> bool {
         || (method == Method::GET && p == "/api/cluster/layout")
         // log intake: authenticated by the source's ingest key in the handler
         || (method == Method::POST && (p == "/api/siem/wec" || p == "/api/siem/ingest"))
+        // the TAXII server for partners: the client id and its share token (HTTP Basic) in the handler
+        || (method == Method::GET && (p == "/api/taxii2" || p.starts_with("/api/taxii2/")))
         || method == Method::OPTIONS
 }
 
@@ -537,6 +539,7 @@ pub async fn auth_middleware(
     // APIs of the pages they were given. Admin roles see every page.
     if let Some(perm) = required_permission(req.method(), &path) {
         if !ctx.has_permission(perm) {
+            crate::activity::record(&state, &ctx, req.method(), &path, 403, req.headers());
             return (
                 StatusCode::FORBIDDEN,
                 Json(serde_json::json!({ "status": "error", "code": "PERMISSION_DENIED", "message": format!("Missing permission '{perm}'") })),
@@ -548,6 +551,7 @@ pub async fn auth_middleware(
     // set, may use every module; the platform's own APIs belong to none)
     if let Some(module) = required_module(&path) {
         if !provigil_common::modules::allows(&ctx.role, &ctx.features, module) {
+            crate::activity::record(&state, &ctx, req.method(), &path, 403, req.headers());
             return (StatusCode::FORBIDDEN, [(axum::http::header::CONTENT_TYPE, "application/json")], provigil_common::modules::refusal(module)).into_response();
         }
     }
@@ -562,8 +566,11 @@ pub async fn auth_middleware(
                 .into_response();
         }
     }
-    req.extensions_mut().insert(ctx);
-    next.run(req).await
+    let (method, headers) = (req.method().clone(), req.headers().clone());
+    req.extensions_mut().insert(ctx.clone());
+    let resp = next.run(req).await;
+    crate::activity::record(&state, &ctx, &method, &path, resp.status().as_u16(), &headers);
+    resp
 }
 
 /// The licence module an API belongs to; None = the platform (settings, admin, health, support,
@@ -581,7 +588,7 @@ fn required_module(path: &str) -> Option<&'static str> {
         "/api/v1/syslog", "/api/v1/vulnerabilities", "/api/v1/redswarm", "/api/v1/risk-fabric", "/api/v1/intent",
         "/api/v1/deception", "/api/siem", "/api/sources",
     ];
-    const SIEM_MORE: [&str; 6] = ["/api/v1/reports", "/api/v1/stats", "/api/v1/tenant", "/api/v1/xdr", "/api/rules", "/syscheck"];
+    const SIEM_MORE: [&str; 9] = ["/api/v1/assets", "/api/v1/ad", "/api/v1/ueba", "/api/v1/reports", "/api/v1/stats", "/api/v1/tenant", "/api/v1/xdr", "/api/rules", "/syscheck"];
     // the case figures come from the SOAR cases (NDR's and SIEM's), not from SIEM data
     if ["/api/soar", "/api/blocks", "/api/isolate", "/api/unisolate", "/api/isolations", "/api/v1/siem/incidents/metrics"].iter().any(|x| under(x)) {
         return Some(SOAR);

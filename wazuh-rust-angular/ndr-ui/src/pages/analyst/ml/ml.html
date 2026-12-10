@@ -1,0 +1,103 @@
+<div class="ml-shell">
+  <header class="ml-header">
+    <div>
+      <h1>Machine Learning</h1>
+      <p>Every hour each internal host's last 24 hours of traffic is compared with the rest of your network
+        (isolation forest), with the hosts that behave like it (peer groups), and detections are scored by a model
+        trained on your own case verdicts.</p>
+    </div>
+    <button class="ml-btn" (click)="load()" [disabled]="loading">{{ loading ? 'Loading…' : 'Refresh' }}</button>
+  </header>
+
+  <div class="ml-stats">
+    <div><span>{{ hosts.length }}</span>hosts scored</div>
+    <div><span>{{ flaggedCount }}</span>flagged</div>
+    <div><span>{{ groups.length }}</span>peer groups</div>
+    <div><span>{{ model ? pct(model.cv_accuracy) : '–' }}</span>model accuracy</div>
+    <div class="ml-when">Last run {{ when(runTs) }}</div>
+  </div>
+
+  <div class="ml-tabs" role="tablist">
+    <button role="tab" [attr.aria-selected]="tab === 'hosts'" [class.active]="tab === 'hosts'" (click)="tab = 'hosts'">Hosts</button>
+    <button role="tab" [attr.aria-selected]="tab === 'groups'" [class.active]="tab === 'groups'" (click)="tab = 'groups'">Peer groups</button>
+    <button role="tab" [attr.aria-selected]="tab === 'model'" [class.active]="tab === 'model'" (click)="tab = 'model'">Detection model</button>
+  </div>
+
+  @if (error) { <div class="ml-empty">{{ error }} Hosts are scored once a client has 20 or more internal hosts with traffic.</div> }
+
+  @if (tab === 'hosts' && !error) {
+    <div class="ml-filters">
+      <label><input type="checkbox" [(ngModel)]="onlyFlagged"> Flagged only</label>
+      <input type="search" [(ngModel)]="query" placeholder="Search IP or reason" aria-label="Search hosts">
+    </div>
+    <table class="ml-table">
+      <thead><tr><th>Host</th><th>Anomaly</th><th>Peer group</th><th>Why</th></tr></thead>
+      <tbody>
+        @for (h of shownHosts; track h.src_ip) {
+          <tr (click)="toggle(h.src_ip)" class="ml-row" [class.flag]="flagged(h)" tabindex="0" (keydown.enter)="toggle(h.src_ip)" [attr.aria-expanded]="open === h.src_ip">
+            <td class="mono">{{ h.src_ip }}</td>
+            <td>
+              <div class="ml-bar" [attr.aria-label]="'anomaly ' + h.anomaly.toFixed(2)"><i [style.width.%]="h.anomaly * 100"></i></div>
+              <span class="mono">{{ h.anomaly | number:'1.2-2' }}</span>
+            </td>
+            <td>{{ h.peer_group }}@if (h.peer_outlier) { <span class="ml-tag">outlier</span> }@if (h.anomaly_group >= 0) { <span class="ml-tag alt">incident {{ h.anomaly_group + 1 }}</span> }</td>
+            <td>{{ h.reasons?.[0] ?? '–' }}@if ((h.reasons?.length ?? 0) > 1) { <span class="ml-more"> +{{ h.reasons.length - 1 }}</span> }</td>
+          </tr>
+          @if (open === h.src_ip) {
+            <tr class="ml-detail"><td colspan="4">
+              <ul>@for (r of h.reasons; track $index) { <li>{{ r }}</li> }</ul>
+              <div class="ml-feats">
+                @for (k of featureKeys; track k) { <div><span>{{ labels[k] }}</span>{{ fmt(k, h.features?.[k]) }}</div> }
+              </div>
+            </td></tr>
+          }
+        } @empty {
+          <tr><td colspan="4" class="ml-empty">No hosts {{ onlyFlagged ? 'flagged' : 'scored' }} in the latest run.</td></tr>
+        }
+      </tbody>
+    </table>
+  }
+
+  @if (tab === 'groups' && !error) {
+    <p class="ml-note">Hosts that behave alike, found by k-means. Each row is the group's typical host (the median).</p>
+    <div class="ml-scroll">
+      <table class="ml-table">
+        <thead><tr><th>Group</th><th>Hosts</th>@for (k of featureKeys; track k) { <th>{{ labels[k] }}</th> }</tr></thead>
+        <tbody>
+          @for (g of groups; track g.group) {
+            <tr><td>{{ g.group }}</td><td>{{ g.hosts }}</td>@for (k of featureKeys; track k) { <td class="mono">{{ fmt(k, g.typical[k]) }}</td> }</tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @if (tab === 'model') {
+    @if (!model) {
+      <div class="ml-empty">No model yet. It is trained from {{ needs || 'case verdicts' }}. Close cases with a True Positive or False Positive verdict to teach it.</div>
+    } @else {
+      <div class="ml-model">
+        <div><span>Trained</span>{{ when(model.trained_at) }}</div>
+        <div><span>Verdicts</span>{{ model.examples }} ({{ model.positives }} real, {{ model.examples - model.positives }} false)</div>
+        <div><span>Accuracy on unseen verdicts</span>{{ pct(model.cv_accuracy) }} (5-fold cross-validation)</div>
+      </div>
+      <h2>What the model weighs</h2>
+      <table class="ml-table narrow">
+        <thead><tr><th>Signal</th><th>Weight</th></tr></thead>
+        <tbody>@for (w of weights; track w.name) { <tr><td>{{ w.name.replace('_', ' ') }}</td><td class="mono" [class.pos]="w.w > 0" [class.neg]="w.w < 0">{{ w.w | number:'1.2-2' }}</td></tr> }</tbody>
+      </table>
+      <h2>Open detections of the last 24 hours, most likely real first</h2>
+      <table class="ml-table">
+        <thead><tr><th>Chance real</th><th>Source</th><th>Destination</th><th>Score</th><th>Severity</th><th>Seen</th></tr></thead>
+        <tbody>
+          @for (p of predictions; track p.community_id) {
+            <tr><td><div class="ml-bar"><i [style.width.%]="p.probability * 100"></i></div> {{ pct(p.probability) }}</td>
+              <td class="mono">{{ p.src_ip }}</td><td class="mono">{{ p.dst_ip || '–' }}</td><td>{{ p.score | number:'1.0-0' }}</td>
+              <td>{{ p.severity }}</td><td>{{ when(p.timestamp) }}</td></tr>
+          } @empty { <tr><td colspan="6" class="ml-empty">No open detections in the last 24 hours.</td></tr> }
+        </tbody>
+      </table>
+    }
+  }
+  <app-model-builder></app-model-builder>
+</div>

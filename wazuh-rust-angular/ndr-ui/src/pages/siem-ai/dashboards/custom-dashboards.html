@@ -1,0 +1,108 @@
+<div class="p-6 w-full max-w-[1720px] mx-auto space-y-5 text-slate-200">
+  <div class="pb-4 border-b border-slate-800/80 flex flex-wrap items-end gap-3">
+    <div class="mr-auto">
+      <h1 class="text-2xl font-bold text-white">My Dashboards</h1>
+      <p class="text-xs text-slate-400 mt-1">Build your own views from alerts, events and network events. Drag widgets to arrange them.</p>
+    </div>
+    <label class="text-xs text-slate-400">Dashboard
+      <select [ngModel]="currentId()" (ngModelChange)="select($event)" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 min-w-[14rem]">
+        <option *ngFor="let d of dashboards()" [value]="d.id">{{ d.name }}{{ d.owner !== user() ? ' (shared by ' + d.owner + ')' : (d.shared ? ' (shared)' : '') }}</option>
+      </select></label>
+    <button class="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-sm" (click)="create()">New dashboard</button>
+    <ng-container *ngIf="canEdit()">
+      <button class="px-3 py-1.5 rounded border text-sm" [ngClass]="editing() ? 'border-cyan-500 text-cyan-300' : 'border-slate-700'" (click)="editing.set(!editing())" [attr.aria-pressed]="editing()">{{ editing() ? 'Done' : 'Edit' }}</button>
+      <button *ngIf="editing()" class="px-3 py-1.5 rounded border border-slate-700 text-sm" (click)="rename()">Rename</button>
+      <label *ngIf="editing()" class="text-sm flex items-center gap-1"><input type="checkbox" [checked]="current()!.shared" (change)="toggleShare()" /> Share with my organisation</label>
+      <button *ngIf="editing()" class="px-3 py-1.5 rounded border border-red-800 text-red-300 text-sm" (click)="remove()">Delete</button>
+    </ng-container>
+  </div>
+
+  <div *ngIf="error()" class="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-sm" role="alert">{{ error() }}</div>
+
+  <div *ngIf="!dashboards().length" class="p-8 text-center text-slate-400 border border-dashed border-slate-700 rounded-lg">
+    No dashboards yet. Make one with <b>New dashboard</b>.
+  </div>
+
+  <!-- add a widget -->
+  <div *ngIf="editing() && canEdit()" class="p-4 rounded-lg bg-slate-900/60 border border-slate-800 flex flex-wrap gap-3 items-end">
+    <label class="text-xs text-slate-400">Title
+      <input [(ngModel)]="draft.title" [placeholder]="autoTitle(draft)" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+    <label class="text-xs text-slate-400">Data
+      <select [(ngModel)]="draft.source" (ngModelChange)="sourceChanged()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+        <option value="alerts">Alerts</option><option value="events">Events</option><option value="network">Network events</option>
+      </select></label>
+    <label class="text-xs text-slate-400">Show
+      <select [(ngModel)]="draft.kind" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+        <option value="count">Number</option><option value="top">Top 10</option><option value="timeline">Timeline</option>
+      </select></label>
+    <label *ngIf="draft.kind === 'top'" class="text-xs text-slate-400">By
+      <select [(ngModel)]="draft.field" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+        <option *ngFor="let f of fields[draft.source]" [value]="f">{{ f.replace('_', ' ') }}</option>
+      </select></label>
+    <label class="text-xs text-slate-400">Period
+      <select [(ngModel)]="draft.hours" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+        <option *ngFor="let p of periods" [ngValue]="p.h">{{ p.l }}</option>
+      </select></label>
+    <label class="text-xs text-slate-400">Only where
+      <select [(ngModel)]="draft.filter_field" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+        <option value="">(everything)</option>
+        <option *ngFor="let f of fields[draft.source]" [value]="f">{{ f.replace('_', ' ') }}</option>
+      </select></label>
+    <label *ngIf="draft.filter_field" class="text-xs text-slate-400">is
+      <input [(ngModel)]="draft.filter_value" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+    <label *ngIf="draft.source === 'alerts'" class="text-xs text-slate-400">Level at least
+      <input type="number" min="0" max="16" [(ngModel)]="draft.min_level" class="block w-20 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+    <button class="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-sm" (click)="addWidget()">Add widget</button>
+  </div>
+
+  <!-- the grid -->
+  <div *ngIf="current() as d" cdkDropList cdkDropListOrientation="mixed" [cdkDropListData]="d.widgets" [cdkDropListDisabled]="!editing()"
+       (cdkDropListDropped)="drop($event)" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div *ngFor="let w of d.widgets; let i = index" cdkDrag
+         class="p-4 rounded-lg bg-slate-900/60 border border-slate-800 flex flex-col"
+         [ngClass]="[span[w.w], w.h === 2 ? 'min-h-[22rem]' : 'min-h-[11rem]', editing() ? 'cursor-move border-cyan-800/60' : '']">
+      <div class="flex items-start gap-2 mb-2">
+        <h2 class="text-sm font-semibold text-white mr-auto">{{ w.title }}</h2>
+        <span class="text-[10px] text-slate-500">{{ periodLabel(w.hours) }}</span>
+        <ng-container *ngIf="editing()">
+          <button class="text-xs px-1 text-slate-400 hover:text-white" (click)="move(i, -1)" aria-label="Move earlier">◀</button>
+          <button class="text-xs px-1 text-slate-400 hover:text-white" (click)="move(i, 1)" aria-label="Move later">▶</button>
+          <button class="text-xs px-1 text-slate-400 hover:text-white" (click)="resize(i, -1, 0)" aria-label="Narrower">−</button>
+          <button class="text-xs px-1 text-slate-400 hover:text-white" (click)="resize(i, 1, 0)" aria-label="Wider">+</button>
+          <button class="text-xs px-1 text-slate-400 hover:text-white" (click)="resize(i, 0, w.h === 2 ? -1 : 1)" [attr.aria-label]="w.h === 2 ? 'Shorter' : 'Taller'">↕</button>
+          <button class="text-xs px-1 text-red-400 hover:text-red-300" (click)="removeWidget(i)" aria-label="Remove widget">✕</button>
+        </ng-container>
+      </div>
+
+      <ng-container *ngIf="data()[w.id!] as r; else loading">
+        <div *ngIf="r.error" class="text-xs text-red-300">{{ r.error }}</div>
+        <!-- number -->
+        <div *ngIf="w.kind === 'count' && !r.error" class="flex-1 flex flex-col justify-center">
+          <div class="text-4xl font-bold text-white">{{ total(w) | number }}</div>
+          <div class="text-xs text-slate-400 mt-1">{{ change(w) }}</div>
+        </div>
+        <!-- top 10 -->
+        <ul *ngIf="w.kind === 'top' && !r.error" class="space-y-1.5 text-xs">
+          <li *ngFor="let p of r.points" class="grid grid-cols-[1fr_auto] gap-2 items-center">
+            <div class="relative h-5 rounded bg-slate-800/60 overflow-hidden" [title]="p.key">
+              <div class="absolute inset-y-0 left-0 bg-cyan-700/50" [style.width.%]="p.value / max(r.points) * 100"></div>
+              <span class="relative px-1.5 leading-5 truncate block">{{ p.key }}</span>
+            </div>
+            <span class="tabular-nums text-slate-300">{{ p.value | number }}</span>
+          </li>
+          <li *ngIf="!r.points.length" class="text-slate-500">Nothing in this period</li>
+        </ul>
+        <!-- timeline -->
+        <div *ngIf="w.kind === 'timeline' && !r.error" class="flex-1 flex items-end gap-px min-h-[6rem]" role="img" [attr.aria-label]="w.title + ': ' + r.points.length + ' time buckets'">
+          <div *ngFor="let p of r.points" class="flex-1 bg-cyan-600/70 hover:bg-cyan-400 rounded-t-sm min-h-[1px]"
+               [style.height.%]="p.value / max(r.points) * 100" [title]="p.key + ': ' + p.value"></div>
+          <span *ngIf="!r.points.length" class="text-xs text-slate-500">Nothing in this period</span>
+        </div>
+      </ng-container>
+      <ng-template #loading><div class="text-xs text-slate-500">Loading…</div></ng-template>
+    </div>
+    <div *ngIf="!d.widgets.length" class="md:col-span-4 p-8 text-center text-slate-400 border border-dashed border-slate-700 rounded-lg">
+      This dashboard is empty.{{ canEdit() ? ' Press Edit and add a widget.' : '' }}
+    </div>
+  </div>
+</div>

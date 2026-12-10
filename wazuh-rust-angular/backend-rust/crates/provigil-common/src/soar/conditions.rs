@@ -5,10 +5,20 @@ use super::{SoarContext, SoarNativePlaybook};
 /// Each engine builds a [`SoarContext`] from its own event types and passes it here.
 /// Returns `true` if the playbook condition is satisfied.
 pub fn evaluate_condition(pb: &SoarNativePlaybook, ctx: &SoarContext) -> bool {
-    match pb.cond_field.as_str() {
+    if pb.action_type == super::flow::ACTION {
+        return super::flow::matches(pb, ctx);
+    }
+    evaluate_one(&pb.cond_field, &pb.cond_op, &pb.cond_value, ctx)
+}
+
+/// One condition (`field op value`) against the alert.
+pub fn evaluate_one(field: &str, op: &str, value: &str, ctx: &SoarContext) -> bool {
+    struct P<'a> { cond_op: &'a str, cond_value: &'a str }
+    let pb = P { cond_op: op, cond_value: value };
+    match field {
         "score" => {
             let threshold = pb.cond_value.parse::<f32>().unwrap_or(0.0);
-            match pb.cond_op.as_str() {
+            match pb.cond_op {
                 ">"  => ctx.score >  threshold,
                 ">=" => ctx.score >= threshold,
                 "<"  => ctx.score <  threshold,
@@ -18,7 +28,7 @@ pub fn evaluate_condition(pb: &SoarNativePlaybook, ctx: &SoarContext) -> bool {
             }
         }
 
-        "severity" => match pb.cond_op.as_str() {
+        "severity" => match pb.cond_op {
             "==" => ctx.severity.eq_ignore_ascii_case(&pb.cond_value),
             "contains" => ctx.severity.to_lowercase().contains(&pb.cond_value.to_lowercase()),
             _ => false,
@@ -26,32 +36,32 @@ pub fn evaluate_condition(pb: &SoarNativePlaybook, ctx: &SoarContext) -> bool {
 
         "threat_intel" => {
             let want = pb.cond_value.to_lowercase() == "true" || pb.cond_value == "1";
-            match pb.cond_op.as_str() {
+            match pb.cond_op {
                 "==" => ctx.is_malicious == want,
                 _ => false,
             }
         }
 
-        "src_country" => match pb.cond_op.as_str() {
+        "src_country" => match pb.cond_op {
             "==" => ctx.src_country.eq_ignore_ascii_case(&pb.cond_value),
             "contains" => ctx.src_country.to_lowercase().contains(&pb.cond_value.to_lowercase()),
             _ => false,
         },
 
-        "sigma_tag" => match pb.cond_op.as_str() {
+        "sigma_tag" => match pb.cond_op {
             "==" => ctx.tags.iter().any(|t| t.eq_ignore_ascii_case(&pb.cond_value)),
             "contains" => ctx.tags.iter().any(|t| t.to_lowercase().contains(&pb.cond_value.to_lowercase())),
             _ => false,
         },
 
-        "src_ip" => match pb.cond_op.as_str() {
+        "src_ip" => match pb.cond_op {
             "==" => ctx.src_ip == pb.cond_value,
             "contains" => ctx.src_ip.contains(&pb.cond_value),
             "startswith" => ctx.src_ip.starts_with(&pb.cond_value),
             _ => false,
         },
 
-        "dst_ip" => match pb.cond_op.as_str() {
+        "dst_ip" => match pb.cond_op {
             "==" => ctx.dst_ip == pb.cond_value,
             "contains" => ctx.dst_ip.contains(&pb.cond_value),
             "startswith" => ctx.dst_ip.starts_with(&pb.cond_value),
@@ -62,7 +72,7 @@ pub fn evaluate_condition(pb: &SoarNativePlaybook, ctx: &SoarContext) -> bool {
         "rule_level" => {
             let Some(level) = alert_str(ctx, &["rule", "level"]).and_then(|l| l.parse::<f64>().ok()) else { return false };
             let Ok(threshold) = pb.cond_value.trim().parse::<f64>() else { return false };
-            match pb.cond_op.as_str() {
+            match pb.cond_op {
                 ">"  => level >  threshold,
                 ">=" => level >= threshold,
                 "<"  => level <  threshold,
@@ -74,7 +84,7 @@ pub fn evaluate_condition(pb: &SoarNativePlaybook, ctx: &SoarContext) -> bool {
 
         "rule_id" => {
             let Some(id) = alert_str(ctx, &["rule", "id"]) else { return false };
-            match pb.cond_op.as_str() {
+            match pb.cond_op {
                 "==" => id == pb.cond_value.trim(),
                 "in" => pb.cond_value.split(',').any(|v| v.trim() == id),
                 _ => false,
@@ -84,7 +94,7 @@ pub fn evaluate_condition(pb: &SoarNativePlaybook, ctx: &SoarContext) -> bool {
         "rule_group" => {
             let groups = ctx.alert.as_ref().and_then(|a| a["rule"]["groups"].as_array().cloned()).unwrap_or_default();
             let want = pb.cond_value.trim().to_lowercase();
-            groups.iter().filter_map(|g| g.as_str()).any(|g| match pb.cond_op.as_str() {
+            groups.iter().filter_map(|g| g.as_str()).any(|g| match pb.cond_op {
                 "==" => g.eq_ignore_ascii_case(&want),
                 "contains" => g.to_lowercase().contains(&want),
                 _ => false,

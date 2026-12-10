@@ -51,6 +51,11 @@
             <lucide-icon [name]="RefreshIcon" class="action-icon"></lucide-icon>
           </button>
 
+          <select [ngModel]="protocol" (ngModelChange)="selectProtocol($event)" class="clean-select" aria-label="Protocol">
+            <option value="">All protocols</option>
+            <option *ngFor="let a of applications" [value]="a.protocol">{{ a.protocol.toUpperCase() }} ({{ a.count }})</option>
+          </select>
+
           <div class="export-group">
             <select [(ngModel)]="timeRange" (change)="onTimeRangeChange()" class="clean-select">
               <option [ngValue]="24">1 Day</option>
@@ -69,6 +74,17 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- ── Protocols seen in the last 24 hours (one per Zeek log) ── -->
+    <div class="protocol-strip" *ngIf="applications.length" aria-label="Protocols in the last 24 hours">
+      <button type="button" *ngFor="let a of applications" class="protocol-chip"
+              [class.active]="protocol === a.protocol" [attr.aria-pressed]="protocol === a.protocol"
+              (click)="selectProtocol(a.protocol)"
+              [title]="a.sources + ' sources, ' + a.destinations + ' destinations in 24 h'">
+        <span class="protocol-name">{{ a.protocol.toUpperCase() }}</span>
+        <span class="protocol-count">{{ a.count }}</span>
+      </button>
     </div>
 
     <!-- ── Terminal panel ─────────────────── -->
@@ -104,6 +120,7 @@
           <span>Source IP</span>
           <span>Destination IP</span>
           <span>Event</span>
+          <span>Details</span>
         </div>
 
         <div class="log-list">
@@ -120,6 +137,7 @@
             <span class="ip-value src-ip">{{ log.src || '–' }}</span>
             <span class="ip-value dst-ip">{{ log.dst || '–' }}</span>
             <span [class]="getEventBadgeClass(log.event_type)">{{ (log.event_type || 'conn').toUpperCase() }}</span>
+            <span class="log-detail" [title]="log.detail || ''">{{ log.detail || '–' }}</span>
           </div>
 
           <div *ngIf="filteredLogs.length === 0" class="logs-state compact">

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { LucideAngularModule, Globe, Search, RefreshCw } from 'lucide-angular';
 import { SiemService } from '../../../services/siem/siem.service';
+import { IntelExchange } from './intel-exchange';
 
 /**
  * SIEM Threat Intel: the provigil-common feeds (abuse.ch, Spamhaus, Emerging
@@ -13,7 +14,7 @@ import { SiemService } from '../../../services/siem/siem.service';
 @Component({
   selector: 'app-siem-threat-intel',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, IntelExchange],
   templateUrl: './siem-threat-intel.html',
 })
 export class SiemThreatIntel implements OnInit {

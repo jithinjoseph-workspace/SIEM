@@ -513,7 +513,7 @@
 
 .log-grid {
   display: grid;
-  grid-template-columns: 110px 102px 140px 74px minmax(120px, 1fr) minmax(120px, 1fr) 96px;
+  grid-template-columns: 110px 102px 140px 74px minmax(120px, 1fr) minmax(120px, 1fr) 96px minmax(180px, 1.6fr);
   align-items: center;
   gap: 16px;
 }
@@ -774,10 +774,46 @@
   animation: live-pulse 3s ease-in-out infinite;
 }
 
+/* ── Protocol strip and details ─────────────────── */
+.protocol-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.protocol-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid rgba(105,246,184,0.2);
+  border-radius: 6px;
+  background: rgba(105,246,184,0.05);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.protocol-chip:hover,
+.protocol-chip:focus-visible { border-color: #69f6b8; outline: none; }
+.protocol-chip.active { background: rgba(105,246,184,0.2); border-color: #69f6b8; }
+.protocol-count { color: #69f6b8; }
+
+.log-detail {
+  overflow: hidden;
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* ── Responsive ────────────────────────────────── */
 @media (max-width: 1040px) {
   .log-grid {
-    grid-template-columns: 98px 94px 100px 64px minmax(100px, 1fr) minmax(100px, 1fr) 84px;
+    grid-template-columns: 98px 94px 100px 64px minmax(100px, 1fr) minmax(100px, 1fr) 84px minmax(120px, 1.2fr);
     gap: 10px;
   }
 }

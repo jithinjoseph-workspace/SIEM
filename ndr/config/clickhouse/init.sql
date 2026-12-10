@@ -84,6 +84,47 @@ CREATE TABLE IF NOT EXISTS ndr.entity_scores ON CLUSTER ndr_cluster (
 ORDER BY (tenant_id, src_ip)
 TTL updated_at + INTERVAL 90 DAY;
 
+-- Hourly network machine learning per host (ml/mod.rs): isolation-forest score, peer group, the
+-- 12 features (JSON) and the reasons in plain words.
+CREATE TABLE IF NOT EXISTS ndr.ml_host_scores ON CLUSTER ndr_cluster (
+    tenant_id     String,
+    src_ip        String,
+    run_ts        DateTime,
+    anomaly       Float32,
+    peer_group    UInt16,
+    peer_distance Float32,
+    peer_outlier  UInt8,
+    anomaly_group Int16,
+    features      String,
+    reasons       Array(String)
+) ENGINE = ReplicatedMergeTree('/clickhouse/tables/all/ndr/ml_host_scores', '{replica}')
+ORDER BY (tenant_id, run_ts, src_ip)
+TTL run_ts + INTERVAL 30 DAY;
+
+-- Hourly supervised model per client (ml/mod.rs): logistic regression trained on the verdicts of
+-- closed cases (incident_outcomes); weights as JSON, cross-validated accuracy.
+CREATE TABLE IF NOT EXISTS ndr.ml_models ON CLUSTER ndr_cluster (
+    tenant_id   String,
+    model       LowCardinality(String),
+    trained_at  DateTime,
+    examples    UInt32,
+    positives   UInt32,
+    cv_accuracy Float32,
+    weights     String
+) ENGINE = ReplicatedMergeTree('/clickhouse/tables/all/ndr/ml_models', '{replica}')
+ORDER BY (tenant_id, model, trained_at)
+TTL trained_at + INTERVAL 90 DAY;
+
+-- The model's chance that an unjudged detection is real (newest model_ts wins).
+CREATE TABLE IF NOT EXISTS ndr.ml_hit_predictions ON CLUSTER ndr_cluster (
+    tenant_id    String,
+    community_id String,
+    probability  Float32,
+    model_ts     DateTime
+) ENGINE = ReplicatedMergeTree('/clickhouse/tables/all/ndr/ml_hit_predictions', '{replica}')
+ORDER BY (tenant_id, community_id, model_ts)
+TTL model_ts + INTERVAL 30 DAY;
+
 
 CREATE TABLE IF NOT EXISTS ndr.rules_state ON CLUSTER ndr_cluster (
     id      String,

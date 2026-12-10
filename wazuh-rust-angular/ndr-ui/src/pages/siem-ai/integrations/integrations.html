@@ -1,0 +1,107 @@
+<div class="p-6 w-full max-w-[1720px] mx-auto space-y-6 text-slate-200">
+  <div class="pb-4 border-b border-slate-800/80 flex flex-wrap items-end gap-3">
+    <div class="mr-auto">
+      <h1 class="text-2xl font-bold text-white">Integrations</h1>
+      <p class="text-xs text-slate-400 mt-1">Every connector ProVigil ships and where to set it up, plus your own connectors.</p>
+    </div>
+    <label class="text-xs text-slate-400">Search
+      <input [ngModel]="q()" (ngModelChange)="q.set($event)" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+  </div>
+
+  <section *ngFor="let c of categories" [hidden]="!inCategory(c).length">
+    <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wide mb-2">{{ c }}</h2>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+      <a *ngFor="let i of inCategory(c)" [routerLink]="i.link" [queryParams]="i.query"
+         class="p-4 rounded-lg bg-slate-900/60 border border-slate-800 hover:border-cyan-600/60 block">
+        <div class="font-medium text-white text-sm">{{ i.name }}</div>
+        <div class="text-xs text-slate-400 mt-1">{{ i.what }}</div>
+        <div class="text-[11px] text-cyan-400 mt-2">Set up →</div>
+      </a>
+    </div>
+  </section>
+
+  <!-- plugin kit -->
+  <section class="space-y-3">
+    <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wide">Your own connectors (plugin kit)</h2>
+    <div class="grid md:grid-cols-2 gap-3 text-sm">
+      <div class="p-4 rounded-lg bg-slate-900/60 border border-slate-800">
+        <div class="font-medium text-white">Push: send records to ProVigil</div>
+        <p class="text-xs text-slate-400 mt-1">Make an ingest key on <a routerLink="/tenant-admin/siem-sources" class="text-cyan-400 underline">Log Sources</a>, then POST to
+          <code class="text-cyan-300">/api/siem/ingest</code> with <code>Authorization: Bearer &lt;key&gt;</code> and <code>{{ '{' }}"source_type": "generic", "raw_log": "one record per line"{{ '}' }}</code>.
+          Your parsers read each record.</p>
+        <a href="/plugin-kit/provigil_push.py" download class="inline-block mt-2 text-xs text-cyan-400 underline">Download the Python sample (standard library only)</a>
+      </div>
+      <div class="p-4 rounded-lg bg-slate-900/60 border border-slate-800">
+        <div class="font-medium text-white">Pull: ProVigil reads your API</div>
+        <p class="text-xs text-slate-400 mt-1">Describe a JSON API below: address, headers (secrets are sealed), where the records are, a cursor so each run reads only new records, and the next-page link.
+          ProVigil reads it on a schedule. Your code never runs on ProVigil.</p>
+      </div>
+    </div>
+
+    <div *ngIf="error()" class="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-sm" role="alert">{{ error() }}</div>
+    <div *ngIf="msg()" class="text-xs text-emerald-400" role="status">{{ msg() }}</div>
+
+    <table *ngIf="connectors().length" class="w-full text-sm">
+      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">Connector</th><th>Address</th><th>Every</th><th>Last run</th><th class="text-right">Records</th><th>Problem</th><th></th></tr></thead>
+      <tbody>
+        <tr *ngFor="let c of connectors()" class="border-t border-slate-800">
+          <td class="py-2 font-medium text-white">{{ c.name }} <span *ngIf="!c.enabled" class="text-xs text-slate-500">(off)</span></td>
+          <td class="text-xs font-mono text-slate-400 break-all">{{ c.method }} {{ c.url }}</td>
+          <td class="text-xs">{{ c.every_minutes }} min</td>
+          <td class="text-xs">{{ when(c.last_run) }}</td>
+          <td class="text-right tabular-nums">{{ c.last_count }}</td>
+          <td class="text-xs text-red-300">{{ c.last_error }}</td>
+          <td class="text-right whitespace-nowrap" *ngIf="admin">
+            <button class="text-xs px-2 text-cyan-400" (click)="run(c)">Run now</button>
+            <button class="text-xs px-2 text-slate-300" (click)="edit(c)">Edit</button>
+            <button class="text-xs px-2 text-red-400" (click)="remove(c)">Delete</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <button *ngIf="admin && !editing()" class="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-sm" (click)="add()">Add a pull connector</button>
+
+    <div *ngIf="editing() as e" class="p-4 rounded-lg bg-slate-900/60 border border-cyan-800/50 space-y-3">
+      <div class="flex flex-wrap gap-3 items-end">
+        <label class="text-xs text-slate-400">Name <input [(ngModel)]="e.name" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+        <label class="text-xs text-slate-400">Method
+          <select [(ngModel)]="e.method" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200"><option>GET</option><option>POST</option></select></label>
+        <label class="text-xs text-slate-400 flex-1 min-w-[20rem]">Address (may hold {{ '{' }}cursor{{ '}' }}, e.g. ?since={{ '{' }}cursor{{ '}' }})
+          <input [(ngModel)]="e.url" class="block w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono text-xs" /></label>
+        <label class="text-xs text-slate-400">Every (minutes) <input type="number" min="1" [(ngModel)]="e.every_minutes" class="block w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+        <label class="text-sm flex items-center gap-1"><input type="checkbox" [(ngModel)]="e.enabled" /> On</label>
+      </div>
+      <label *ngIf="e.method === 'POST'" class="text-xs text-slate-400 block">Body (JSON; may hold {{ '{' }}cursor{{ '}' }})
+        <textarea [(ngModel)]="e.body" rows="3" class="block w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono text-xs"></textarea></label>
+      <div class="space-y-2">
+        <div class="text-xs text-slate-400">Headers (a secret is stored sealed and never shown again; leave it empty to keep it)</div>
+        <div *ngFor="let h of e.headers; let i = index" class="flex gap-2 items-center">
+          <input [(ngModel)]="h.name" placeholder="Header" aria-label="Header name" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 text-xs w-48" />
+          <input [(ngModel)]="h.value" [type]="h.secret ? 'password' : 'text'" [placeholder]="h.secret ? '(kept)' : 'Value'" aria-label="Header value" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 text-xs flex-1" />
+          <label class="text-xs flex items-center gap-1"><input type="checkbox" [(ngModel)]="h.secret" /> secret</label>
+          <button class="text-xs text-red-400" (click)="e.headers.splice(i, 1)" aria-label="Remove header">✕</button>
+        </div>
+        <button class="text-xs text-cyan-400" (click)="e.headers.push({ name: '', value: '', secret: false })">+ header</button>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <label class="text-xs text-slate-400">Records at (dot path; empty = the whole response)
+          <input [(ngModel)]="e.records_path" placeholder="data.items" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono text-xs" /></label>
+        <label class="text-xs text-slate-400">Cursor field in a record
+          <input [(ngModel)]="e.cursor_field" placeholder="created_at" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono text-xs" /></label>
+        <label class="text-xs text-slate-400">First cursor value
+          <input [(ngModel)]="e.cursor_start" placeholder="2026-12-01T00:00:00Z" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono text-xs" /></label>
+        <label class="text-xs text-slate-400">Next page link at
+          <input [(ngModel)]="e.next_page_path" placeholder="links.next" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 font-mono text-xs" /></label>
+      </div>
+      <div class="flex gap-2">
+        <button class="px-3 py-1.5 rounded border border-slate-700 text-sm" (click)="test()">Test (reads once, keeps nothing)</button>
+        <button class="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-sm" (click)="save()">Save</button>
+        <button class="px-3 py-1.5 rounded border border-slate-700 text-sm" (click)="editing.set(null)">Cancel</button>
+      </div>
+      <div *ngIf="testResult() as t" class="text-xs">
+        <div class="text-emerald-400">{{ t.count }} records; next cursor: {{ t.next_cursor || '(none)' }}</div>
+        <pre class="mt-2 p-2 bg-slate-950 rounded max-h-80 overflow-auto">{{ json(t.sample) }}</pre>
+      </div>
+    </div>
+  </section>
+</div>

@@ -16,6 +16,9 @@ pub struct UserRow {
     pub secret_code:   String,
 }
 
+/// The platform's activity log: sign-ins (here) and console changes (siem-api tenancy.rs), kept 13 months.
+pub const ACTIVITY_DDL: &str = "CREATE TABLE IF NOT EXISTS activity_log (ts DateTime64(3), tenant_id LowCardinality(String), username String, role LowCardinality(String), action LowCardinality(String), method LowCardinality(String), path String, status UInt16, ip String, detail String) ENGINE = MergeTree PARTITION BY toYYYYMM(ts) ORDER BY (tenant_id, ts) TTL toDateTime(ts) + INTERVAL 400 DAY";
+
 pub struct AuthDb {
     client: Client,
 }
@@ -27,7 +30,22 @@ impl AuthDb {
         let _ = client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login DateTime DEFAULT now()").execute().await;
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS ai_enabled UInt8 DEFAULT 1").execute().await;
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at DateTime DEFAULT now()").execute().await;
+        let _ = client.query(ACTIVITY_DDL).execute().await;
         Ok(Self { client })
+    }
+
+    /// One sign-in in the activity log (siem-api writes the console's changes to the same table).
+    pub async fn log_sign_in(&self, tenant_id: &str, username: &str, ok: bool, status: u16, ip: &str, detail: &str) {
+        let r = self.client
+            .query("INSERT INTO activity_log (ts, tenant_id, username, role, action, method, path, status, ip, detail) \
+                    SETTINGS async_insert = 1, wait_for_async_insert = 0 \
+                    VALUES (now64(3), ?, ?, '', ?, 'POST', '/api/auth/login', ?, ?, ?)")
+            .bind(tenant_id).bind(username).bind(if ok { "sign-in" } else { "sign-in failed" })
+            .bind(status).bind(ip).bind(detail)
+            .execute().await;
+        if let Err(e) = r {
+            tracing::warn!("activity log: {e}");
+        }
     }
 
     /// Fetch a user by username within a tenant.

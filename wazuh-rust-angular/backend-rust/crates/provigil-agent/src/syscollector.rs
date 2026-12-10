@@ -635,11 +635,13 @@ pub struct Syscollector {
     state: PathBuf,
     /// `full_send_splay_secs`.
     splay: Option<u64>,
+    /// The next full send goes without its splay: a user asked for this one PC ("Scan now").
+    send_now: std::sync::atomic::AtomicBool,
 }
 
 impl Syscollector {
     pub fn new(agent_id: String, agent_name: String, splay: Option<u64>) -> Self {
-        Self { agent_id, agent_name, state: sent::file(), splay }
+        Self { agent_id, agent_name, state: sent::file(), splay, send_now: Default::default() }
     }
 
     /// Gathers the full hardware and software inventory of the host (blocking work).
@@ -720,7 +722,8 @@ impl Syscollector {
         }
         // the scan ran; only the send of a full one waits
         let first = sent.as_ref().is_none_or(|s| s.at(id, "inventory").is_none());
-        if !sent::wait_splay(self.splay, first) {
+        let at_once = self.send_now.swap(false, std::sync::atomic::Ordering::SeqCst);
+        if !at_once && !sent::wait_splay(self.splay, first) {
             return;
         }
         delta::mark_full(&tables, &mut inv_json, &mut os_info);
@@ -794,6 +797,7 @@ pub fn spawn_syscollector_worker(
     buffer: Arc<EventBuffer>,
     interval: Duration,
     full: Arc<Notify>,
+    full_now: Arc<std::sync::atomic::AtomicBool>,
     splay: Option<u64>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
@@ -807,6 +811,9 @@ pub fn spawn_syscollector_worker(
                 _ = ticker.tick() => false,
                 _ = full.notified() => true,
             };
+            if asked && full_now.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                collector.send_now.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
             debug!("Syscollector: Running scheduled system inventory sync...");
             // API and registry calls: off the async worker threads
             let (c, b) = (collector.clone(), buffer.clone());
@@ -1094,7 +1101,7 @@ mod tests {
     impl Sim {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
-            Sim(Syscollector { agent_id: "058".into(), agent_name: "pc".into(), state: dir.path().join("sent.db"), splay: Some(0) }, EventBuffer::new(100), dir)
+            Sim(Syscollector { agent_id: "058".into(), agent_name: "pc".into(), state: dir.path().join("sent.db"), splay: Some(0), send_now: Default::default() }, EventBuffer::new(100), dir)
         }
 
         fn scan(&self, full: bool, parts: Parts, hotfixes: &[&str]) -> Vec<Value> {
@@ -1187,12 +1194,19 @@ mod tests {
         let s = Sim::new();
         s.scan(false, scan_parts(), &[]);
         // a day-long splay: a change still goes at once
-        let wide = Syscollector { splay: Some(86_400), state: s.0.state.clone(), agent_id: "058".into(), agent_name: "pc".into() };
+        let wide = Syscollector { splay: Some(86_400), state: s.0.state.clone(), agent_id: "058".into(), agent_name: "pc".into(), send_now: Default::default() };
         let t = std::time::Instant::now();
         let parts = Parts { packages: Ok(vec![pkg("a", "2")]), ..scan_parts() };
         wide.emit(&s.1, false, assemble("pc".into(), "windows".into(), "x86_64".into(), parts), os(), Vec::new());
         assert_eq!(s.1.drain_batch(10)[0]["event_type"], "system_inventory_delta");
         assert!(t.elapsed() < Duration::from_secs(5));
+        // a full send a user asked for on this PC ("Scan now") goes at once, even with a day-long splay
+        wide.send_now.store(true, std::sync::atomic::Ordering::SeqCst);
+        let t = std::time::Instant::now();
+        wide.emit(&s.1, true, assemble("pc".into(), "windows".into(), "x86_64".into(), scan_parts()), os(), Vec::new());
+        assert!(t.elapsed() < Duration::from_secs(5));
+        assert_eq!(s.1.drain_batch(10)[0]["event_type"], "system_inventory");
+        assert!(!wide.send_now.load(std::sync::atomic::Ordering::SeqCst), "only that one send");
         // a full send with a splay of 2 s takes 0 to 2 s
         let short = Syscollector { splay: Some(2), ..wide };
         let t = std::time::Instant::now();
@@ -1205,7 +1219,7 @@ mod tests {
     fn inventory_new_agent_id_sends_everything() {
         let s = Sim::new();
         s.scan(false, scan_parts(), &[]);
-        let other = Syscollector { agent_id: "059".into(), agent_name: "pc".into(), state: s.0.state.clone(), splay: Some(0) };
+        let other = Syscollector { agent_id: "059".into(), agent_name: "pc".into(), state: s.0.state.clone(), splay: Some(0), send_now: Default::default() };
         other.emit(&s.1, false, assemble("pc".into(), "windows".into(), "x86_64".into(), scan_parts()), os(), Vec::new());
         assert_eq!(s.1.drain_batch(10)[0]["event_type"], "system_inventory");
     }
@@ -1240,7 +1254,7 @@ mod tests {
     #[ignore]
     fn live_delta_sizes() {
         let dir = tempfile::tempdir().unwrap();
-        let c = Syscollector { agent_id: "000".into(), agent_name: "live-test".into(), state: dir.path().join("sent.db"), splay: Some(0) };
+        let c = Syscollector { agent_id: "000".into(), agent_name: "live-test".into(), state: dir.path().join("sent.db"), splay: Some(0), send_now: Default::default() };
         let b = EventBuffer::new(100);
         let size = |b: &EventBuffer| b.drain_batch(10).iter().map(|e| serde_json::to_string(e).unwrap().len()).sum::<usize>();
         c.scan_and_emit(&b, false);

@@ -295,6 +295,37 @@ pub async fn add_watched(State(state): State<AppState>, Extension(ctx): Extensio
     Json(json!({ "status": "ok", "entry": w })).into_response()
 }
 
+/// Adds many indicators to a tenant's watchlist (imports: TAXII, STIX, reports); skips what is
+/// already listed or not an IP / hash / domain. Returns how many were added.
+pub async fn add_many(state: &AppState, tenant: &str, values: &[String], group: &str, added_by: &str) -> Result<usize, String> {
+    let tenant = crate::tenancy::normalize_tenant(tenant);
+    let mut have: HashSet<String> = watchlists().read().unwrap().get(&tenant).map(|l| l.iter().map(|w| w.value.clone()).collect()).unwrap_or_default();
+    let mut added = Vec::new();
+    for v in values {
+        let v = v.trim();
+        let Some(kind) = kind_of(v).filter(|_| v.len() <= 253) else { continue };
+        let key = key_of(v);
+        if !have.insert(key.clone()) {
+            continue;
+        }
+        added.push(Watched { id: uuid::Uuid::new_v4().to_string(), kind: kind.into(), value: key, group: group.chars().take(80).collect(), added_by: added_by.into(), added_at: now() });
+    }
+    let docs: Vec<(String, String)> = added.iter().map(|w| (w.id.clone(), serde_json::to_string(w).unwrap_or_default())).collect();
+    if !docs.is_empty() {
+        state.db.put_docs(&tenant, crate::db::DocTable::Watchlist, &docs).await?;
+    }
+    let n = added.len();
+    watchlists().write().unwrap().entry(tenant).or_default().extend(added);
+    Ok(n)
+}
+
+/// The tenant's watchlist, oldest first (the TAXII server shares it).
+pub fn watched_of(tenant: &str) -> Vec<Watched> {
+    let mut l = watchlists().read().unwrap().get(&crate::tenancy::normalize_tenant(tenant)).cloned().unwrap_or_default();
+    l.sort_by_key(|w| w.added_at);
+    l
+}
+
 /// `DELETE /api/v1/siem/intel/watchlist/:id`
 pub async fn remove_watched(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>, Path(id): Path<String>) -> Response {
     let tenant = crate::tenancy::normalize_tenant(&ctx.scope());

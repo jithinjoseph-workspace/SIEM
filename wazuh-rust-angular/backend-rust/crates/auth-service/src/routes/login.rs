@@ -114,7 +114,31 @@ pub struct LoginPayload {
     pub tenant_id: Option<String>,
 }
 
+/// `POST /api/auth/login`; every attempt goes to the activity log.
 pub async fn handle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<LoginPayload>,
+) -> axum::response::Response {
+    let username = payload.username.trim().chars().take(128).collect::<String>();
+    let tenant = payload.tenant_id.clone().unwrap_or_default();
+    let resp = sign_in(State(state.clone()), headers.clone(), Json(payload)).await.into_response();
+    let status = resp.status();
+    let tenant = if tenant.is_empty() {
+        state.db.get_user_any_tenant(&username).await.ok().flatten().map(|u| u.tenant_id).unwrap_or_else(|| "default".into())
+    } else { tenant };
+    let detail = match status.as_u16() {
+        200 => "",
+        401 => "wrong user name or password",
+        403 => "account or client disabled",
+        429 => "account locked",
+        _ => "error",
+    };
+    state.db.log_sign_in(&tenant, &username, status.is_success(), status.as_u16(), &get_client_ip(&headers), detail).await;
+    resp
+}
+
+async fn sign_in(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(payload): Json<LoginPayload>,

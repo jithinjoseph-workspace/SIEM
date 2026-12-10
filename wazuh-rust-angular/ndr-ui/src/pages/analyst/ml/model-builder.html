@@ -1,0 +1,99 @@
+<section class="mt-8 space-y-4 text-slate-200" aria-labelledby="mb-title">
+  <div class="flex items-end gap-3">
+    <div class="mr-auto">
+      <h2 id="mb-title" class="text-lg font-bold text-white">Build your own model</h2>
+      <p class="text-xs text-slate-400 mt-1">Pick what to measure per host, how to judge it, and preview which hosts it flags. Models run hourly on your own data, on your own servers.</p>
+    </div>
+    <button *ngIf="canEdit() && !editing()" class="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-sm" (click)="add()">New model</button>
+  </div>
+
+  <div *ngIf="error()" class="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-sm" role="alert">{{ error() }}</div>
+
+  <table *ngIf="models().length" class="w-full text-sm">
+    <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">Model</th><th>Algorithm</th><th>Features</th><th>Last run</th><th class="text-right">Hosts</th><th class="text-right">Flagged</th><th></th></tr></thead>
+    <tbody>
+      <tr *ngFor="let m of models()" class="border-t border-slate-800 align-top">
+        <td class="py-2 font-medium text-white">{{ m.name }} <span class="text-xs" [ngClass]="m.enabled ? 'text-emerald-400' : 'text-slate-500'">{{ m.enabled ? 'on' : 'off' }}</span>
+          <span *ngIf="m.create_detections" class="text-[10px] ml-1 px-1 rounded bg-amber-900/40 text-amber-300">raises detections</span></td>
+        <td class="text-xs">{{ m.algorithm === 'peers' ? 'Unlike its peer group' : 'Isolation forest' }} · {{ m.window_hours === 168 ? '7 days' : '24 hours' }}</td>
+        <td class="text-xs text-slate-400">{{ m.features.length }}</td>
+        <td class="text-xs">{{ when(m.last_run) }}</td>
+        <td class="text-right tabular-nums">{{ m.hosts }}</td>
+        <td class="text-right tabular-nums">
+          <details *ngIf="m.flagged.length"><summary class="cursor-pointer">{{ m.flagged.length }}</summary>
+            <ul class="text-xs text-left mt-1 space-y-1"><li *ngFor="let f of m.flagged.slice(0, 20)"><b>{{ f.ip }}</b> ({{ f.score | number: '1.2-2' }}) <span class="text-slate-400">{{ f.reasons.join('; ') }}</span></li></ul>
+          </details>
+          <span *ngIf="!m.flagged.length">0</span>
+        </td>
+        <td class="text-right whitespace-nowrap" *ngIf="canEdit()">
+          <button class="text-xs px-2 text-cyan-400" (click)="toggle(m)">{{ m.enabled ? 'Turn off' : 'Turn on' }}</button>
+          <button class="text-xs px-2 text-slate-300" (click)="edit(m)">Edit</button>
+          <button class="text-xs px-2 text-red-400" (click)="remove(m)">Delete</button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <div *ngIf="!models().length && !editing()" class="text-sm text-slate-500">No models yet.{{ canEdit() ? ' Make one with New model.' : '' }}</div>
+
+  <div *ngIf="editing() as e" class="p-4 rounded-lg bg-slate-900/60 border border-cyan-800/50 space-y-4">
+    <div class="flex flex-wrap gap-3 items-end">
+      <label class="text-xs text-slate-400">Name <input [(ngModel)]="e.name" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+      <label class="text-xs text-slate-400">Algorithm
+        <select [(ngModel)]="e.algorithm" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+          <option value="isolation">Isolation forest (unusual among all hosts)</option>
+          <option value="peers">Peer groups (unlike hosts that behave alike)</option>
+        </select></label>
+      <label class="text-xs text-slate-400">Window
+        <select [(ngModel)]="e.window_hours" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
+          <option [ngValue]="24">Last 24 hours</option><option [ngValue]="168">Last 7 days</option>
+        </select></label>
+      <label class="text-xs text-slate-400">{{ e.algorithm === 'peers' ? 'Flag at times the group spread (0 = 1.5)' : 'Flag from score (0 = 0.62; 0.5 is ordinary)' }}
+        <input type="number" step="0.01" min="0" [(ngModel)]="e.threshold" class="block w-28 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+      <label class="text-xs text-slate-400">Hosts with at least (connections)
+        <input type="number" min="1" [(ngModel)]="e.min_connections" class="block w-28 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+      <label class="text-sm flex items-center gap-1"><input type="checkbox" [(ngModel)]="e.enabled" /> Run hourly</label>
+      <label class="text-sm flex items-center gap-1"><input type="checkbox" [(ngModel)]="e.create_detections" /> Flagged hosts become detections</label>
+    </div>
+
+    <div class="space-y-2">
+      <div class="text-xs text-slate-400">Features (what is measured per host)</div>
+      <div *ngFor="let f of e.features; let i = index" class="flex flex-wrap gap-2 items-center">
+        <select [(ngModel)]="f.base" aria-label="Feature" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 text-xs">
+          <option *ngFor="let b of builtin" [value]="b.key">{{ b.label }}</option>
+          <option value="custom">Your own measure…</option>
+        </select>
+        <ng-container *ngIf="f.base === 'custom'">
+          <select [(ngModel)]="f.agg" aria-label="Measure" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 text-xs">
+            <option *ngFor="let a of aggs" [value]="a.v">{{ a.l }}</option>
+          </select>
+          <label class="text-xs">in log <input [(ngModel)]="f.event_type" placeholder="conn, dns, smb_files…" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 text-xs w-32" /></label>
+          <label class="text-xs">to port <input type="number" min="0" max="65535" [(ngModel)]="f.dst_port" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 text-xs w-20" /></label>
+          <label class="text-xs flex items-center gap-1"><input type="checkbox" [(ngModel)]="f.external_only" /> internet only</label>
+          <label class="text-xs flex items-center gap-1"><input type="checkbox" [(ngModel)]="f.failed_only" /> failed only</label>
+        </ng-container>
+        <input [(ngModel)]="f.name" [placeholder]="label({ base: f.base, agg: f.agg, event_type: f.event_type, dst_port: f.dst_port, external_only: f.external_only, failed_only: f.failed_only })" aria-label="Feature name" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200 text-xs w-56" />
+        <button class="text-xs text-red-400" (click)="e.features.splice(i, 1)" aria-label="Remove feature">✕</button>
+      </div>
+      <div class="flex gap-3">
+        <button class="text-xs text-cyan-400" (click)="addFeature(false)">+ built-in feature</button>
+        <button class="text-xs text-cyan-400" (click)="addFeature(true)">+ your own measure</button>
+      </div>
+    </div>
+
+    <div class="flex gap-2">
+      <button class="px-3 py-1.5 rounded border border-slate-700 text-sm" [disabled]="busy()" (click)="runPreview()">{{ busy() ? 'Running…' : 'Preview on my hosts' }}</button>
+      <button class="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-sm" (click)="save()">Save</button>
+      <button class="px-3 py-1.5 rounded border border-slate-700 text-sm" (click)="editing.set(null)">Cancel</button>
+    </div>
+
+    <div *ngIf="preview() as p" class="text-sm space-y-2" role="status">
+      <div>{{ p.hosts }} hosts scored, <b>{{ p.flagged.length }}</b> flagged.<span *ngIf="p.note" class="text-amber-300"> {{ p.note }}</span></div>
+      <table *ngIf="p.flagged.length" class="w-full text-xs">
+        <thead class="text-slate-500 text-left"><tr><th class="py-1">Host</th><th class="text-right">Score</th><th class="pl-3">Why</th></tr></thead>
+        <tbody><tr *ngFor="let f of p.flagged.slice(0, 50)" class="border-t border-slate-800">
+          <td class="py-1 font-mono">{{ f.ip }}</td><td class="text-right tabular-nums">{{ f.score | number: '1.2-2' }}</td>
+          <td class="pl-3 text-slate-400">{{ f.reasons.join('; ') || 'unusual in combination' }}</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>

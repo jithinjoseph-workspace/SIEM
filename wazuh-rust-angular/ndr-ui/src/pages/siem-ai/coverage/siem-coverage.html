@@ -1,0 +1,84 @@
+<div class="p-6 w-full max-w-[1720px] mx-auto space-y-5 text-slate-200">
+  <div class="pb-4 border-b border-slate-800/80">
+    <h1 class="text-2xl font-bold text-white">Asset Coverage</h1>
+    <p class="text-xs text-slate-400 mt-1">Every device from the network sensors, the agents, Active Directory and your own inventory, and whether it is managed.</p>
+  </div>
+
+  <div *ngIf="error()" class="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-sm" role="alert">{{ error() }}</div>
+
+  <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+    <button class="p-3 rounded-lg bg-slate-900/60 border text-left" [ngClass]="!status() ? 'border-cyan-500/50' : 'border-slate-800'" (click)="status.set('')">
+      <div class="text-[11px] uppercase text-slate-500">All devices</div><div class="text-xl font-bold text-white">{{ summary().total ?? 0 }}</div>
+    </button>
+    <button *ngFor="let s of statuses" class="p-3 rounded-lg bg-slate-900/60 border text-left" [ngClass]="status() === s ? 'border-cyan-500/50' : 'border-slate-800'" (click)="status.set(s)">
+      <div class="text-[11px] uppercase text-slate-500">{{ labels[s] }}</div><div class="text-xl font-bold text-white">{{ summary()[s] ?? 0 }}</div>
+    </button>
+  </div>
+
+  <div class="flex flex-wrap gap-4 items-end">
+    <label class="text-xs text-slate-400">Search
+      <input [ngModel]="q()" (ngModelChange)="q.set($event)" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
+    <label class="text-xs text-slate-400">Import inventory (CSV: ip, name, owner, criticality, zone, notes; ip may be a CIDR)
+      <input type="file" accept=".csv,text/csv" (change)="upload('inventory', $event)" class="block text-xs mt-1" /></label>
+    <label class="text-xs text-slate-400">Import users without AD (CSV: user, email, name, title, department, privileged, service, executive, enabled)
+      <input type="file" accept=".csv,text/csv" (change)="upload('users', $event)" class="block text-xs mt-1" /></label>
+    <span class="text-xs text-emerald-400" role="status">{{ importMsg() }}</span>
+  </div>
+
+  <div *ngIf="busy()" class="text-xs text-slate-500">Loading…</div>
+  <table *ngIf="shown().length" class="w-full text-sm">
+    <thead class="text-xs text-slate-500 text-left"><tr>
+      <th class="py-2">Device</th><th>Status</th><th>Seen by</th><th>OS / type</th><th>Zone</th><th>Owner</th><th>Criticality</th><th>Last on network</th>
+    </tr></thead>
+    <tbody>
+      <tr *ngFor="let d of shown()" class="border-t border-slate-800">
+        <td class="py-2"><div class="font-mono">{{ d.ip || '—' }}</div><div class="text-xs text-slate-500">{{ d.name }}</div></td>
+        <td><span class="px-1.5 rounded text-xs" [ngClass]="badge(d.status)">{{ labels[d.status] }}</span></td>
+        <td class="text-xs text-slate-400">{{ d.on_wire ? 'network ' : '' }}{{ d.agent ? 'agent ' : '' }}{{ d.in_ad ? 'AD' : '' }}</td>
+        <td class="text-xs">{{ d.os }}<div class="text-slate-500">{{ d.device_type }}</div></td>
+        <td class="text-xs">{{ d.zone }}</td>
+        <td class="text-xs">{{ d.owner }}</td>
+        <td class="text-xs">{{ d.criticality || '' }}</td>
+        <td class="text-xs">{{ when(d.last_seen) }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <section class="space-y-2 pt-4 border-t border-slate-800">
+    <h2 class="text-lg font-semibold text-white">Vulnerable software seen on the network</h2>
+    <p class="text-xs text-slate-400">Server versions in the traffic (SSH, web, FTP, mail and database banners) matched to CVEs. No agent needed; a banner can hide back-ported fixes, so check before patching.</p>
+    <div *ngIf="!vulns().length" class="text-sm text-slate-500">Nothing found yet.</div>
+    <table *ngIf="vulns().length" class="w-full text-sm">
+      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">Host</th><th>Software</th><th>CVE</th><th>Score</th><th>Exploited</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let v of vulns().slice(0, 1000)" class="border-t border-slate-800">
+          <td class="py-1.5 font-mono">{{ v.ip }}</td>
+          <td class="text-xs">{{ v.product }} {{ v.version }} <span class="text-slate-500">{{ v.software_type }}</span></td>
+          <td class="text-xs font-mono"><a class="text-cyan-300 hover:underline" [href]="'https://nvd.nist.gov/vuln/detail/' + v.cve" target="_blank" rel="noopener">{{ v.cve }}</a></td>
+          <td class="text-xs">{{ v.score | number:'1.1-1' }} {{ v.severity }}</td>
+          <td class="text-xs"><span *ngIf="v.kev" class="px-1.5 rounded bg-red-500/20 text-red-300">known exploited</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="space-y-2 pt-4 border-t border-slate-800">
+    <h2 class="text-lg font-semibold text-white">Vulnerability scanner results</h2>
+    <label class="text-xs text-slate-400 block">Import a Tenable / Nessus (.nessus or CSV), Qualys or Rapid7 export; it replaces that scanner's previous import
+      <input type="file" accept=".nessus,.csv,.xml" (change)="importScan($event)" class="block text-xs mt-1" /></label>
+    <div class="text-xs text-emerald-400" role="status">{{ scanMsg() }}</div>
+    <table *ngIf="scanned().length" class="w-full text-sm">
+      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">Host</th><th>Finding</th><th>CVE</th><th>Score</th><th>Scanner</th><th>Exploited</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let v of scanned().slice(0, 1000)" class="border-t border-slate-800">
+          <td class="py-1.5"><div class="font-mono">{{ v.ip }}</div><div class="text-xs text-slate-500">{{ v.host }}{{ v.port ? ' :' + v.port : '' }}</div></td>
+          <td class="text-xs">{{ v.title }}</td>
+          <td class="text-xs font-mono">{{ v.cve }}</td>
+          <td class="text-xs">{{ v.score | number:'1.1-1' }} {{ v.severity }}</td>
+          <td class="text-xs">{{ v.scanner }}</td>
+          <td class="text-xs"><span *ngIf="v.kev" class="px-1.5 rounded bg-red-500/20 text-red-300">known exploited</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</div>

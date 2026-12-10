@@ -8,6 +8,7 @@ pub mod enrichment;
 #[cfg(feature = "kafka")]
 pub mod kafka;
 pub mod migrations;
+pub mod ml;
 pub mod modules;
 pub mod normalizer;
 pub mod process;

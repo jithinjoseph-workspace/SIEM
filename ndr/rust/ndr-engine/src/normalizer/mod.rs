@@ -3,7 +3,7 @@
 // be shared with siem-engine. NDR-specific parsers stay here.
 // License: Apache-2.0
 
-mod zeek;
+pub mod zeek;
 mod suricata;
 mod linux;
 

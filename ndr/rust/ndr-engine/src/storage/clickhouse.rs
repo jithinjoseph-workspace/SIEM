@@ -60,6 +60,21 @@ pub struct NdrEvent {
     pub sensor_id:    String,
 }
 
+/// A row of `get_recent_events_by_tenant` (in SELECT order).
+#[derive(Debug, serde::Deserialize, clickhouse::Row)]
+pub struct RecentEventRow {
+    pub src_ip:     String,
+    pub dst_ip:     String,
+    pub proto:      String,
+    pub source:     String,
+    pub event_type: String,
+    pub timestamp:  u32,
+    pub sensor_id:  String,
+    pub src_port:   u16,
+    pub dst_port:   u16,
+    pub raw:        String,
+}
+
 #[derive(Debug, Serialize, clickhouse::Row)]
 pub struct NdrHit {
     pub timestamp:          u32,
@@ -3056,28 +3071,54 @@ pub async fn get_network_map(&self) -> anyhow::Result<serde_json::Value> {
         Ok(buckets)
     }
 
+    /// The newest events; `event_type` "" = every type, `hours` 0 = no time limit. Each row has
+    /// `detail`, the key fields of its protocol (normalizer::zeek::summary).
     pub async fn get_recent_events_by_tenant(
-        &self, limit: u64, tenant_id: &str, sensor_ids: &[String]
+        &self, limit: u64, tenant_id: &str, sensor_ids: &[String], event_type: &str, hours: u32
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let db_name = tenant_db(tenant_id);
+        let sf = Self::sensor_filter(sensor_ids);
+        let tf = if event_type.is_empty() { String::new() } else { format!(" AND event_type = '{}'", sql_escape(event_type)) };
+        let hf = if hours == 0 { String::new() } else { format!(" AND timestamp >= now() - INTERVAL {hours} HOUR") };
+        let rows = self.client.query(&format!(
+            "SELECT src_ip, dst_ip, proto, source, event_type, toUInt32(timestamp), sensor_id, src_port, dst_port, raw \
+             FROM {db}.ndr_events \
+             WHERE 1=1{sf}{tf}{hf} \
+             ORDER BY timestamp DESC LIMIT {limit}",
+             db = db_name, sf = sf, limit = limit))
+            .fetch_all::<RecentEventRow>()
+            .await.unwrap_or_default();
+        Ok(rows.iter().map(|r| {
+            let raw: serde_json::Value = serde_json::from_str(&r.raw).unwrap_or_default();
+            serde_json::json!({
+                "src_ip":     r.src_ip,
+                "dst_ip":     r.dst_ip,
+                "proto":      r.proto,
+                "source":     r.source,
+                "event_type": r.event_type,
+                "timestamp":  r.timestamp,
+                "sensor_id":  r.sensor_id,
+                "src_port":   r.src_port,
+                "dst_port":   r.dst_port,
+                "detail":     crate::normalizer::zeek::summary(&r.event_type, &raw)
+            })
+        }).collect())
+    }
+
+    /// Activity per protocol log (Zeek) in the last 24 hours: events, sources and destinations.
+    pub async fn get_protocol_activity_by_tenant(
+        &self, tenant_id: &str, sensor_ids: &[String]
     ) -> anyhow::Result<Vec<serde_json::Value>> {
         let db_name = tenant_db(tenant_id);
         let sf = Self::sensor_filter(sensor_ids);
         let rows = self.client.query(&format!(
-            "SELECT src_ip, dst_ip, proto, source, event_type, toUInt32(timestamp), sensor_id \
-             FROM {db}.ndr_events \
-             WHERE 1=1{sf} \
-             ORDER BY timestamp DESC LIMIT {limit}",
-             db = db_name, sf = sf, limit = limit))
-            .fetch_all::<(String, String, String, String, String, u32, String)>()
-            .await.unwrap_or_default();
-        Ok(rows.iter().map(|r| serde_json::json!({
-            "src_ip":     r.0,
-            "dst_ip":     r.1,
-            "proto":      r.2,
-            "source":     r.3,
-            "event_type": r.4,
-            "timestamp":  r.5,
-            "sensor_id":  r.6
-        })).collect())
+            "SELECT event_type, count(), uniq(src_ip), uniq(dst_ip) FROM {db}.ndr_events \
+             WHERE source = 'agent-z' AND event_type != '' AND timestamp >= now() - INTERVAL 24 HOUR{sf} \
+             GROUP BY event_type ORDER BY count() DESC LIMIT 100",
+            db = db_name, sf = sf))
+            .fetch_all::<(String, u64, u64, u64)>()
+            .await?;
+        Ok(rows.iter().map(|r| serde_json::json!({ "protocol": r.0, "count": r.1, "sources": r.2, "destinations": r.3 })).collect())
     }
 
     pub async fn export_events_by_tenant(

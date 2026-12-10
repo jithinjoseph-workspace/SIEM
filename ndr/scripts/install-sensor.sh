@@ -113,6 +113,7 @@ IFACE=""
 KAFKA_BOOTSTRAP=""
 SENSOR_MODE=""   # "tap" = passive probe/SPAN, "agent" = installed on monitored server
 NDR_AGENT_SECRET=""
+ZEEK_WORKERS=1   # >1: Zeek runs as an AF_PACKET worker cluster (zeekctl), N workers per interface
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -123,6 +124,7 @@ while [[ $# -gt 0 ]]; do
     --kafka)          KAFKA_BOOTSTRAP="$2";  shift 2 ;;
     --mode)           SENSOR_MODE="$2";      shift 2 ;;
     --agent-secret)   NDR_AGENT_SECRET="$2"; shift 2 ;;
+    --zeek-workers)   ZEEK_WORKERS="$2";     shift 2 ;;
     *) warn "Unknown option: $1"; shift ;;
   esac
 done
@@ -140,7 +142,8 @@ if [ -z "$CLOUD_URL" ] || \
   echo "  --cloud-url https://your-cloud.com \\"
   echo "  --tenant-id acme1 \\"
   echo "  --api-key YOUR_KEY \\"
-  echo "  [--interface eth0] \\"
+  echo "  [--interface eth0[,eth1,...]] \\   # several capture interfaces (SPAN / TAP / NPB ports)"
+  echo "  [--zeek-workers N] \\                # N Zeek workers per interface (AF_PACKET cluster), busy links"
   echo "  [--kafka cloud-host:9092] \\"
   echo "  [--mode tap|agent]   # tap=passive probe, agent=on monitored server"
   exit 1
@@ -180,6 +183,12 @@ if [ -z "$KAFKA_BOOTSTRAP" ]; then
   log "Kafka bootstrap: $KAFKA_BOOTSTRAP"
 fi
 
+# Several capture interfaces: IFACES is the list, IFACE the first (the sensor's own address, ARP)
+IFACES="$IFACE"
+IFACE="${IFACE%%,*}"
+case "$ZEEK_WORKERS" in ''|*[!0-9]*) ZEEK_WORKERS=1 ;; esac
+[ "$ZEEK_WORKERS" -lt 1 ] && ZEEK_WORKERS=1
+
 # ── Detect interface ──────────────────────────────
 if [ -z "$IFACE" ]; then
   IFACES=$(ip -o -4 addr show 2>/dev/null | \
@@ -215,6 +224,8 @@ if [ -z "$IFACE" ]; then
     log "Selected: $IFACE"
   fi
 fi
+
+[ -z "$IFACES" ] && IFACES="$IFACE"
 
 # ── Detect sensor's own IP on chosen interface ────
 SENSOR_IP=$(ip -o -4 addr show "$IFACE" 2>/dev/null \
@@ -609,6 +620,8 @@ CLOUD_URL=${CLOUD_URL}
 TENANT_ID=${TENANT_ID}
 API_KEY=${API_KEY}
 IFACE=${IFACE}
+IFACES=${IFACES}
+ZEEK_WORKERS=${ZEEK_WORKERS}
 KAFKA_BOOTSTRAP=${KAFKA_BOOTSTRAP}
 NDR_AGENT_SECRET=${NDR_AGENT_SECRET}
 INSTALL_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -726,7 +739,7 @@ elasticsearch=http://localhost:${OS_PORT}
 passwordSecret=${ARKIME_PASS}
 serverSecret=${ARKIME_PASS}
 httpRealm=Arkime
-interface=${IFACE}
+interface=${IFACES//,/;}
 pcapDir=/opt/arkime/raw
 maxFileSizeG=4
 maxFileTimeM=60
@@ -810,6 +823,32 @@ LogExpireInterval = 0
 StatsLogEnable = 0
 LogDir = /var/log/ndr/zeek
 EOF
+
+  # Busy links or several interfaces: an AF_PACKET worker cluster (logger, manager, proxy, N
+  # workers per interface; the kernel's fanout keeps each flow on one worker)
+  NIFACES=$(echo "$IFACES" | tr ',' '\n' | grep -c .)
+  if [ "$ZEEK_WORKERS" -gt 1 ] || [ "$NIFACES" -gt 1 ]; then
+    if /opt/zeek/bin/zeek -N 2>/dev/null | grep -qi "af_packet"; then
+      CPUS=$(nproc 2>/dev/null || echo 2)
+      FANOUT=20
+      {
+        printf '[logger]\ntype=logger\nhost=localhost\n\n[manager]\ntype=manager\nhost=localhost\n\n[proxy-1]\ntype=proxy\nhost=localhost\n\n'
+        for i in $(echo "$IFACES" | tr ',' ' '); do
+          FANOUT=$((FANOUT + 1))
+          printf '[worker-%s]\ntype=worker\nhost=localhost\ninterface=af_packet::%s\nlb_method=custom\nlb_procs=%s\n' "$i" "$i" "$ZEEK_WORKERS"
+          printf 'af_packet_fanout_id=%s\naf_packet_fanout_mode=AF_Packet::FANOUT_HASH\naf_packet_buffer_size=128*1024*1024\n\n' "$FANOUT"
+        done
+      } > /opt/zeek/etc/node.cfg
+      printf 'LogRotationInterval = 3600\nLogExpireInterval = 2\nStatsLogEnable = 0\nSpoolDir = /var/log/ndr/zeek-cluster\nLogDir = /var/log/ndr/zeek-archive\n' > /opt/zeek/etc/zeekctl.cfg
+      mkdir -p /var/log/ndr/zeek-cluster /var/log/ndr/zeek-archive
+      sed -i '/^ZEEK_CLUSTER=/d' /etc/ndr/sensor.conf
+      echo "ZEEK_CLUSTER=1" >> /etc/ndr/sensor.conf
+      log "Agent-Z: AF_PACKET cluster, $ZEEK_WORKERS worker(s) on each of $IFACES ($CPUS CPUs)"
+      [ $(( ZEEK_WORKERS * NIFACES + 3 )) -gt "$CPUS" ] && warn "more Zeek processes than CPUs: lower --zeek-workers"
+    else
+      warn "Zeek has no AF_PACKET support: one Zeek process on $IFACE only"
+    fi
+  fi
 
   ZEEK_SITE=/opt/zeek/share/zeek/site
   ZEEK_BASE=/opt/zeek/share/zeek
@@ -940,6 +979,25 @@ ZEEKSUPPRESS
 
   /opt/zeek/bin/zkg install zeek/corelight/zeek-community-id \
     --force > /dev/null 2>&1 || true
+
+  # OT / ICS parsers (CISA ICSNPP): S7comm (Siemens), BACnet, EtherNet/IP + CIP. Modbus and DNP3
+  # are built into Zeek. They are compiled here: best effort, a failure only warns.
+  apt-get install -y -qq cmake make g++ > /dev/null 2>&1 || true
+  /opt/zeek/bin/zkg autoconfig --force > /dev/null 2>&1 || true
+  for p in icsnpp-s7comm icsnpp-bacnet icsnpp-enip; do
+    if /opt/zeek/bin/zkg install --force "$p" > /dev/null 2>&1 && [ -d "$ZEEK_SITE/packages/$p" ]; then
+      echo "@load packages/$p" >> "$ZEEK_SITE/local.zeek"
+      # a script that does not parse would crash-loop Zeek: take it out again
+      if /opt/zeek/bin/zeek -a local > /dev/null 2>&1; then
+        log "Agent-Z: OT parser $p added"
+      else
+        sed -i "\|^@load packages/$p\$|d" "$ZEEK_SITE/local.zeek"
+        warn "Agent-Z: OT parser $p does not load on this Zeek, left out"
+      fi
+    else
+      warn "Agent-Z: OT parser $p not installed (needs github.com and a compiler)"
+    fi
+  done
 
   log "✅ Agent-Z configured"
 fi
@@ -1121,69 +1179,106 @@ data_dir = "/etc/vector/data"
 # ── SOURCES: all Zeek log types ──────────────────
 [sources.zeek_conn]
 type = "file"
-include = ["/var/log/ndr/zeek/conn.log"]
+include = ["/var/log/ndr/zeek/conn.log", "/var/log/ndr/zeek-cluster/logger/conn.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_dns]
 type = "file"
-include = ["/var/log/ndr/zeek/dns.log"]
+include = ["/var/log/ndr/zeek/dns.log", "/var/log/ndr/zeek-cluster/logger/dns.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_http]
 type = "file"
-include = ["/var/log/ndr/zeek/http.log"]
+include = ["/var/log/ndr/zeek/http.log", "/var/log/ndr/zeek-cluster/logger/http.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_ssl]
 type = "file"
-include = ["/var/log/ndr/zeek/ssl.log"]
+include = ["/var/log/ndr/zeek/ssl.log", "/var/log/ndr/zeek-cluster/logger/ssl.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_files]
 type = "file"
-include = ["/var/log/ndr/zeek/files.log"]
+include = ["/var/log/ndr/zeek/files.log", "/var/log/ndr/zeek-cluster/logger/files.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_weird]
 type = "file"
-include = ["/var/log/ndr/zeek/weird.log"]
+include = ["/var/log/ndr/zeek/weird.log", "/var/log/ndr/zeek-cluster/logger/weird.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_dhcp]
 type = "file"
-include = ["/var/log/ndr/zeek/dhcp.log"]
+include = ["/var/log/ndr/zeek/dhcp.log", "/var/log/ndr/zeek-cluster/logger/dhcp.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_quic]
 type = "file"
-include = ["/var/log/ndr/zeek/quic.log"]
+include = ["/var/log/ndr/zeek/quic.log", "/var/log/ndr/zeek-cluster/logger/quic.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_arp]
 type = "file"
-include = ["/var/log/ndr/zeek/arp.log"]
+include = ["/var/log/ndr/zeek/arp.log", "/var/log/ndr/zeek-cluster/logger/arp.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_software]
 type = "file"
-include = ["/var/log/ndr/zeek/software.log"]
+include = ["/var/log/ndr/zeek/software.log", "/var/log/ndr/zeek-cluster/logger/software.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 100
 
 [sources.zeek_ipam]
 type = "file"
-include = ["/var/log/ndr/zeek/ipam.log"]
+include = ["/var/log/ndr/zeek/ipam.log", "/var/log/ndr/zeek-cluster/logger/ipam.log"]
 read_from = "beginning"
 glob_minimum_cooldown_ms = 500
+
+# Protocol logs (RDP, SSH, SMB, Kerberos, NTLM, DCE-RPC, mail, files, certificates) and OT / ICS
+# (Modbus, DNP3 built in; S7comm, BACnet, EtherNet/IP / CIP from the ICSNPP parsers): one source,
+# the log name comes from the file name. A log that is not written yet is simply not read.
+[sources.zeek_proto]
+type = "file"
+include = [
+  "/var/log/ndr/zeek/rdp.log", "/var/log/ndr/zeek/ssh.log",
+  "/var/log/ndr/zeek/smb_files.log", "/var/log/ndr/zeek/smb_mapping.log",
+  "/var/log/ndr/zeek/kerberos.log", "/var/log/ndr/zeek/ntlm.log", "/var/log/ndr/zeek/dce_rpc.log",
+  "/var/log/ndr/zeek/smtp.log", "/var/log/ndr/zeek/ftp.log", "/var/log/ndr/zeek/x509.log",
+  "/var/log/ndr/zeek/notice.log", "/var/log/ndr/zeek/sip.log", "/var/log/ndr/zeek/snmp.log",
+  "/var/log/ndr/zeek/tunnel.log", "/var/log/ndr/zeek/socks.log", "/var/log/ndr/zeek/radius.log",
+  "/var/log/ndr/zeek/mysql.log", "/var/log/ndr/zeek/pe.log",
+  "/var/log/ndr/zeek/modbus.log", "/var/log/ndr/zeek/dnp3.log",
+  "/var/log/ndr/zeek/s7comm.log", "/var/log/ndr/zeek/s7comm_plus.log", "/var/log/ndr/zeek/cotp.log",
+  "/var/log/ndr/zeek/bacnet.log", "/var/log/ndr/zeek/bacnet_discovery.log", "/var/log/ndr/zeek/bacnet_property.log",
+  "/var/log/ndr/zeek/enip.log", "/var/log/ndr/zeek/cip.log", "/var/log/ndr/zeek/cip_identity.log", "/var/log/ndr/zeek/cip_io.log",
+  "/var/log/ndr/zeek-cluster/logger/rdp.log", "/var/log/ndr/zeek-cluster/logger/ssh.log", "/var/log/ndr/zeek-cluster/logger/smb_files.log", "/var/log/ndr/zeek-cluster/logger/smb_mapping.log", "/var/log/ndr/zeek-cluster/logger/kerberos.log", "/var/log/ndr/zeek-cluster/logger/ntlm.log", "/var/log/ndr/zeek-cluster/logger/dce_rpc.log", "/var/log/ndr/zeek-cluster/logger/smtp.log", "/var/log/ndr/zeek-cluster/logger/ftp.log", "/var/log/ndr/zeek-cluster/logger/x509.log", "/var/log/ndr/zeek-cluster/logger/notice.log", "/var/log/ndr/zeek-cluster/logger/sip.log", "/var/log/ndr/zeek-cluster/logger/snmp.log", "/var/log/ndr/zeek-cluster/logger/tunnel.log", "/var/log/ndr/zeek-cluster/logger/socks.log", "/var/log/ndr/zeek-cluster/logger/radius.log", "/var/log/ndr/zeek-cluster/logger/mysql.log", "/var/log/ndr/zeek-cluster/logger/pe.log", "/var/log/ndr/zeek-cluster/logger/modbus.log", "/var/log/ndr/zeek-cluster/logger/dnp3.log", "/var/log/ndr/zeek-cluster/logger/s7comm.log", "/var/log/ndr/zeek-cluster/logger/s7comm_plus.log", "/var/log/ndr/zeek-cluster/logger/cotp.log", "/var/log/ndr/zeek-cluster/logger/bacnet.log", "/var/log/ndr/zeek-cluster/logger/bacnet_discovery.log", "/var/log/ndr/zeek-cluster/logger/bacnet_property.log", "/var/log/ndr/zeek-cluster/logger/enip.log", "/var/log/ndr/zeek-cluster/logger/cip.log", "/var/log/ndr/zeek-cluster/logger/cip_identity.log", "/var/log/ndr/zeek-cluster/logger/cip_io.log"
+]
+read_from = "beginning"
+glob_minimum_cooldown_ms = 100
+
+[transforms.zeek_proto_json]
+type = "remap"
+inputs = ["zeek_proto"]
+source = '''
+f = string(.file) ?? ""
+parsed, err = parse_json(.message)
+if err == null {
+  . = parsed
+  .source = "zeek"
+  .log_type = replace(replace(f, r'^.*/', ""), ".log", "")
+  .tenant_id = "${TENANT_ID}"
+  .sensor_host = "${HOSTNAME_VAL}"
+} else { abort }
+'''
 
 [sources.suricata]
 type = "file"
@@ -1439,6 +1534,7 @@ inputs = [
   "zeek_arp_json",
   "zeek_software_json",
   "zeek_ipam_json",
+  "zeek_proto_json",
   "auditd_json"
 ]
 uri = "${CLOUD_URL}/api/ingest"
@@ -1499,6 +1595,23 @@ CLOUD_URL = config.get('CLOUD_URL', '').rstrip('/')
 TENANT_ID = config.get('TENANT_ID', '')
 API_KEY   = config.get('API_KEY', '')
 IFACE     = config.get('IFACE', 'eth0')
+IFACES    = [i.strip() for i in config.get('IFACES', IFACE).split(',') if i.strip()] or [IFACE]
+ZEEK_CLUSTER = config.get('ZEEK_CLUSTER', '0') == '1'
+
+def tune_nic(iface):
+    """Capture packets as the wire sends them: promiscuous, NIC offloads off (merged or split
+    packets break Zeek's and Suricata's reassembly and checksums; VLAN tags would be stripped), the
+    largest receive ring. Lost on reboot, so done at every start; a setting the NIC lacks is skipped."""
+    subprocess.run(['ip', 'link', 'set', iface, 'promisc', 'on'], capture_output=True)
+    for feat in ['rx', 'tx', 'sg', 'tso', 'ufo', 'gso', 'gro', 'lro', 'rxvlan', 'txvlan']:
+        subprocess.run(['ethtool', '-K', iface, feat, 'off'], capture_output=True)
+    try:
+        out = subprocess.run(['ethtool', '-g', iface], capture_output=True, text=True).stdout
+        mx = re.search(r'Pre-set maximums:\s*RX:\s*(\d+)', out)
+        if mx:
+            subprocess.run(['ethtool', '-G', iface, 'rx', mx.group(1)], capture_output=True)
+    except Exception:
+        pass
 
 # ── Don't alert on this sensor's own reporting traffic ───────────────────────
 # The sensor ships its logs to the platform (CLOUD_URL) over the same interface
@@ -1679,6 +1792,18 @@ def _launch_zeek(use_filter):
     )
 
 def start_zeek():
+    if ZEEK_CLUSTER:
+        # zeekctl runs the logger, manager, proxy and workers
+        # shortcut: cluster mode does not apply the self-traffic exclusion filter; add it as zeekctl's capture filter if it matters
+        try:
+            subprocess.run(['/opt/zeek/bin/zeekctl', 'stop'], capture_output=True, timeout=120)
+            r = subprocess.run(['/opt/zeek/bin/zeekctl', 'deploy'], capture_output=True, text=True, timeout=300)
+            ok = r.returncode == 0
+            print("[NDR] Zeek cluster %s" % ("started" if ok else "failed: " + (r.stderr or r.stdout)[-300:]))
+            return ok
+        except Exception as e:
+            print(f"[NDR] Zeek cluster start failed: {e}")
+            return False
     try:
         subprocess.run(['pkill', '-9', '-f', 'zeek'],
             capture_output=True)
@@ -1728,7 +1853,7 @@ def start_suricata():
         subprocess.Popen(
             ["suricata",
              "-c", "/etc/suricata/suricata.yaml",
-             "-i", IFACE,
+             *[a for i in IFACES for a in ("-i", i)],
              *(["-F", EXCLUDE_BPF_FILE] if CURRENT_EXCLUDE_BPF and not _exclude_failed['suricata'] else []),
              "-l", "/var/log/ndr/suricata",
              "-D",
@@ -2540,6 +2665,8 @@ if __name__ == '__main__':
     discover_subnets()
     bootstrap_from_arp_cache()
     apply_exclusion(restart=False)   # before the first start so no restart is needed
+    for i in IFACES:
+        tune_nic(i)
     start_zeek()
     start_suricata()
     start_vector()

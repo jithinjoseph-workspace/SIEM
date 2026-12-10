@@ -28,7 +28,9 @@ const PRIMARY_INCIDENT_TAGS: &[&str] = &[
     "abnormal-hours", "nxdomain-flood", "dns-tunneling", "tls-cert-anomaly",
     "protocol-misuse", "large-volume-exfil", "sensitive-country",
     "ip-conflict", "sigma", "dga", "doh-evasion", "malicious-domain",
-    "c2",
+    "c2", "nonstandard-port", "new-listening-port", "long-session", "new-port",
+    "kerberoasting", "kerberos-bruteforce", "kerberos-user-enum", "ntlm-spray", "rdp-bruteforce",
+    "rdp-from-internet", "risky-mail-attachment", "remote-access-tool", "ot-critical-command", "ot-new-control-command",
 ];
 
 fn primary_incident_tag(tags: &[String]) -> String {

@@ -380,6 +380,12 @@ pub(crate) fn register_entry(state: &AppState, id: &str, name: &str, tenant: &st
     });
     a.last_keepalive = chrono::Utc::now();
     a.status = siem_core::AgentStatus::Active;
+    // computers seen through a collector are kept (the Collectors page, silent-source alerts)
+    if id.starts_with(crate::agent_monitor::COLLECTED_PREFIX) {
+        let row = a.clone();
+        drop(agents);
+        state.db.save_agent_row(tenant, &row);
+    }
 }
 
 /// Windows events into the analysis the agents' events go through.
@@ -436,33 +442,138 @@ pub(crate) fn analyse_records(state: &AppState, tenant: &str, source_id: &str, n
 }
 
 /// What a collector agent gathered from other computers (provigil-agent collector.rs), passed on
-/// by the gateway: `forwarded_windows` events (the agent's payload `{"Message","Event"}`) keep the
-/// computer named in them; `forwarded_syslog` lines keep their sender's address. The collector
-/// shows as one log source of its client, beside its own agent entry.
+/// by the gateway. Each computer gets its own entry of the client (`fwd-<collector>-<host>`):
+/// `forwarded_windows` events (the agent's payload `{"Message","Event"}`) under the computer named
+/// in them, `forwarded_syslog` lines under the hostname of their syslog header, with the sender's
+/// address kept. Lines without a usable hostname, and computers past
+/// [`MAX_HOSTS_PER_COLLECTOR`], go under the collector's own log source.
 pub(crate) fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: &str, name: &str, events: &[Value]) -> usize {
     let src = Source { tenant: tenant.to_string(), source_id: agent_id.to_string(), name: format!("{name} (collector)") };
-    let mut win = Vec::new();
-    let mut lines: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut win: HashMap<String, Vec<WinEvent>> = HashMap::new();
+    let mut lines: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
     for e in events.iter().take(MAX_DOCS) {
         let msg = e["message"].as_str().unwrap_or_default();
         match e["event_type"].as_str() {
             Some("forwarded_windows") => {
                 let p: Value = serde_json::from_str(msg).unwrap_or_default();
-                let mut evs = from_xml(p["Event"].as_str().unwrap_or_default());
-                for ev in evs.iter_mut().filter(|ev| ev.message.is_empty()) {
-                    ev.message = p["Message"].as_str().unwrap_or_default().to_string();
+                for mut ev in from_xml(p["Event"].as_str().unwrap_or_default()) {
+                    if !first_delivery(tenant, &ev) {
+                        continue;
+                    }
+                    if ev.message.is_empty() {
+                        ev.message = p["Message"].as_str().unwrap_or_default().to_string();
+                    }
+                    win.entry(ev.computer.clone()).or_default().push(ev);
                 }
-                win.extend(evs);
             }
             Some("forwarded_syslog") => {
                 // the agent's word: only a real address is kept
                 let peer = e["peer"].as_str().filter(|p| p.parse::<std::net::IpAddr>().is_ok()).unwrap_or("collector");
-                lines.entry(peer.to_string()).or_default().push(msg.to_string());
+                let host = syslog_host(msg).and_then(host_name);
+                lines.entry((host, peer.to_string())).or_default().push(msg.to_string());
             }
             _ => {}
         }
     }
-    analyse_windows(state, &src, win) + lines.into_iter().map(|(peer, l)| analyse_lines(state, &src, &peer, l)).sum::<usize>()
+    let mut n = 0;
+    let mut unnamed = Vec::new();
+    let mut vs = Vec::new();
+    for (computer, evs) in win {
+        match host_name(&computer).and_then(|h| collected_entry(agent_id, &h)) {
+            Some(id) => {
+                register_entry(state, &id, &computer, tenant, "Windows (collected)");
+                n += evs.len();
+                vs.extend(evs.iter().map(|e| manager_event(e, &id, &computer)));
+            }
+            None => unnamed.extend(evs),
+        }
+    }
+    if !vs.is_empty() {
+        tokio::spawn(crate::provigil_manager::on_events(state.clone(), vs));
+    }
+    n += analyse_windows(state, &src, unnamed);
+    for ((host, peer), l) in lines {
+        match host.and_then(|h| collected_entry(agent_id, &h).map(|id| (id, h))) {
+            Some((id, h)) => n += send_lines(state, crate::syslog::Origin::Source { id, name: h, tenant: tenant.to_string() }, &peer, l),
+            None => n += analyse_lines(state, &src, &peer, l),
+        }
+    }
+    n
+}
+
+/// Events remembered for duplicate removal, per generation (two generations are kept).
+const DELIVERED_PER_GENERATION: usize = 500_000;
+
+/// False for a Windows event already received: a computer pointed at two Windows collectors (for
+/// high availability) sends every event to both; the record id per computer and log tells them apart.
+// shortcut: remembered in memory for the last 0.5-1 million events, so a duplicate arriving after
+// that many others, or after a restart, is stored twice; move to the cluster's shared store with C6+
+fn first_delivery(tenant: &str, ev: &WinEvent) -> bool {
+    use std::collections::HashSet;
+    static SEEN: std::sync::OnceLock<Mutex<(HashSet<String>, HashSet<String>)>> = std::sync::OnceLock::new();
+    if ev.record_id.is_empty() {
+        return true;
+    }
+    let key = format!("{tenant}|{}|{}|{}", ev.computer.to_lowercase(), ev.channel, ev.record_id);
+    let mut g = SEEN.get_or_init(Default::default).lock().unwrap();
+    if g.0.contains(&key) || g.1.contains(&key) {
+        return false;
+    }
+    if g.0.len() >= DELIVERED_PER_GENERATION {
+        g.1 = std::mem::take(&mut g.0);
+    }
+    g.0.insert(key);
+    true
+}
+
+/// Computers listed per collector at most; more go under the collector's own source, so a sender
+/// inventing names cannot grow the client's agent list without end.
+const MAX_HOSTS_PER_COLLECTOR: usize = 20_000;
+
+/// A name a collected computer is listed under: letters, digits, `.`, `-`, `_`, at most 64.
+fn host_name(s: &str) -> Option<String> {
+    let s = s.trim().trim_end_matches('.');
+    (!s.is_empty() && s != "-" && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+        .then(|| s.to_string())
+}
+
+/// The entry id of computer `host` seen through collector `agent_id`; `None` past the cap.
+fn collected_entry(agent_id: &str, host: &str) -> Option<String> {
+    static SEEN: std::sync::OnceLock<Mutex<HashMap<String, std::collections::HashSet<String>>>> = std::sync::OnceLock::new();
+    let key = host.to_ascii_lowercase();
+    let mut m = SEEN.get_or_init(Default::default).lock().unwrap();
+    let set = m.entry(agent_id.to_string()).or_default();
+    (set.contains(&key) || (set.len() < MAX_HOSTS_PER_COLLECTOR && set.insert(key.clone()))).then(|| format!("fwd-{agent_id}-{key}"))
+}
+
+/// The hostname of a syslog line: RFC 5424 (`<PRI>1 TIMESTAMP HOST ...`) or RFC 3164
+/// (`<PRI>Mmm dd hh:mm:ss HOST TAG: ...`); `None` when the line has none.
+fn syslog_host(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix('<')?;
+    let rest = &rest[rest.find('>')? + 1..];
+    let mut t = rest.split_ascii_whitespace();
+    let first = t.next()?;
+    let host = if first.len() <= 2 && first.bytes().all(|b| b.is_ascii_digit()) {
+        t.nth(1)? // version, timestamp, host
+    } else if ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].contains(&first) {
+        t.nth(2)? // day, time, host
+    } else {
+        return None;
+    };
+    // a tag where the host would be (`sshd[1]:`): the sender wrote no hostname
+    (!host.contains([':', '[', ']'])).then_some(host)
+}
+
+/// Lines into the syslog path under `origin`.
+fn send_lines(state: &AppState, origin: crate::syslog::Origin, peer: &str, lines: Vec<String>) -> usize {
+    let lines: Vec<String> = lines.into_iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let (st, peer, n) = (state.clone(), peer.to_string(), lines.len());
+    tokio::spawn(async move {
+        for l in lines {
+            crate::syslog::process_syslog_line(&l, &peer, &origin, &st).await;
+        }
+    });
+    n
 }
 
 /// Other log lines into the syslog path (rules, the client's parsers, storage).
@@ -472,14 +583,7 @@ fn analyse_lines(state: &AppState, src: &Source, peer: &str, lines: Vec<String>)
         return 0;
     }
     let id = register(state, src, "Log source (Beats / REST)");
-    let origin = crate::syslog::Origin::Source { id, name: src.name.clone(), tenant: src.tenant.clone() };
-    let (st, peer, n) = (state.clone(), peer.to_string(), lines.len());
-    tokio::spawn(async move {
-        for l in lines {
-            crate::syslog::process_syslog_line(&l, &peer, &origin, &st).await;
-        }
-    });
-    n
+    send_lines(state, crate::syslog::Origin::Source { id, name: src.name.clone(), tenant: src.tenant.clone() }, peer, lines)
 }
 
 /// A WEC / Winlogbeat / NXLog body: XML events, or JSON (one object, an array, or one per line).
@@ -667,6 +771,32 @@ mod tests {
         assert_eq!((evs[0].event_id.as_str(), evs[0].provider.as_str(), evs[0].computer.as_str(), evs[0].time.as_str()), ("4624", "Microsoft-Windows-Security-Auditing", "PC-02", "2026-11-24T10:00:00.000Z"));
         assert!(evs[0].data.contains(&("TargetUserName".to_string(), "alice".to_string())) && evs[0].data.contains(&("LogonType".to_string(), "3".to_string())));
         assert_eq!(evs[1].data, vec![("ServiceName".to_string(), "evil".to_string())]);
+    }
+
+    #[test]
+    fn an_event_from_two_collectors_counts_once() {
+        let ev = |computer: &str, record: &str| WinEvent {
+            event_id: "4625".into(), channel: "Security".into(), provider: String::new(), computer: computer.into(),
+            level: String::new(), record_id: record.into(), time: String::new(), message: String::new(), data: vec![],
+        };
+        assert!(first_delivery("t-dup", &ev("PC-1.corp", "77")));
+        assert!(!first_delivery("t-dup", &ev("pc-1.corp", "77")), "the second collector's copy");
+        assert!(first_delivery("t-dup", &ev("pc-1.corp", "78")));
+        assert!(first_delivery("t-other", &ev("pc-1.corp", "77")), "another client's computer");
+        assert!(first_delivery("t-dup", &ev("pc-1.corp", "")) && first_delivery("t-dup", &ev("pc-1.corp", "")), "no record id: never dropped");
+    }
+
+    #[test]
+    fn syslog_hostnames() {
+        assert_eq!(syslog_host("<34>Oct 11 22:14:15 web1 sshd[42]: Failed password"), Some("web1"));
+        assert_eq!(syslog_host("<34>Oct  1 22:14:15 web1.corp.local su: x"), Some("web1.corp.local"));
+        assert_eq!(syslog_host("<165>1 2026-12-10T10:00:00Z fw-01 app 1 - - hi"), Some("fw-01"));
+        assert_eq!(syslog_host("<34>Oct 11 22:14:15 sshd[42]: no host"), None);
+        assert_eq!(syslog_host("no header at all"), None);
+        assert_eq!(host_name("PC-17.corp.local"), Some("PC-17.corp.local".into()));
+        assert_eq!(host_name("-"), None);
+        assert_eq!(host_name("bad name"), None);
+        assert!(collected_entry("c9", "PC-1").is_some_and(|id| id == "fwd-c9-pc-1"));
     }
 
     #[test]

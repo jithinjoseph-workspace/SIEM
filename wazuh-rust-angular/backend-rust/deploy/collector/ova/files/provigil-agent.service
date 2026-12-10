@@ -1,0 +1,26 @@
+[Unit]
+Description=ProVigil collector (agent in collector appliance mode)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/provigil-agent/provigil-agent.json
+
+[Service]
+# root because the agent's signed self-update replaces its own program; the sandbox below limits
+# what it can write to its own folders
+# the agent works in its own folder: data/ (identity, spool) and logs/ next to the program
+ExecStart=/opt/provigil-agent/provigil-agent
+WorkingDirectory=/opt/provigil-agent
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/etc/provigil-agent /opt/provigil-agent
+
+[Install]
+WantedBy=multi-user.target

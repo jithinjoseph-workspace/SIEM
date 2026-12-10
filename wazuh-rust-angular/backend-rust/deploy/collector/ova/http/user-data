@@ -1,0 +1,27 @@
+#cloud-config
+# Unattended Ubuntu Server 24.04 install for the collector build (collector.pkr.hcl).
+# The password hash is for the build only (provigil-build-only); provision.sh locks it.
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard: {layout: us}
+  timezone: UTC
+  source: {id: ubuntu-server-minimal}
+  network:
+    version: 2
+    ethernets:
+      any: {match: {name: "e*"}, dhcp4: true}
+  storage:
+    layout: {name: lvm, sizing-policy: all}
+  identity:
+    hostname: provigil-collector
+    username: provigil
+    password: "$6$pvbuild$najSPdSsCtai3zGvREFNJM9yeV3bcekQuYVl8gEEZ5omwzKYbbqFHBv0pvU4bwU0rOu86dIUWfpxEpY/UjIBO0"
+  ssh:
+    install-server: true
+    allow-pw: true
+  packages: [openssh-server]
+  updates: security
+  late-commands:
+    - "echo 'provigil ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/90-provigil-build"
+    - "chmod 0440 /target/etc/sudoers.d/90-provigil-build"

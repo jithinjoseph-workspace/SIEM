@@ -89,6 +89,7 @@ pub mod tenant_reports;
 pub mod ad;
 pub mod activity;
 pub mod asset_coverage;
+pub mod collectors;
 pub mod connectors;
 pub mod dashboards;
 pub mod ueba_users;
@@ -1434,6 +1435,7 @@ async fn main() {
         .route("/api/v1/dashboards", get(dashboards::list))
         .route("/api/v1/dashboards/widget-data", post(dashboards::widget_data))
         .route("/api/v1/dashboards/:id", put(dashboards::put).delete(dashboards::remove))
+        .route("/api/v1/siem/collectors", get(collectors::list))
         .route("/api/v1/assets/coverage", get(asset_coverage::get_coverage))
         .route("/api/v1/assets/inventory", get(asset_coverage::get_inventory).post(asset_coverage::post_inventory))
         .route("/api/v1/assets/users", post(asset_coverage::post_users))

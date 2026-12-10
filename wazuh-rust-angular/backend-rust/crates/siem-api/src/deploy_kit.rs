@@ -19,6 +19,11 @@ const INSTALL_SCRIPT: &str = include_str!("../../../deploy/install-provigil.ps1"
 const GUIDE: &str = include_str!("../../../deploy/GUIDE.md");
 const LINUX_INSTALL: &str = include_str!("../../siem-agent-linux/install.sh");
 const SYSMON_XML: &str = include_str!("sysmon.xml");
+// the collectors (specs/provigil-collector-ova.md): every kit can set up a Windows collector
+const COLLECTOR_INSTALL: &str = include_str!("../../../deploy/collector/install-collector.ps1");
+const COLLECTOR_SOURCE: &str = include_str!("../../../deploy/collector/configure-source.ps1");
+const COLLECTOR_LINUX: &str = include_str!("../../../deploy/collector/linux-forward.sh");
+const COLLECTOR_GUIDE: &str = include_str!("../../../deploy/collector/COLLECTOR.md");
 const ROOT: &str = "ProVigilDeploy/";
 
 fn bad(code: StatusCode, m: &str) -> Response {
@@ -51,6 +56,10 @@ fn files(sysmon: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
         ("install-provigil.ps1".to_string(), crlf(INSTALL_SCRIPT)),
         ("GUIDE.md".to_string(), crlf(GUIDE)),
         ("linux/install.sh".to_string(), LINUX_INSTALL.replace("\r\n", "\n").into_bytes()),
+        ("install-collector.ps1".to_string(), crlf(COLLECTOR_INSTALL)),
+        ("collector/configure-source.ps1".to_string(), crlf(COLLECTOR_SOURCE)),
+        ("collector/linux-forward.sh".to_string(), COLLECTOR_LINUX.replace("\r\n", "\n").into_bytes()),
+        ("COLLECTOR.md".to_string(), crlf(COLLECTOR_GUIDE)),
     ];
     let ca = agent_tls::ca_pem().ok_or("The manager has no agent CA (TLS did not start): agents could not connect")?;
     out.push(("ca.pem".into(), ca.as_bytes().to_vec()));
@@ -73,7 +82,7 @@ fn files(sysmon: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 /// `deploy.json`: what the scripts read. Every file's SHA-256 is checked before it is used.
 fn deploy_json(label: &str, host: &str, token: &str, groups: &str, options: &Value, files: &[(String, Vec<u8>)]) -> Value {
-    let hashes: Map<String, Value> = files.iter().filter(|(n, _)| n != "GUIDE.md").map(|(n, b)| (n.clone(), json!(sha256_hex(b)))).collect();
+    let hashes: Map<String, Value> = files.iter().filter(|(n, _)| !n.ends_with(".md")).map(|(n, b)| (n.clone(), json!(sha256_hex(b)))).collect();
     json!({
         "label": label,
         "manager_url": agent_tls::https_url(host),

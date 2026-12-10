@@ -1,7 +1,48 @@
-# ProVigil Collector OVA: one appliance for Windows, Linux and network logs
+# ProVigil collectors: a Windows collector and a Linux collector appliance
 
 Status: plan (2026-12-10). Builds on `provigil-collector.md` (collector mode, built 2026-12-10),
 `provigil-nodes.md` (master / AI / data lake nodes) and `provigil-cluster.md` (processing workers).
+
+## 0. Revision 2026-12-10: two collectors instead of one appliance
+
+The client approved separate collectors for Windows and for Linux / network devices. This replaces
+the single appliance of sections 3-4 for Windows:
+
+| | Windows collector | Linux collector (OVA) |
+|---|---|---|
+| Collects | Windows PCs and servers (Windows Event Forwarding) | Linux servers, network devices, anything syslog |
+| Runs on | Windows Server 2019 / 2022 / 2025, licensed by the customer | our OVA (Ubuntu 24.04 LTS minimal) |
+| Receives with | Windows' own Windows Event Collector service (Kerberos in a domain, HTTPS certificates for workgroups: Microsoft's implementation) | `provigil-agent` collector mode: syslog UDP / TCP / TLS |
+| Sends with | `provigil-agent` collector mode reading Forwarded Events (built: `wevt.rs`, `collector.rs`) | the same program, Linux build (C0 done) |
+| We ship | a setup kit (one command) and a Packer template the customer runs with their own Windows ISO | the OVA (and VHDX / QCOW2 / raw) |
+
+Reasons: Windows Event Forwarding to a Windows collector is Microsoft's own, supported path (both
+authentication modes, bookmarks, retries handled by Windows); no own receiver protocol code (old
+C2 / C3, about 4 weeks) to build and secure. A Windows Server image cannot be shipped by us
+(Microsoft licence: redistribution needs an agreement), so the Windows collector is the customer's
+licensed Windows Server set up by our kit. Sections 4 and 6.3 (own WEF receiver, shared bookmarks)
+no longer apply; Windows keeps its own bookmarks per subscription on its collector.
+
+Decisions while building (2026-12-10): the OVA's agent runs as root under a systemd sandbox
+(its signed self-update replaces its own program); the first-boot screen pins the master's CA by
+fingerprint (the gateway sends its certificate followed by the install CA); an unpaced buffer
+with a spool now spools instead of dropping (a collector cannot be paced to 1,000 EPS and must
+not lose events while the master is away); Windows events reaching the master twice (one
+computer, two collectors) are dropped by (client, computer, log, record id), remembered in memory.
+
+Phases now (one developer):
+
+| Phase | Work | Weeks | State |
+|---|---|---|---|
+| C0 | Linux build of `provigil-agent` (static, musl) | 0.5 | done 2026-12-10 |
+| C1 | Syslog: TLS 6514, per-sender limits, per-host entries on the server, Linux forwarding script | 1 | done; forwarding script tested in Ubuntu 24.04 |
+| W1 | Windows collector kit: `install-collector.ps1` (Windows Event Collector service, default subscriptions as XML, firewall, agent in collector mode, buffer settings), Group Policy kit for the PCs (target, WinRM, Event Log Readers, audit and PowerShell logging), workgroup script | 1.5 | scripts written and parse-checked; needs a Windows Server lab |
+| W2 | Packer template for the Windows collector (customer's ISO and licence) | 0.5 | `deploy/collector/windows-template`, Packer-validated; not run |
+| C4 | Console: Collectors page, collected sources, silent-source and collector alerts, kits as downloads, EPS meter for the licence | 2 | done: `GET /api/v1/siem/collectors` (collectors.rs), Collectors page, rule 507, p95 EPS meter, kit files |
+| C5 | Linux OVA: Packer (OVA, VHDX, QCOW2, raw), hardening, first-boot screen, updates, support mode | 1.5 | `deploy/collector/ova`, Packer-validated, setup and image steps tested in containers; first real build open |
+| C6 | Pairs: Linux OVA pair with keepalived; Windows collectors: a second collector in the Group Policy target list | 0.5 | done: keepalived in the setup screen; Windows duplicates removed on the master (`first_delivery`) |
+| C7 | Tests: lab, load (3,000 EPS 24 h, bursts), failover, security; sizing from measurements | 2 | syslog TCP load test: 2 M events, 154k EPS, none lost (dev PC); lab, 24 h, failover open |
+| | **Total** | **9.5** (about 8 left) | |
 
 ## 1. Goal
 
@@ -70,7 +111,7 @@ Central side (master): the gateway and siem-api already accept collector events
 (`provigil-collector.md`). Added: one entry per collected computer, a Collectors page, central
 collector settings, silent-source alerts (section 7).
 
-## 4. Windows: WEF receiver (own code)
+## 4. Windows: WEF receiver (own code) — superseded by section 0 (not built)
 
 Windows computers are told by Group Policy where the subscription manager is; they fetch their
 subscriptions from it and push events to it. The appliance is that subscription manager. This is
@@ -263,7 +304,7 @@ engine; storage grows with data lake nodes (`provigil-nodes.md`).
 | Security | port scan of the appliance, TLS configuration check, CIS check, review of the receivers by a second person |
 | Upgrade | appliance update from the previous version with a full spool |
 
-## 10. Phases
+## 10. Phases (superseded by section 0)
 
 One developer; weeks are working weeks.
 

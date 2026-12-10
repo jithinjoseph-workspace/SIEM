@@ -1,0 +1,272 @@
+#!/bin/bash
+# ProVigil collector first-boot setup (specs/provigil-collector-ova.md, C5).
+#
+#   provigil-setup                    the setup screen (on tty1 at first boot, or again by an admin)
+#   provigil-setup --answers FILE     unattended: the same answers as KEY=value lines (below)
+#
+# Answers: ADMIN_PASSWORD, COLLECTOR_NAME, NET_MODE (dhcp|static), NET_ADDRESS (10.0.0.5/24),
+# NET_GATEWAY, NET_DNS (comma list), NTP_SERVERS (comma list), MASTER_HOST, DEPLOY_TOKEN,
+# CA_SHA256 (the master CA's SHA-256 fingerprint from the console; required unattended),
+# SYSLOG_ALLOW (comma list of addresses / networks, empty = any), SYSLOG_TLS (yes|no),
+# PAIR_ROLE (none|primary|backup), PAIR_VIP (10.0.0.10/24), PAIR_PEER, PAIR_SECRET.
+#
+# PROVIGIL_ROOT writes every file under that folder and PROVIGIL_APPLY=0 skips starting services
+# (tests); CA_PEM_FILE uses that CA instead of fetching it from the master.
+set -euo pipefail
+umask 077
+
+R=${PROVIGIL_ROOT:-}
+APPLY=${PROVIGIL_APPLY:-1}
+ETC=$R/etc/provigil-agent
+DONE=$R/var/lib/provigil-setup/done
+TITLE="ProVigil Collector setup"
+
+die() { echo "provigil-setup: $*" >&2; exit 1; }
+log() { [ "$APPLY" = 1 ] && logger -t provigil-setup "$*" || true; echo "$*"; }
+
+# ---------------------------------------------------------------- checks (input is untrusted)
+valid_ipv4() { [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] && for o in "${BASH_REMATCH[@]:1}"; do [ "$o" -le 255 ] || return 1; done; }
+valid_cidr() { local ip=${1%/*} p=${1#*/}; [[ $1 == */* && $p =~ ^[0-9]{1,2}$ && $p -le 32 ]] && valid_ipv4 "$ip"; }
+valid_net() { valid_ipv4 "$1" || valid_cidr "$1"; }
+valid_host() { [[ $1 =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]]; }
+valid_name() { [[ $1 =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; }
+list() { tr ',' ' ' <<<"$1" | xargs -n1 2>/dev/null || true; }
+# the first network card (the appliance has one)
+first_nic() { local n; for n in /sys/class/net/*; do n=${n##*/}; [ "$n" = lo ] || { echo "$n"; return; }; done; echo eth0; }
+
+check_answers() {
+  [ ${#ADMIN_PASSWORD} -ge 12 ] || die "the admin password needs at least 12 characters"
+  valid_name "$COLLECTOR_NAME" || die "collector name: letters, digits and '-', up to 63"
+  case $NET_MODE in
+    dhcp) ;;
+    static) valid_cidr "$NET_ADDRESS" || die "address must look like 10.0.0.5/24"
+            valid_ipv4 "$NET_GATEWAY" || die "gateway must be an IPv4 address"
+            for d in $(list "$NET_DNS"); do valid_ipv4 "$d" || die "DNS server $d is not an IPv4 address"; done ;;
+    *) die "NET_MODE is dhcp or static" ;;
+  esac
+  for n in $(list "$NTP_SERVERS"); do valid_host "$n" || die "time server $n is not a host name or address"; done
+  valid_host "$MASTER_HOST" || die "ProVigil address: a host name or IP address"
+  [[ $DEPLOY_TOKEN =~ ^[A-Za-z0-9._~+/=-]{8,512}$ ]] || die "the deployment token is not valid"
+  for n in $(list "$SYSLOG_ALLOW"); do valid_net "$n" || die "$n is not an IPv4 address or network"; done
+  case $SYSLOG_TLS in yes|no) ;; *) die "SYSLOG_TLS is yes or no" ;; esac
+  case $PAIR_ROLE in
+    none) ;;
+    primary|backup) valid_cidr "$PAIR_VIP" || die "the shared address must look like 10.0.0.10/24"
+                    valid_ipv4 "$PAIR_PEER" || die "the partner's address must be an IPv4 address"
+                    [[ $PAIR_SECRET =~ ^[A-Za-z0-9]{8}$ ]] || die "the pair secret is 8 letters or digits (the same on both)" ;;
+    *) die "PAIR_ROLE is none, primary or backup" ;;
+  esac
+}
+
+# ---------------------------------------------------------------- the master's CA (pinned here)
+fetch_ca() {
+  if [ -n "${CA_PEM_FILE:-}" ]; then cat "$CA_PEM_FILE"; return; fi
+  local chain; chain=$(openssl s_client -connect "$MASTER_HOST:8443" -servername "$MASTER_HOST" -showcerts </dev/null 2>/dev/null) \
+    || die "cannot reach $MASTER_HOST:8443 (outbound 8443 open? address right?)"
+  # the self-signed certificate of the chain is the install's CA; else the last one sent
+  awk '/BEGIN CERT/{c++; on=1} on{print > ("/tmp/pv-ca-" c ".pem")} /END CERT/{on=0}' <<<"$chain"
+  local pick="" f
+  for f in /tmp/pv-ca-*.pem; do
+    [ -f "$f" ] || continue
+    pick=$f
+    [ "$(openssl x509 -in "$f" -noout -subject -nameopt RFC2253 | cut -d= -f2-)" = "$(openssl x509 -in "$f" -noout -issuer -nameopt RFC2253 | cut -d= -f2-)" ] && break
+  done
+  [ -n "$pick" ] || die "$MASTER_HOST:8443 sent no certificate"
+  cat "$pick"; rm -f /tmp/pv-ca-*.pem
+}
+fingerprint() { openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr 'a-f' 'A-F'; }
+
+# ---------------------------------------------------------------- the setup screen
+ask() { whiptail --title "$TITLE" --inputbox "$1" 12 74 "${2:-}" 3>&1 1>&2 2>&3; }
+ask_pw() { whiptail --title "$TITLE" --passwordbox "$1" 10 74 3>&1 1>&2 2>&3; }
+interactive() {
+  whiptail --title "$TITLE" --msgbox "Welcome. This sets the admin password, the network, the ProVigil address and the deployment token (Console > Agent Deployment), and how computers and devices send their logs here.\n\nNothing is sent until you finish." 14 74
+  while :; do
+    ADMIN_PASSWORD=$(ask_pw "New password for the console user 'provigil' (at least 12 characters):")
+    [ "$(ask_pw "The same password again:")" = "$ADMIN_PASSWORD" ] && [ ${#ADMIN_PASSWORD} -ge 12 ] && break
+    whiptail --title "$TITLE" --msgbox "The passwords differ or are shorter than 12 characters." 8 60
+  done
+  COLLECTOR_NAME=$(ask "Collector name (shown in the console):" "$(hostname -s)")
+  if whiptail --title "$TITLE" --yes-button DHCP --no-button Static --yesno "Network address:" 8 50; then NET_MODE=dhcp; else
+    NET_MODE=static
+    NET_ADDRESS=$(ask "Address with prefix (10.0.0.5/24):")
+    NET_GATEWAY=$(ask "Gateway:")
+    NET_DNS=$(ask "DNS servers (comma separated):")
+  fi
+  NTP_SERVERS=$(ask "Time servers (comma separated, empty = Ubuntu's):")
+  MASTER_HOST=$(ask "ProVigil address (host name or IP):")
+  DEPLOY_TOKEN=$(ask "Deployment token (Console > Agent Deployment):")
+  SYSLOG_ALLOW=$(ask "Who may send syslog: addresses or networks, comma separated (empty = any):")
+  if whiptail --title "$TITLE" --yesno "Receive syslog over TLS on 6514 too (a certificate is made for this collector)?" 8 70; then SYSLOG_TLS=yes; else SYSLOG_TLS=no; fi
+  PAIR_ROLE=$(whiptail --title "$TITLE" --menu "High availability pair (two collectors share one address):" 13 70 3 \
+    none "One collector" primary "First of a pair" backup "Second of a pair" 3>&1 1>&2 2>&3)
+  if [ "$PAIR_ROLE" != none ]; then
+    PAIR_VIP=$(ask "Shared address the devices send to, with prefix (10.0.0.10/24):")
+    PAIR_PEER=$(ask "The partner collector's own address:")
+    PAIR_SECRET=$(ask "Pair secret: 8 letters or digits, the same on both:")
+  fi
+}
+
+# ---------------------------------------------------------------- writing the settings
+write_network() {
+  local nic f=$R/etc/netplan/60-provigil.yaml
+  nic=$(first_nic)
+  mkdir -p "$(dirname "$f")"; rm -f "$R"/etc/netplan/50-cloud-init.yaml "$R"/etc/netplan/00-installer-config.yaml
+  if [ "$NET_MODE" = dhcp ]; then
+    printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      dhcp4: true\n' "$nic" > "$f"
+  else
+    local dns; dns=$(list "$NET_DNS" | paste -sd, -)
+    printf 'network:\n  version: 2\n  ethernets:\n    %s:\n      addresses: [%s]\n      routes: [{to: default, via: %s}]\n      nameservers: {addresses: [%s]}\n' \
+      "$nic" "$NET_ADDRESS" "$NET_GATEWAY" "$dns" > "$f"
+  fi
+  chmod 600 "$f"
+}
+
+write_time() {
+  [ -n "$NTP_SERVERS" ] || return 0
+  mkdir -p "$R/etc/chrony/sources.d"
+  list "$NTP_SERVERS" | sed 's/^/server /; s/$/ iburst/' > "$R/etc/chrony/sources.d/provigil.sources"
+}
+
+write_tls() {
+  [ "$SYSLOG_TLS" = yes ] || return 0
+  [ -f "$ETC/syslog-tls.crt" ] && return 0
+  local ip; ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -subj "/CN=$COLLECTOR_NAME" \
+    -addext "subjectAltName=DNS:$COLLECTOR_NAME${ip:+,IP:$ip}${PAIR_VIP:+,IP:${PAIR_VIP%/*}}" \
+    -keyout "$ETC/syslog-tls.key" -out "$ETC/syslog-tls.crt" 2>/dev/null
+  chmod 600 "$ETC/syslog-tls.key"; chmod 644 "$ETC/syslog-tls.crt"
+}
+
+write_agent() {
+  MASTER_HOST=$MASTER_HOST DEPLOY_TOKEN=$DEPLOY_TOKEN COLLECTOR_NAME=$COLLECTOR_NAME SYSLOG_ALLOW=$SYSLOG_ALLOW \
+  SYSLOG_TLS=$SYSLOG_TLS ETC_REAL=/etc/provigil-agent python3 - "$ETC/provigil-agent.json" <<'PY'
+import json, os, sys
+e = os.environ
+tls = e["SYSLOG_TLS"] == "yes"
+cfg = {
+    "manager_url": f"https://{e['MASTER_HOST']}:8443",
+    "grpc_url": f"grpcs://{e['MASTER_HOST']}:8089",
+    "ca_file": f"{e['ETC_REAL']}/ca.pem",
+    "agent_name": e["COLLECTOR_NAME"],
+    "tenant_key": e["DEPLOY_TOKEN"],
+    "force_enroll": True,
+    "collector": {
+        "enabled": True, "appliance": True, "forwarded_events": False,
+        "syslog_udp_port": 514, "syslog_tcp_port": 514, "syslog_tls_port": 6514 if tls else 0,
+        "syslog_allow": [x.strip() for x in e["SYSLOG_ALLOW"].split(",") if x.strip()],
+        "tls_cert": f"{e['ETC_REAL']}/syslog-tls.crt" if tls else None,
+        "tls_key": f"{e['ETC_REAL']}/syslog-tls.key" if tls else None,
+    },
+    # many devices' logs: no pacing, a large queue, 150 GB on disk while ProVigil is unreachable
+    "buffer": {"disabled": True},
+    "buffer_max_events": 200000,
+    "buffer_spool_max_mb": 153600,
+}
+with open(sys.argv[1], "w") as f:
+    json.dump(cfg, f, indent=2)
+PY
+  chmod 600 "$ETC/provigil-agent.json"
+}
+
+write_pair() {
+  local nft=$R/etc/nftables.d/pair.nft ka=$R/etc/keepalived/keepalived.conf
+  mkdir -p "$(dirname "$nft")" "$(dirname "$ka")"
+  if [ "$PAIR_ROLE" = none ]; then rm -f "$nft"; return 0; fi
+  echo "ip saddr $PAIR_PEER ip protocol vrrp accept" > "$nft"
+  local nic; nic=$(first_nic)
+  # both start as BACKUP with no preempt: the address moves only when its holder stops
+  cat > "$ka" <<EOF
+global_defs {
+  enable_script_security
+  script_user root
+}
+vrrp_script provigil_agent {
+  script "/usr/bin/systemctl is-active --quiet provigil-agent"
+  interval 2
+  fall 2
+  rise 2
+}
+vrrp_instance PROVIGIL {
+  state BACKUP
+  nopreempt
+  interface $nic
+  virtual_router_id 61
+  priority $([ "$PAIR_ROLE" = primary ] && echo 150 || echo 100)
+  advert_int 1
+  unicast_peer {
+    $PAIR_PEER
+  }
+  authentication {
+    auth_type PASS
+    auth_pass $PAIR_SECRET
+  }
+  virtual_ipaddress {
+    $PAIR_VIP dev $nic
+  }
+  track_script {
+    provigil_agent
+  }
+}
+EOF
+  chmod 600 "$ka"
+}
+
+apply() {
+  [ "$APPLY" = 1 ] || return 0
+  echo "provigil:$ADMIN_PASSWORD" | chpasswd && passwd -u provigil >/dev/null
+  hostnamectl set-hostname "$COLLECTOR_NAME"
+  systemd-machine-id-setup >/dev/null 2>&1 || true
+  netplan apply
+  systemctl restart chrony nftables
+  if [ "$PAIR_ROLE" = none ]; then systemctl disable --now keepalived 2>/dev/null || true
+  else systemctl enable keepalived && systemctl restart keepalived; fi
+  rm -f /opt/provigil-agent/data/agent-identity.json /opt/provigil-agent/data/force-enroll-used
+  systemctl restart provigil-agent
+  local w=0
+  while [ ! -f /opt/provigil-agent/data/agent-identity.json ] && [ $w -lt 90 ]; do sleep 2; w=$((w + 2)); done
+  [ -f /opt/provigil-agent/data/agent-identity.json ] \
+    || die "the collector did not enroll with $MASTER_HOST within 90 s (outbound 8443/8089 open? token valid?): $(journalctl -u provigil-agent -n 3 --no-pager 2>/dev/null | tr '\n' ' ')"
+}
+
+# ---------------------------------------------------------------- main
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || die "run as root"
+ADMIN_PASSWORD='' COLLECTOR_NAME='' NET_MODE=dhcp NET_ADDRESS='' NET_GATEWAY='' NET_DNS='' NTP_SERVERS='' MASTER_HOST='' DEPLOY_TOKEN=''
+CA_SHA256='' SYSLOG_ALLOW='' SYSLOG_TLS=no PAIR_ROLE=none PAIR_VIP='' PAIR_PEER='' PAIR_SECRET=''
+if [ "${1:-}" = --answers ]; then
+  [ -f "${2:-}" ] || die "--answers needs a file"
+  # KEY=value lines only, never run as shell
+  while IFS='=' read -r k v; do
+    case $k in
+      ADMIN_PASSWORD|COLLECTOR_NAME|NET_MODE|NET_ADDRESS|NET_GATEWAY|NET_DNS|NTP_SERVERS|MASTER_HOST|DEPLOY_TOKEN|CA_SHA256|SYSLOG_ALLOW|SYSLOG_TLS|PAIR_ROLE|PAIR_VIP|PAIR_PEER|PAIR_SECRET)
+        printf -v "$k" '%s' "${v%$'\r'}" ;;
+    esac
+  done < "$2"
+  [ -n "$CA_SHA256" ] || die "CA_SHA256 is required unattended (Console > Agent Deployment shows it)"
+  UNATTENDED=1
+else
+  interactive
+  UNATTENDED=0
+fi
+check_answers
+
+mkdir -p "$ETC" "$(dirname "$DONE")"
+ca=$(fetch_ca)
+fp=$(fingerprint <<<"$ca")
+want=$(tr -d ': ' <<<"$CA_SHA256" | tr 'a-f' 'A-F')
+if [ "$UNATTENDED" = 1 ]; then
+  [ "$fp" = "$want" ] || die "the master's CA fingerprint $fp is not the expected $want"
+else
+  whiptail --title "$TITLE" --yesno "ProVigil at $MASTER_HOST presented this CA:\n\n$fp\n\nIt must match the fingerprint in Console > Agent Deployment. Trust it?" 14 78 || die "CA not trusted; nothing changed"
+fi
+printf '%s\n' "$ca" > "$ETC/ca.pem"; chmod 644 "$ETC/ca.pem"
+
+write_network
+write_time
+write_tls
+write_agent
+write_pair
+apply
+date -u +%FT%TZ > "$DONE"
+log "collector $COLLECTOR_NAME set up for $MASTER_HOST (pair: $PAIR_ROLE, syslog TLS: $SYSLOG_TLS)"
+[ "$UNATTENDED" = 1 ] || whiptail --title "$TITLE" --msgbox "Done. The collector is enrolled.\n\nSend syslog to $(hostname -I 2>/dev/null | awk '{print $1}')${PAIR_VIP:+ (shared: ${PAIR_VIP%/*})} on 514 UDP/TCP$([ "$SYSLOG_TLS" = yes ] && echo ', 6514 TLS').\nLinux computers: collector/linux-forward.sh from the kit." 14 74

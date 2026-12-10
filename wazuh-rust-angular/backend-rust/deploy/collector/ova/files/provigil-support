@@ -1,0 +1,52 @@
+#!/bin/bash
+# ProVigil collector support mode (specs/provigil-collector-ova.md, 7.3): SSH is off; this opens it
+# for a limited time, with a key only, from one address or network, and logs every switch.
+#
+#   provigil-support on HOURS KEYFILE [FROM]    e.g. on 4 /media/support.pub 10.0.0.0/24
+#   provigil-support off
+#   provigil-support status
+set -euo pipefail
+NFT=/etc/nftables.d/support.nft
+KEYS=/home/provigil/.ssh/authorized_keys
+die() { echo "provigil-support: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root (sudo)"
+
+case ${1:-status} in
+  on)
+    hours=${2:-}; key=${3:-}; from=${4:-}
+    [[ $hours =~ ^[0-9]+$ ]] && [ "$hours" -ge 1 ] && [ "$hours" -le 72 ] || die "hours: 1 to 72"
+    [ -f "$key" ] || die "the key file $key does not exist"
+    grep -Eq '^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/=]+( .*)?$' "$key" || die "$key is not one public SSH key"
+    [ "$(grep -c . "$key")" = 1 ] || die "$key must hold exactly one key"
+    if [ -n "$from" ]; then
+      [[ $from =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] || die "FROM is an IPv4 address or network"
+      echo "ip saddr $from tcp dport 22 accept" > "$NFT"
+    else
+      echo "tcp dport 22 accept" > "$NFT"
+    fi
+    install -d -m 0700 -o provigil -g provigil /home/provigil/.ssh
+    install -m 0600 -o provigil -g provigil "$key" "$KEYS"
+    ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A
+    systemctl restart nftables
+    systemctl unmask ssh.socket >/dev/null 2>&1 || true
+    systemctl start ssh.service
+    systemd-run --unit provigil-support-off --on-active="${hours}h" /usr/local/sbin/provigil-support off >/dev/null 2>&1 \
+      || { systemctl stop provigil-support-off.timer 2>/dev/null; systemctl reset-failed provigil-support-off 2>/dev/null; \
+           systemd-run --unit provigil-support-off --on-active="${hours}h" /usr/local/sbin/provigil-support off >/dev/null; }
+    logger -p authpriv.notice -t provigil-support "support mode ON for ${hours}h from ${from:-any address} key $(ssh-keygen -lf "$KEYS" | awk '{print $2}') by ${SUDO_USER:-root}"
+    echo "Support mode on for $hours hours (SSH user provigil, key only)."
+    ;;
+  off)
+    rm -f "$NFT" "$KEYS"
+    systemctl stop ssh.service ssh.socket 2>/dev/null || true
+    systemctl mask ssh.socket >/dev/null 2>&1 || true
+    systemctl restart nftables
+    systemctl stop provigil-support-off.timer 2>/dev/null || true
+    logger -p authpriv.notice -t provigil-support "support mode OFF by ${SUDO_USER:-root}"
+    echo "Support mode off."
+    ;;
+  status)
+    if [ -f "$NFT" ]; then echo "on: $(cat "$NFT")"; systemctl list-timers provigil-support-off.timer --no-pager 2>/dev/null | sed -n 2p; else echo off; fi
+    ;;
+  *) die "use on HOURS KEYFILE [FROM] | off | status" ;;
+esac

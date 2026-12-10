@@ -182,6 +182,11 @@ pub(crate) async fn process_syslog_line(line: &str, peer_ip: &str, origin: &Orig
         });
         ag.last_keepalive = Utc::now();
         ag.status = AgentStatus::Active;
+        if agent_id.starts_with(crate::agent_monitor::COLLECTED_PREFIX) {
+            let row = ag.clone();
+            drop(agents);
+            state.db.save_agent_row(&tenant, &row);
+        }
     }
 
     let mut metadata = std::collections::HashMap::new();

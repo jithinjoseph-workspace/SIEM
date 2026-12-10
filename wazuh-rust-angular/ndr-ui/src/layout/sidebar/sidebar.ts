@@ -4,7 +4,7 @@ import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import {
   LayoutDashboard, LayoutGrid, FileBarChart, Plug, Bell, FileText, ShieldAlert, Search,
-  Database, Settings, Network, Zap, FolderSearch, Bot, Server,
+  Database, Settings, Network, Zap, FolderSearch, Bot, Server, Inbox,
   ChevronDown, Map as MapIcon, Shield, RotateCcw,
   ScrollText, ListChecks,
   Cpu, Bug, ShieldCheck, FileCheck, Terminal, Monitor, Globe,
@@ -144,6 +144,7 @@ export class Sidebar implements OnInit, OnDestroy {
       { label: 'Alerts',              route: '/analyst/siem-classic/console/alerts',    icon: Bell,        permission: 'siem-alerts' },
       { label: 'Alert Triage',        route: '/analyst/siem-triage',                    icon: ListFilter,  permission: 'siem-alerts' },
       { label: 'Telemetry',           route: '/analyst/siem-classic/console/telemetry', icon: ScrollText,  permission: 'siem-logs' },
+      { label: 'Collectors',          route: '/analyst/siem-collectors',                icon: Inbox,       permission: 'siem-agents' },
     ]);
     const investigateItems = siemGroup([
       { label: 'AI Copilot',          route: '/analyst/siem-copilot',     icon: Bot,         permission: 'siem-alerts' },

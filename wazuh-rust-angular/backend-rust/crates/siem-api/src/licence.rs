@@ -93,7 +93,23 @@ async fn status_json(state: &AppState) -> Value {
         events += state.db.tenant_client(&t).query("SELECT count() FROM siem_events WHERE timestamp >= ?").bind(since).fetch_one::<u64>().await.unwrap_or(0);
     }
     let avg_eps = (events as f64 / 864.0).round() / 100.0;
-    let base = json!({ "required": provigil_license::BUILT_IN_KEY.is_some(), "key_present": public_key().is_some(), "pcs_enrolled": enrolled, "avg_eps_24h": avg_eps });
+    // the licensed rate is measured as the 95th percentile of the hourly averages of 30 days
+    // (specs/provigil-collector-ova.md, section 11), every client's events together
+    let mut hours: std::collections::BTreeMap<u32, u64> = Default::default();
+    for t in crate::predictions::tenant_ids(state) {
+        let rows: Vec<(u32, u64)> = state
+            .db
+            .tenant_client(&t)
+            .query("SELECT toUInt32(toStartOfHour(timestamp)) AS h, count() FROM siem_events WHERE timestamp >= now() - INTERVAL 30 DAY GROUP BY h")
+            .fetch_all()
+            .await
+            .unwrap_or_default();
+        for (h, c) in rows {
+            *hours.entry(h).or_default() += c;
+        }
+    }
+    let p95_eps = (p95_hourly_eps(hours.into_values().collect()) * 100.0).round() / 100.0;
+    let base = json!({ "required": provigil_license::BUILT_IN_KEY.is_some(), "key_present": public_key().is_some(), "pcs_enrolled": enrolled, "avg_eps_24h": avg_eps, "p95_eps_30d": p95_eps });
     let mut v = base;
     match current() {
         None => v["state"] = json!("unlicensed: no limits"),
@@ -118,13 +134,24 @@ async fn status_json(state: &AppState) -> Value {
             if c.max_agents > 0 && enrolled * 10 >= c.max_agents as usize * 9 {
                 warn.push(format!("{enrolled} of {} licensed PCs are enrolled.", c.max_agents));
             }
-            if c.max_eps > 0 && avg_eps > f64::from(c.max_eps) {
-                warn.push(format!("The event rate ({avg_eps} EPS) is above the licensed {} EPS; nothing is dropped.", c.max_eps));
+            if c.max_eps > 0 && p95_eps > f64::from(c.max_eps) {
+                warn.push(format!("The event rate ({p95_eps} EPS, 95th percentile of the hourly averages of 30 days) is above the licensed {} EPS; nothing is dropped.", c.max_eps));
             }
             v["warnings"] = json!(warn);
         }
     }
     v
+}
+
+/// Events per second at the 95th percentile of hourly event counts (hours without events are
+/// not counted: a new or idle install is not averaged down).
+fn p95_hourly_eps(mut counts: Vec<u64>) -> f64 {
+    if counts.is_empty() {
+        return 0.0;
+    }
+    counts.sort_unstable();
+    let i = ((counts.len() as f64 * 0.95).ceil() as usize).clamp(1, counts.len()) - 1;
+    counts[i] as f64 / 3600.0
 }
 
 fn super_only(ctx: &AuthCtx) -> Option<Response> {
@@ -177,6 +204,16 @@ mod tests {
     use super::*;
     fn lic(exp: u64, pcs: u32) -> Option<Result<Claims, String>> {
         Some(Ok(Claims { exp, max_agents: pcs, ..Default::default() }))
+    }
+
+    #[test]
+    fn eps_meter_ignores_the_worst_hours() {
+        assert_eq!(p95_hourly_eps(vec![]), 0.0);
+        // 99 ordinary hours at 3,000 EPS and one burst hour at 30,000 EPS: the burst does not count
+        let mut h = vec![3_000 * 3600; 99];
+        h.push(30_000 * 3600);
+        assert_eq!(p95_hourly_eps(h), 3_000.0);
+        assert_eq!(p95_hourly_eps(vec![7200]), 2.0);
     }
 
     #[test]

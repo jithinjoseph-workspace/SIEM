@@ -1,0 +1,56 @@
+<div class="p-6 w-full max-w-[1720px] mx-auto space-y-5 text-slate-200">
+  <div class="pb-4 border-b border-slate-800/80 flex items-end justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-white">Collectors</h1>
+      <p class="text-xs text-slate-400 mt-1">Windows collectors and Linux collector appliances, and the computers and devices that send their logs through them. A source is silent after {{ silentHours() }} hours without logs.</p>
+    </div>
+    <button class="px-3 py-1.5 rounded bg-slate-800 border border-slate-700 text-sm" (click)="load()">Refresh</button>
+  </div>
+
+  <div *ngIf="error()" class="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-sm" role="alert">{{ error() }}</div>
+  <div *ngIf="busy()" class="text-xs text-slate-500">Loading…</div>
+
+  <div *ngIf="caSha256()" class="text-xs text-slate-400">Linux collector setup asks you to compare the ProVigil CA fingerprint:
+    <code class="text-slate-200 break-all select-all">{{ caSha256() }}</code></div>
+
+  <div *ngIf="!busy() && !collectors().length && !error()" class="p-4 rounded-lg bg-slate-900/60 border border-slate-800 text-sm text-slate-300 space-y-2">
+    <p>No collector has sent logs yet.</p>
+    <p class="text-xs text-slate-400">To add one, create a deployment token and download the kit on the <a routerLink="/tenant-admin/agent-deployment" class="text-cyan-400 underline">Agent Deployment</a> page.
+      On a Windows Server, run <code>install-collector.ps1</code>, then point the computers at it with <code>collector/configure-source.ps1</code> or a group policy.
+      For network devices and Linux computers, import the Linux collector (OVA, VHDX, QCOW2) and follow its setup screen; on Linux computers run <code>collector/linux-forward.sh</code> to forward to it. <code>COLLECTOR.md</code> in the kit has the steps.</p>
+  </div>
+
+  <table *ngIf="collectors().length" class="w-full text-sm">
+    <thead class="text-xs text-slate-500 text-left"><tr>
+      <th class="py-2">Collector</th><th>Type</th><th>Status</th><th>Version</th><th>Sources</th><th>Active last hour</th><th>Silent</th><th>Last seen</th>
+    </tr></thead>
+    <tbody>
+      <ng-container *ngFor="let c of collectors()">
+        <tr class="border-t border-slate-800 cursor-pointer hover:bg-slate-900/50" (click)="toggle(c.id)" [attr.aria-expanded]="open() === c.id">
+          <td class="py-2"><span class="text-white">{{ c.name }}</span> <span class="text-xs text-slate-500">{{ c.ip }}</span></td>
+          <td>{{ c.kind === 'windows' ? 'Windows' : 'Linux / syslog' }}</td>
+          <td><span [ngClass]="c.online ? 'text-emerald-400' : 'text-red-400'">{{ c.online ? 'Online' : 'Offline' }}</span></td>
+          <td>{{ c.version || '—' }}</td>
+          <td>{{ c.sources }}</td>
+          <td>{{ c.active_last_hour }}</td>
+          <td><span [ngClass]="c.silent ? 'text-amber-400' : 'text-slate-400'">{{ c.silent }}</span></td>
+          <td class="text-xs text-slate-400">{{ c.last_seen_ms ? (c.last_seen_ms | date:'medium') : '—' }}</td>
+        </tr>
+        <tr *ngIf="open() === c.id">
+          <td colspan="8" class="pb-3">
+            <table class="w-full text-xs ml-4">
+              <thead class="text-slate-500 text-left"><tr><th class="py-1">Computer or device</th><th>IP</th><th>OS</th><th>Last log</th><th></th></tr></thead>
+              <tbody>
+                <tr *ngFor="let s of c.items" class="border-t border-slate-800/60">
+                  <td class="py-1">{{ s.name }}</td><td>{{ s.ip }}</td><td>{{ s.os }}</td>
+                  <td>{{ s.last_event_ms | date:'medium' }}</td>
+                  <td><span *ngIf="s.silent" class="text-amber-400">Silent</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+        </tr>
+      </ng-container>
+    </tbody>
+  </table>
+</div>

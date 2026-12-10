@@ -87,9 +87,13 @@ pub fn evaluate_agent_health(
 
     for (id, name, ip, tenant, _status, last_keepalive) in agents {
         let inactive_secs = now.timestamp() - last_keepalive.timestamp();
+        // a computer seen through a collector has no keepalive, only its events: silent after a
+        // day without one (PCs are off at night), and never removed automatically
+        let collected = id.starts_with(COLLECTED_PREFIX);
+        let limit = if collected { SILENT_SOURCE_SECS } else { config.disconnection_time_secs };
 
         // 1. Check if agent is active again
-        if inactive_secs <= config.disconnection_time_secs {
+        if inactive_secs <= limit {
             if tracker.disconnected_since.remove(id).is_some() {
                 debug!(agent_id = %id, "Agent reconnected; resetting disconnect tracker");
             }
@@ -114,12 +118,12 @@ pub fn evaluate_agent_health(
         {
             tracker.alerted_disconnections.insert(id.clone(), now);
 
-            let alert = create_disconnect_alert(id, name, ip, tenant, now);
+            let alert = if collected { create_silent_alert(id, name, ip, tenant, now) } else { create_disconnect_alert(id, name, ip, tenant, now) };
             result.disconnected_alerts.push(alert);
         }
 
         // 3. Check for automatic retirement (Rule 505)
-        if let Some(auto_delete_secs) = config.delete_old_agents_secs {
+        if let Some(auto_delete_secs) = config.delete_old_agents_secs.filter(|_| !collected) {
             let total_inactive_limit = config.disconnection_time_secs + auto_delete_secs;
             if inactive_secs >= total_inactive_limit {
                 let alert = create_removed_alert(id, name, ip, tenant, now);
@@ -175,6 +179,23 @@ pub fn create_disconnect_alert(
             "name": "provigil-monitord"
         }
     })
+}
+
+/// Entries of computers seen through a collector (log_intake.rs `collected_entry`).
+pub const COLLECTED_PREFIX: &str = "fwd-";
+/// A collected computer without an event this long is silent (rule 507).
+pub const SILENT_SOURCE_SECS: i64 = 86_400;
+
+/// A computer or device that sent its logs through a collector stopped (Rule 507): its
+/// forwarding broke, it was switched off for good, or someone turned its logging off.
+pub fn create_silent_alert(id: &str, name: &str, ip: &str, tenant: &str, timestamp: DateTime<Utc>) -> Value {
+    let mut a = create_disconnect_alert(id, name, ip, tenant, timestamp);
+    a["rule"]["id"] = json!("507");
+    a["rule"]["level"] = json!(7);
+    a["rule"]["description"] = json!("Log source silent: no events through its collector for 24 hours");
+    a["rule"]["groups"] = json!(["ossec", "agent_monitor", "collector"]);
+    a["full_log"] = json!(format!("1:provigil-monitord:ossec: Log source silent: '{name}' sent nothing through its collector for 24 hours."));
+    a
 }
 
 /// Formats a clean-room security alert for Agent Removed (Rule 505).
@@ -284,7 +305,7 @@ pub fn start_agent_monitor(state: AppState, config: AgentMonitorConfig) {
                             .as_str()
                             .unwrap_or("Agent disconnected")
                             .to_string(),
-                        groups: vec!["ossec".to_string(), "agent_monitor".to_string()],
+                        groups: alert["rule"]["groups"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| vec!["ossec".to_string(), "agent_monitor".to_string()]),
                         mitre: None,
                     },
                     agent: siem_core::AgentAlertInfo {
@@ -349,6 +370,21 @@ mod tests {
         // It reconnects, then goes offline again: that is alerted.
         evaluate_agent_health(&[agent(5)], now, &config, &mut tracker);
         assert_eq!(evaluate_agent_health(&[agent(120)], now, &config, &mut tracker).disconnected_alerts.len(), 1);
+    }
+
+    #[test]
+    fn collected_sources_go_silent_after_a_day_not_ten_minutes() {
+        let now = Utc::now();
+        let config = AgentMonitorConfig { delete_old_agents_secs: Some(60), ..AgentMonitorConfig::default() };
+        let mut tracker = AgentMonitorTracker::new();
+        let at = |secs: i64| vec![("fwd-042-pc-17".to_string(), "PC-17".to_string(), "any".to_string(), "acme".to_string(), AgentStatus::Active, now - Duration::seconds(secs))];
+        assert!(evaluate_agent_health(&at(0), now, &config, &mut tracker).disconnected_alerts.is_empty(), "first pass");
+        let r = evaluate_agent_health(&at(3 * 3600), now, &config, &mut tracker);
+        assert!(r.disconnected_alerts.is_empty(), "a PC off for the night is not an alert");
+        let r = evaluate_agent_health(&at(SILENT_SOURCE_SECS + 60), now, &config, &mut tracker);
+        assert_eq!(r.disconnected_alerts.len(), 1);
+        assert_eq!(r.disconnected_alerts[0]["rule"]["id"], "507");
+        assert!(r.agents_to_remove.is_empty(), "a collected source is never removed automatically");
     }
 
     #[test]

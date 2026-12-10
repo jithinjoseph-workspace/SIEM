@@ -357,28 +357,38 @@ impl EventBuffer {
         *self.limits.lock().unwrap() = (!cfg.disabled).then_some(*cfg);
     }
 
-    /// Adds an event. With limits a new event is dropped when the queue is full; without, the
-    /// oldest is.
+    /// The memory queue's size before events go to disk or are dropped: `queue_size` with limits;
+    /// without limits `max_size` when there is a spool (a collector: no pacing, nothing lost while
+    /// the manager is away), else none (a ring).
+    fn cap(&self, q: &Inner) -> Option<usize> {
+        match self.limits() {
+            Some(l) => Some(l.queue_size),
+            None => q.spool.is_some().then_some(self.max_size),
+        }
+    }
+
+    /// Adds an event. With a cap a new event goes to disk when the queue is full (dropped without a
+    /// spool); without one, the oldest is dropped.
     pub fn push(&self, event: Value) {
         let mut q = self.inner.lock().unwrap();
-        match self.limits() {
+        match self.cap(&q) {
             None => {
                 if q.queue.len() >= self.max_size {
                     q.queue.pop_front();
                 }
                 q.queue.push_back(event);
             }
-            Some(l) => {
+            Some(cap) => {
                 // while anything is on disk, new events follow it there: the order is kept
                 let spooling = q.spool.as_ref().is_some_and(|s| !s.is_empty());
-                if spooling || q.queue.len() >= l.queue_size {
+                if spooling || q.queue.len() >= cap {
                     if !Self::spool_write(&mut q, std::slice::from_ref(&event), false) {
                         Self::count_dropped(&mut q, 1);
                     }
                 } else {
                     q.queue.push_back(event);
                 }
-                self.check_state(&mut q, l.queue_size);
+                self.check_state(&mut q, cap);
             }
         }
     }
@@ -428,8 +438,9 @@ impl EventBuffer {
     /// Takes up to `limit` events and [`BATCH_BYTES`] of JSON, state events first.
     pub fn drain_batch(&self, limit: usize) -> Vec<Value> {
         let mut q = self.inner.lock().unwrap();
-        if let Some(l) = self.limits() {
-            Self::refill(&mut q, l.queue_size);
+        let cap = self.cap(&q);
+        if let Some(cap) = cap {
+            Self::refill(&mut q, cap);
         }
         let (mut batch, mut bytes) = (Vec::new(), 0);
         while batch.len() < limit {
@@ -441,9 +452,9 @@ impl EventBuffer {
             bytes += n;
             batch.extend(from.pop_front());
         }
-        if let Some(l) = self.limits() {
-            Self::refill(&mut q, l.queue_size);
-            self.check_state(&mut q, l.queue_size);
+        if let Some(cap) = cap {
+            Self::refill(&mut q, cap);
+            self.check_state(&mut q, cap);
         }
         batch
     }
@@ -590,6 +601,23 @@ mod tests {
             }
             out.extend(batch.iter().filter(|e| !is_state_event(e)).map(|e| e["message"].as_str().unwrap().to_string()));
         }
+    }
+
+    #[test]
+    fn an_unpaced_queue_with_a_spool_loses_nothing() {
+        // a collector: no pacing (buffer.disabled), but nothing dropped while the manager is away
+        let dir = tempfile::tempdir().unwrap();
+        let b = EventBuffer::new(10).with_spool(dir.path(), 10_000_000, DEFAULT_KEEP_SECS);
+        for n in 0..2500 {
+            b.push(ev(n));
+        }
+        assert_eq!((b.dropped(), b.len(), b.spooled()), (0, 10, 2490));
+        let got = drain_all(&b);
+        assert_eq!(got, (0..2500).map(|n| format!("e{n}")).collect::<Vec<_>>(), "all, in order");
+        // without a spool it stays a ring
+        let r = EventBuffer::new(10);
+        (0..25).for_each(|n| r.push(ev(n)));
+        assert_eq!(drain_all(&r), (15..25).map(|n| format!("e{n}")).collect::<Vec<_>>());
     }
 
     #[test]

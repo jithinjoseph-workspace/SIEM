@@ -251,9 +251,18 @@ mod tests {
         let odd = json!({ "event_type": "forwarded_syslog", "peer": "not an address", "message": "<34>x" });
         let (code, r) = call(&app, "/internal/gateway/forwarded", "secret", json!({ "agent_id": "042", "tenant_id": "acme", "name": "wec01", "events": [win, sys, odd] })).await;
         assert_eq!((code, r["accepted"].as_u64()), (200, Some(3)), "{r}");
-        let a = state.agents.read().unwrap().get("ingest-042").map(|a| a.name.clone());
-        assert_eq!(a.as_deref(), Some("wec01 (collector)"), "the collector is one log source of its client");
-        assert_eq!(state.agent_tenants.read().unwrap().get("ingest-042").map(String::as_str), Some("acme"));
+        // each computer its own entry; the line without a hostname under the collector's source
+        let name = |id: &str| state.agents.read().unwrap().get(id).map(|a| a.name.clone());
+        assert_eq!(name("fwd-042-pc-17.corp.local").as_deref(), Some("PC-17.corp.local"));
+        assert_eq!(state.agent_tenants.read().unwrap().get("fwd-042-pc-17.corp.local").map(String::as_str), Some("acme"));
+        for _ in 0..50 {
+            if name("fwd-042-web1").is_some() && name("ingest-042").is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await; // syslog lines go in a task
+        }
+        assert_eq!(name("fwd-042-web1").as_deref(), Some("web1"));
+        assert_eq!(name("ingest-042").as_deref(), Some("wec01 (collector)"));
         assert_eq!(call(&app, "/internal/gateway/forwarded", "secret", json!({ "agent_id": "042", "events": [] })).await.0, 400, "no tenant");
         assert_eq!(call(&app, "/internal/gateway/forwarded", "wrong", json!({})).await.0, 401);
     }

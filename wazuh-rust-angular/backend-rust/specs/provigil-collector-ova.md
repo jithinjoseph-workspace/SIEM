@@ -46,7 +46,7 @@ Phases now (one developer):
 |---|---|---|---|
 | C0 | Linux build of `provigil-agent` (static, musl) | 0.5 | done 2026-12-10 |
 | C1 | Syslog: TLS 6514, per-sender limits, per-host entries on the server, Linux forwarding script | 1 | done; forwarding script tested in Ubuntu 24.04 |
-| W1 | Windows collector kit: `install-collector.ps1` (Windows Event Collector service, default subscriptions as XML, firewall, agent in collector mode, buffer settings), Group Policy kit for the PCs (target, WinRM, Event Log Readers, audit and PowerShell logging), workgroup script | 1.5 | scripts written and parse-checked; needs a Windows Server lab |
+| W1 | Windows collector kit: `install-collector.ps1` (Windows Event Collector service, default subscriptions as XML, firewall, agent in collector mode, buffer settings), Group Policy kit for the PCs (target, WinRM, Event Log Readers, audit and PowerShell logging), workgroup script | 1.5 | works end to end 2026-12-11: Windows 11 Pro collector (VirtualBox, workgroup, `-Https`) received a real workgroup PC's events and ProVigil stored them as `fwd-<collector>-<pc>`; domain path not yet lab-tested |
 | W2 | Packer template for the Windows collector (customer's ISO and licence) | 0.5 | `deploy/collector/windows-template`, Packer-validated; not run |
 | C4 | Console: Collectors page, collected sources, silent-source and collector alerts, kits as downloads, EPS meter for the licence | 2 | done: `GET /api/v1/siem/collectors` (collectors.rs), Collectors page, rule 507, p95 EPS meter, kit files |
 | C5 | Linux OVA: Packer (OVA, VHDX, QCOW2, raw), hardening, first-boot screen, updates, support mode | 1.5 | `deploy/collector/ova`, Packer-validated, setup and image steps tested in containers; first real build open |
@@ -303,6 +303,30 @@ engine; storage grows with data lake nodes (`provigil-nodes.md`).
   averages, 30-day 95th percentile) against `max_eps`, with warnings, never dropping events.
 
 ## 9. Testing
+
+Workgroup certificate path, first real test (2026-12-11). Four gaps showed only when a real PC
+outside a domain connected; all are now in `install-collector.ps1 -Https`:
+
+| Symptom (PC: Forwarding log 105 "access denied"; collector: WinRM 192 "authorization failed, error 5") | Cause | Fix in the script |
+|---|---|---|
+| The PC's certificate never reached the collector (CAPI2 log empty) | TLS 1.3 forbids WinRM's default of asking for the client certificate mid-connection | `netsh http update sslcert ... clientcertnegotiation=enable` on 5986 |
+| Certificate refused when the CA has no revocation list | http.sys checks client certificate revocation by default | `-NoRevocationCheck` sets `verifyclientcertrevocation=disable` (lab / home-made CA only) |
+| Certificate accepted, then authorization refused | The subscriptions' SDDL allowed only domain groups and NETWORK SERVICE; certificate logins arrive as the mapped local administrator `provigil-wef` | `(A;;GA;;;BA)` added with `-Https` |
+| Still refused | An empty `AllowedSubjectList` admits no certificate PC | `<AllowedSubjectList><Subject>*</Subject></AllowedSubjectList>` (the CA list still limits who gets in) |
+
+Also fixed on the way: outside a domain the DC/DD groups do not resolve and Windows refuses the
+subscription ("the security ID structure is invalid"); deleting a subscription that does not exist
+stopped the script; a local account description over 48 characters; workgroup networks marked
+Public (now `Set-WSManQuickConfig -SkipNetworkProfileCheck`). On the PC, rewriting the hosts file
+failed while antivirus held it; the lab script now appends.
+
+Lab that worked (2026-12-11): the Windows 11 VM installed by `lab/new-windows-lab.ps1` (its
+in-VM automation through VirtualBox guest tools proved fragile: a click pauses the setup window,
+VirtualBox 7.2 copies folders differently), then by hand: the kit's `install-collector.ps1`, then
+`lab/make-lab-certs.ps1 -CollectorIp <ip> -Pcs <names>` writes `collector-https\` (run on the
+collector) and `pc-<name>\` (run on each PC, double-click `setup.cmd`). Lab only: a domain makes all
+of this one Group Policy with no certificates. If the ProVigil PC's address changes, the collector
+agent's `provigil-agent.json` (manager_url, grpc_url) must follow.
 
 Windows collector lab (2026-12-10): `deploy/collector/lab/new-windows-lab.ps1` builds two VirtualBox
 VMs from a Windows 11 ISO without clicks (collector and PC, workgroup, lab CA certificates), runs

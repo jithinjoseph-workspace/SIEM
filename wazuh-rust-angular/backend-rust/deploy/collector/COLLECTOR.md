@@ -11,11 +11,19 @@ Two collectors, each sending everything to ProVigil over one encrypted connectio
 
 1. On a Windows Server (4 vCPU, 8 GB, 100 GB for about 500 PCs), unpack this kit and run as
    administrator: `.\install-collector.ps1`
-   (workgroups with machine certificates: `.\install-collector.ps1 -Https -CertThumbprint <server cert> -IssuerCA <CA>`)
-   With `-Https` the CA must be in the server's Trusted Root store; the script turns on certificate
-   logins and maps the CA's certificates to a local account `provigil-wef` it creates. Each PC needs
-   the CA in its Trusted Root store and a machine certificate of that CA (Client Authentication) in
-   Local Computer\Personal; configure-source.ps1 lets Windows forwarding read its key.
+   (PCs outside a domain, with machine certificates:
+   `.\install-collector.ps1 -Https -CertThumbprint <server cert> -IssuerCA <CA>`; add
+   `-NoRevocationCheck` when the CA publishes no revocation list, e.g. a home-made CA)
+   With `-Https` the CA must be in the server's Trusted Root store. The script then: listens on
+   HTTPS 5986, asks for the PC's certificate at the start of the connection (needed with TLS 1.3,
+   Windows 11 / Server 2022 and later), turns on certificate logins, maps the CA's certificates to
+   a local account `provigil-wef` it creates, and lets that account and any PC name the CA signed
+   into the subscriptions. Each PC needs the CA in its Trusted Root store and a machine certificate
+   of that CA (Client Authentication) in Local Computer\Personal; configure-source.ps1 lets Windows
+   forwarding read its key. The PCs must reach the collector by the name in its certificate (DNS,
+   or a hosts file line).
+   A collector outside a domain without `-Https` receives no PCs (only its own events): Windows
+   forwarding without a domain works only with certificates.
 2. Point the PCs at it with `collector\configure-source.ps1 -Collector <server name>`:
    - domain: Group Policy > Computer Configuration > Policies > Windows Settings > Scripts >
      Startup, PowerShell script `configure-source.ps1` with parameters `-Collector <server name>`

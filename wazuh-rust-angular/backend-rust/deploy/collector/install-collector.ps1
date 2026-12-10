@@ -30,6 +30,9 @@ param(
     [ValidatePattern('^[0-9A-Fa-f]{0,40}$')][string]$CertThumbprint = '',
     # CA(s) whose machine certificates workgroup PCs show (HTTPS only)
     [ValidatePattern('^[0-9A-Fa-f]{40}$')][string[]]$IssuerCA = @(),
+    # the CA publishes no revocation list (a lab or home-made CA): without this the PCs' certificates
+    # are ignored and they get "access denied"; never needed with a company CA
+    [switch]$NoRevocationCheck,
     # who may connect to the collector port: 'Any', 'LocalSubnet' or networks (10.1.0.0/16)
     [string[]]$SourceNetworks = @('Any'),
     [ValidateRange(1, 64)][int]$ForwardedLogGB = 4,
@@ -93,7 +96,7 @@ if ($Https) {
     $plain = [System.Web.Security.Membership]::GeneratePassword(32, 6)
     $secret = ConvertTo-SecureString $plain -AsPlainText -Force
     if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Set-LocalUser -Name $user -Password $secret -PasswordNeverExpires $true }
-    else { New-LocalUser -Name $user -Password $secret -PasswordNeverExpires -AccountNeverExpires -Description 'ProVigil: Windows Event Forwarding certificate logins' | Out-Null }
+    else { New-LocalUser -Name $user -Password $secret -PasswordNeverExpires -AccountNeverExpires -Description 'ProVigil: event forwarding certificate logins' | Out-Null }
     # the mapped account must be a local administrator for the subscription manager to accept it
     if (-not (Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.Name -like "*\$user" })) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $user }
     $cred = New-Object System.Management.Automation.PSCredential($user, $secret)
@@ -139,11 +142,17 @@ $subs = [ordered]@{
     'Defender'   = @{ d = 'Microsoft Defender detections and configuration changes'; q = '<Select Path="Microsoft-Windows-Windows Defender/Operational">*[System[(EventID=1006 or EventID=1007 or EventID=1008 or EventID=1009 or EventID=1015 or EventID=1116 or EventID=1117 or EventID=1118 or EventID=1119 or EventID=5001 or EventID=5004 or EventID=5007 or EventID=5010 or EventID=5012)]]</Select>' }
 }
 $transport = if ($Https) { 'HTTPS' } else { 'HTTP' }
-# domain computers, domain controllers, NETWORK SERVICE
-$domain = 'O:NSG:BAD:P(A;;GA;;;DC)(A;;GA;;;DD)(A;;GA;;;NS)'
+# domain computers, domain controllers, NETWORK SERVICE; outside a domain the DC/DD groups do not
+# resolve and Windows refuses the subscription ("the security ID structure is invalid")
+$inDomain = (Get-CimInstance Win32_ComputerSystem).PartOfDomain
+# certificate logins arrive as the mapped local account provigil-wef (an administrator): BA lets it in,
+# without it the login works but WinRM answers "authorization failed, error 5"
+$domain = 'O:NSG:BAD:P' + $(if ($inDomain) { '(A;;GA;;;DC)(A;;GA;;;DD)' }) + $(if ($Https) { '(A;;GA;;;BA)' }) + '(A;;GA;;;NS)'
+if (-not $inDomain -and -not $Https) { Log 'warning: not in a domain: PCs can only connect with certificates (-Https); this collector still sends its own events' }
 $nonDomain = ''
 if ($Https) {
-    $nonDomain = '<AllowedSourceNonDomainComputers><AllowedIssuerCAList>' + (($IssuerCA | ForEach-Object { "<IssuerCA>$_</IssuerCA>" }) -join '') + '</AllowedIssuerCAList></AllowedSourceNonDomainComputers>'
+    # an empty subject list lets no certificate PC in ("authorization failed, error 5"): any name the CA signed
+    $nonDomain = '<AllowedSourceNonDomainComputers><AllowedIssuerCAList>' + (($IssuerCA | ForEach-Object { "<IssuerCA>$_</IssuerCA>" }) -join '') + '</AllowedIssuerCAList><AllowedSubjectList><Subject>*</Subject></AllowedSubjectList></AllowedSourceNonDomainComputers>'
 }
 $tmp = Join-Path $env:TEMP ('provigil-subs-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -175,12 +184,28 @@ try {
 "@
         $f = Join-Path $tmp "$id.xml"
         [IO.File]::WriteAllText($f, $xml)
-        & wecutil ds $id 2>$null | Out-Null
+        # only if it exists: wecutil's "not found" on stderr would stop the script under Stop
+        if ((& wecutil es) -contains $id) { & wecutil ds $id | Out-Null }
         & wecutil cs $f
         if ($LASTEXITCODE -ne 0) { Fail "subscription $id not created (wecutil exit $LASTEXITCODE)" }
         Log "subscription $id"
     }
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+
+if ($Https) {
+    # after the WinRM restarts above; the binding is http.sys's, WinRM made it for the listener.
+    # TLS 1.3 (Windows 11, Server 2022+) cannot ask for the PC's certificate mid-connection the way
+    # WinRM does by default: ask at the start, or certificate logins end in "access denied"
+    $b = (& netsh http show sslcert ipport=0.0.0.0:5986) -join "`n"
+    if ($b -notmatch 'Certificate Hash\s+:\s+([0-9a-fA-F]{40})') { Fail 'no HTTPS binding on port 5986' }
+    $hash = $Matches[1]
+    if ($b -notmatch 'Application ID\s+:\s+(\{[0-9a-fA-F-]+\})') { Fail 'no HTTPS binding on port 5986' }
+    $set = @('clientcertnegotiation=enable')
+    if ($NoRevocationCheck) { $set += 'verifyclientcertrevocation=disable' }
+    & netsh http update sslcert ipport=0.0.0.0:5986 certhash=$hash "appid=$($Matches[1])" @set | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail 'could not update the HTTPS binding on port 5986' }
+    Log "HTTPS 5986: certificate asked at connection start$(if ($NoRevocationCheck) { ', revocation check off (CA without a revocation list)' })"
+}
 
 # ---------------------------------------------------------------- 4. log size and firewall
 & wevtutil sl ForwardedEvents /ms:$([int64]$ForwardedLogGB * 1GB) /rt:false

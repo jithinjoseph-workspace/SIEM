@@ -24,6 +24,7 @@
   Lab only: User Account Control is turned off in the VMs (VirtualBox can then run the scripts as
   administrator), and the VMs use Windows unactivated (fine for testing).
 
+    .\new-windows-lab.ps1 ... -CollectorOnly   # only pvwec01; real PCs join with add-lab-pc.ps1
     .\new-windows-lab.ps1 -Remove     # deletes both VMs and their disks
 #>
 param(
@@ -33,6 +34,10 @@ param(
     [ValidateRange(4096, 16384)][int]$MemoryMB = 4096,
     [int]$ImageIndex = 0,
     [string]$BridgeAdapter = '',
+    # only the collector: real PCs are added with add-lab-pc.ps1
+    [switch]$CollectorOnly,
+    # the VMs exist already (an earlier run stopped): new certificates, then the setup steps
+    [switch]$Resume,
     [switch]$Remove
 )
 
@@ -40,6 +45,7 @@ $ErrorActionPreference = 'Stop'
 $Domain = 'provigil.lab'
 $Wec = 'pvwec01'
 $Src = 'pvsrc01'
+$Vms = if ($CollectorOnly) { @($Wec) } else { @($Wec, $Src) }
 $User = 'provigil'
 
 function Log([string]$m) { Write-Host "$(Get-Date -Format HH:mm:ss) $m" }
@@ -64,11 +70,13 @@ if ($Remove) {
     exit 0
 }
 
-if (-not (Test-Path $Iso)) { Fail '-Iso: the Windows 11 ISO (Microsoft download, multi-edition)' }
+if (-not $Resume -and -not (Test-Path $Iso)) { Fail '-Iso: the Windows 11 ISO (Microsoft download, multi-edition)' }
 if (-not (Test-Path $Kit)) { Fail '-Kit: the collector kit zip (or its unpacked folder) from the console' }
-foreach ($vm in @($Wec, $Src)) { if (Exists $vm) { Fail "VM $vm already exists (run with -Remove first)" } }
+foreach ($vm in $Vms) {
+    if ($Resume -and -not (Exists $vm)) { Fail "VM $vm does not exist (run without -Resume)" }
+    if (-not $Resume -and (Exists $vm)) { Fail "VM $vm already exists (run with -Remove first, or -Resume)" }
+}
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
-$Iso = (Resolve-Path $Iso).Path
 
 # ------------------------------------------------------------------ the kit
 $kitDir = Join-Path $Folder 'kit'
@@ -91,7 +99,7 @@ if (Test-Path "$repo\install-collector.ps1") {
 Log "kit: ProVigil at $url"
 
 # ------------------------------------------------------------------ Windows edition
-if (-not $ImageIndex) {
+if (-not $Resume -and -not $ImageIndex) {
     $detect = & { $ErrorActionPreference = 'Continue'; & $vbox unattended detect "--iso=$Iso" 2>&1 } | Out-String
     $m = [regex]::Matches($detect, '(\d+)\D{0,12}?Windows 1[01] Pro(?! N| Education| for)')
     if ($m.Count -eq 0) { Fail "no Windows 11 Pro edition found in the ISO; pass -ImageIndex (editions: $detect)" }
@@ -117,7 +125,9 @@ Export-PfxCertificate -Cert $wecCert -FilePath "$certDir\$Wec.pfx" -Password $pf
 Export-PfxCertificate -Cert $srcCert -FilePath "$certDir\$Src.pfx" -Password $pfxPass | Out-Null
 $caThumb = $ca.Thumbprint
 $wecThumb = $wecCert.Thumbprint
-# the lab CA key stays nowhere: nothing else can be signed with it later
+# kept for add-lab-pc.ps1 (more PCs later); lab only, a real CA's key never sits in a folder
+Export-PfxCertificate -Cert $ca -FilePath "$certDir\ca.pfx" -Password $pfxPass | Out-Null
+Set-Content -Path "$certDir\ca-pass.txt" -Value $pfxPlain
 foreach ($c in @($ca, $wecCert, $srcCert)) { Remove-Item "$store\$($c.Thumbprint)" -DeleteKey }
 Log "certificates: lab CA $caThumb"
 
@@ -129,12 +139,16 @@ if (-not $BridgeAdapter) {
 if (-not ((& $vbox list bridgedifs) -match "^Name:\s+$([regex]::Escape($BridgeAdapter))$")) { Fail "network adapter '$BridgeAdapter' not offered by VirtualBox for bridging; pass -BridgeAdapter (VBoxManage list bridgedifs)" }
 Log "network: bridged to $BridgeAdapter"
 
+if ($Resume) {
+    if ((Get-Content -Raw (Join-Path $Folder 'lab-login.txt')) -notmatch 'VM login: \S+ / (\S+)') { Fail "no lab-login.txt in $Folder" }
+    $vmPass = $Matches[1]
+} else {
 $vmPass = [System.Web.Security.Membership]::GeneratePassword(16, 0)
 Set-Content -Path (Join-Path $Folder 'lab-login.txt') -Value "VM login: $User / $vmPass  (VMs $Wec and $Src)"
 
 # Microsoft's public generic key: picks the edition, does not activate
 $genericProKey = 'VK7JG-NPHTM-C97JM-9MPGT-KTCHR'
-foreach ($vm in @($Wec, $Src)) {
+foreach ($vm in $Vms) {
     Log "creating $vm"
     VBox createvm --name $vm --ostype Windows11_64 --register --basefolder $Folder | Out-Null
     VBox modifyvm $vm --memory $MemoryMB --cpus 2 --firmware efi --tpm-type 2.0 --graphicscontroller vboxsvga --vram 128 `
@@ -147,17 +161,20 @@ foreach ($vm in @($Wec, $Src)) {
     VBox createmedium disk --filename $disk --size 65536 --format VDI | Out-Null
     VBox storagectl $vm --name SATA --add sata --controller IntelAhci --portcount 2 | Out-Null
     VBox storageattach $vm --storagectl SATA --port 0 --device 0 --type hdd --medium $disk | Out-Null
-    VBox unattended install $vm "--iso=$Iso" "--user=$User" "--password=$vmPass" "--full-user-name=ProVigil Lab" `
+    VBox unattended install $vm "--iso=$((Resolve-Path $Iso).Path)" "--user=$User" "--password=$vmPass" "--full-user-name=ProVigil Lab" `
         "--hostname=$vm.$Domain" "--image-index=$ImageIndex" "--key=$genericProKey" --install-additions `
         '--post-install-command=reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System /v EnableLUA /t REG_DWORD /d 0 /f' `
         --start-vm=gui | Out-Null
+}
 }
 Log 'Windows is installing in both VMs (30-50 minutes); this waits'
 
 function GuestRun([string]$vm, [string]$ps) {
     $ErrorActionPreference = 'Continue'
+    # Stop in the guest: an error there ends the command with exit 1 instead of passing silently
+    $ps = "`$ErrorActionPreference = 'Stop'`n" + $ps
     $out = & $vbox guestcontrol $vm run --username $User --password $vmPass --wait-stdout --wait-stderr `
-        --exe 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -- powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $ps 2>&1
+        --exe 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -- powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($ps))) 2>&1
     @{ ok = ($LASTEXITCODE -eq 0); out = ($out | Out-String) }
 }
 function WaitReady([string]$vm) {
@@ -170,9 +187,20 @@ function WaitReady([string]$vm) {
     }
     Fail "$vm not ready after 90 minutes (open it in VirtualBox to see why)"
 }
-function Copy-ToGuest([string]$vm, [string]$from, [string]$to) {
-    VBox guestcontrol $vm mkdir --username $User --password $vmPass --parents $to | Out-Null
-    VBox guestcontrol $vm copyto --username $User --password $vmPass --recursive "--target-directory=$to" $from | Out-Null
+# one zip (kit + this VM's certificate files, never the CA key), copied as a single file and unzipped
+# in the guest: VirtualBox versions differ in how they copy folders
+function Copy-ToGuest([string]$vm) {
+    $stage = Join-Path $Folder "stage-$vm"
+    Remove-Item -Recurse -Force $stage, "$stage.zip" -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force "$stage\certs" | Out-Null
+    Copy-Item -Recurse $kitDir "$stage\kit"
+    Copy-Item "$certDir\ca.cer", "$certDir\$vm.pfx" "$stage\certs"
+    Compress-Archive -Path "$stage\*" -DestinationPath "$stage.zip"
+    GuestRun $vm "Remove-Item C:\provigil, C:\provigil-in -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory C:\provigil-in | Out-Null" | Out-Null
+    VBox guestcontrol $vm copyto --username $User --password $vmPass '--target-directory=C:\provigil-in' "$stage.zip" | Out-Null
+    $r = GuestRun $vm "Expand-Archive C:\provigil-in\stage-$vm.zip C:\provigil -Force; Remove-Item C:\provigil-in -Recurse -Force; if (-not (Test-Path C:\provigil\kit\install-collector.ps1)) { exit 1 }"
+    if (-not $r.ok) { Fail "$vm`: the kit did not arrive in C:\provigil:`n$($r.out)" }
+    Remove-Item -Recurse -Force $stage, "$stage.zip"
 }
 function Step([string]$vm, [string]$what, [string]$ps) {
     Log "$vm`: $what"
@@ -191,9 +219,8 @@ Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
 # ------------------------------------------------------------------ collector
 WaitReady $Wec
 Log "$Wec is up"
-Copy-ToGuest $Wec $kitDir 'C:\provigil'
-Copy-ToGuest $Wec $certDir 'C:\provigil'
-$guestKit = 'C:\provigil\' + (Split-Path -Leaf $kitDir)
+Copy-ToGuest $Wec
+$guestKit = 'C:\provigil\kit'
 Step $Wec 'certificates' ($certImport -replace '__VM__', $Wec) | Out-Null
 Step $Wec 'install-collector.ps1 -Https' "& '$guestKit\install-collector.ps1' -Kit '$guestKit' -Https -CertThumbprint $wecThumb -IssuerCA $caThumb; exit `$LASTEXITCODE" | Write-Host
 $wecIp = ''
@@ -205,14 +232,20 @@ foreach ($i in 1..20) {
 if (-not $wecIp) { Fail "no IP address for $Wec" }
 Log "$Wec at $wecIp"
 
+if ($CollectorOnly) {
+    Write-Host ''
+    Write-Host "Collector $Wec ready at $wecIp. Add real PCs with add-lab-pc.ps1 -Name <computer name>." -ForegroundColor Green
+    exit 0
+}
+
 # ------------------------------------------------------------------ the PC
 WaitReady $Src
 Log "$Src is up"
-Copy-ToGuest $Src $kitDir 'C:\provigil'
-Copy-ToGuest $Src $certDir 'C:\provigil'
+Copy-ToGuest $Src
 Step $Src 'certificates and the collector''s name' (($certImport -replace '__VM__', $Src) + "`nAdd-Content C:\Windows\System32\drivers\etc\hosts '$wecIp $Wec.$Domain $Wec'") | Out-Null
 Step $Src 'configure-source.ps1 -Https' "& '$guestKit\collector\configure-source.ps1' -Collector $Wec.$Domain -Https -IssuerCA $caThumb; exit `$LASTEXITCODE" | Write-Host
 Step $Src 'test events' @'
+$ErrorActionPreference = 'Continue'   # net use failing is the point
 1..3 | ForEach-Object { net use \\127.0.0.1\IPC$ /user:provigil-nobody NotThePassword1 2>&1 | Out-Null }
 $pw = ConvertTo-SecureString ('Tmp!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
 New-LocalUser -Name provigil-test -Password $pw | Out-Null

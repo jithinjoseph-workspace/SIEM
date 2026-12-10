@@ -156,6 +156,53 @@ fn next_frame(p: &[u8]) -> Option<(Vec<u8>, usize)> {
 }
 
 pub(crate) async fn process_syslog_line(line: &str, peer_ip: &str, origin: &Origin, state: &AppState) {
+    let raw_event = syslog_event(line, peer_ip, origin, state);
+    store(state, raw_event).await;
+}
+
+/// Events waiting for their INSERT at most (beyond, the listeners wait: TCP senders slow down).
+const STORE_QUEUE: usize = 100_000;
+
+/// A syslog event to ClickHouse: batched, one INSERT per 5,000 events or per second (ClickHouse
+/// makes a data part per INSERT; one per line refuses writes at a few thousand lines a second).
+async fn store(state: &AppState, ev: RawEvent) {
+    crate::keep_events(state, [ev.clone()]);
+    if cfg!(test) {
+        state.db.insert_event(&ev).await;
+        return;
+    }
+    static TX: std::sync::OnceLock<tokio::sync::mpsc::Sender<RawEvent>> = std::sync::OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<RawEvent>(STORE_QUEUE);
+        let st = state.clone();
+        tokio::spawn(async move {
+            let mut batch = Vec::new();
+            while rx.recv_many(&mut batch, 5000).await > 0 {
+                // a moment for more, so a slow trickle still makes few parts
+                if batch.len() < 5000 {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                        loop {
+                            let room = 5000 - batch.len();
+                            if room == 0 || rx.recv_many(&mut batch, room).await == 0 {
+                                break;
+                            }
+                        }
+                    }).await;
+                }
+                if !st.db.insert_events(&batch).await.is_empty() {
+                    tracing::warn!(events = batch.len(), "ClickHouse did not take a batch of syslog events");
+                }
+                batch.clear();
+            }
+        });
+        tx
+    });
+    let _ = tx.send(ev).await;
+}
+
+/// One syslog line as the platform's event: the device or source registered and kept alive, the
+/// client's parsers' fields added, the line checked by the rules (an alert delivered). Not stored.
+pub(crate) fn syslog_event(line: &str, peer_ip: &str, origin: &Origin, state: &AppState) -> RawEvent {
     // the tenant: the device's certificate, else the source-IP map, else the default tenant
     let (agent_id, agent_name, tenant) = match origin {
         Origin::Device(d) => (format!("syslog-{}", d.id), d.name.clone(), d.tenant_id.clone()),
@@ -219,9 +266,7 @@ pub(crate) async fn process_syslog_line(line: &str, peer_ip: &str, origin: &Orig
         let st = state.clone();
         tokio::spawn(async move { crate::provigil_manager::deliver(&st, vec![alert], vec![json]).await });
     }
-
-    state.db.insert_event(&raw_event).await;
-    crate::keep_events(&state, [raw_event]);
+    raw_event
 }
 
 #[cfg(test)]

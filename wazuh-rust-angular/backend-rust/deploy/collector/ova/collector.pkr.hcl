@@ -42,6 +42,17 @@ variable "disk_size" {
   default = "200G"
 }
 
+# the build VM only (the imported appliance is sized in make-images.sh: 4 vCPU, 8 GB)
+variable "cpus" {
+  type    = number
+  default = 4
+}
+
+variable "memory" {
+  type    = number
+  default = 8192
+}
+
 variable "accelerator" {
   type    = string
   default = "kvm"
@@ -65,8 +76,8 @@ source "qemu" "collector" {
   disk_interface   = "virtio"
   net_device       = "virtio-net"
   accelerator      = var.accelerator
-  cpus             = 4
-  memory           = 8192
+  cpus             = var.cpus
+  memory           = var.memory
   headless         = true
   http_directory   = "http"
   boot_wait        = "5s"
@@ -88,6 +99,10 @@ build {
   provisioner "file" {
     source      = var.agent_binary
     destination = "/tmp/provigil-agent"
+  }
+  # a folder upload needs its destination folder to exist
+  provisioner "shell" {
+    inline = ["mkdir -p /tmp/provigil-files"]
   }
   provisioner "file" {
     source      = "files/"

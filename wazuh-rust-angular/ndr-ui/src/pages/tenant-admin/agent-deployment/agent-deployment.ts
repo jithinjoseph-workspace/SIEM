@@ -7,6 +7,8 @@ import { SiemService } from '../../../services/siem/siem.service';
 import { Agent, TamperStatus } from '../../../services/siem/siem.models';
 import { defaultManagerUrl, downloadText } from '../../../services/siem/agent-deploy';
 import { AgentDeploy } from '../../../components/agent-deploy/agent-deploy';
+import { AuthService } from '../../../services/auth/auth';
+import { HttpClient } from '@angular/common/http';
 
 /**
  * Agent Deployment (tenant admin): enroll endpoint agents into this tenant, and
@@ -20,7 +22,32 @@ import { AgentDeploy } from '../../../components/agent-deploy/agent-deploy';
 })
 export class AgentDeployment implements OnInit {
   private siem = inject(SiemService);
+  private auth = inject(AuthService);
+  private http = inject(HttpClient);
   ServerIcon = Server;
+
+  /** What the agent does follows the licence: SIEM logs, EDR protection, or both. */
+  readonly hasSiem = this.auth.hasFeature('siem');
+  readonly hasEdr = this.auth.hasFeature('edr');
+  readonly title = this.hasEdr ? 'Agent Deployment' : 'Log Collection';
+  /** The ProVigil CA a Linux collector's setup screen asks to compare. */
+  caSha256 = signal('');
+  /** The Linux collector appliance images, each with a download link valid for an hour. */
+  images = signal<any[]>([]);
+
+  loadImages() {
+    this.http.get<any>('/api/v1/siem/collector-images').subscribe({ next: r => this.images.set(r?.images ?? []), error: () => this.images.set([]) });
+  }
+
+  size(bytes: number) {
+    return bytes >= 1 << 30 ? `${(bytes / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / (1 << 20)))} MB`;
+  }
+
+  /** Collector tokens: a collector (or a pair) enrolls as an agent, so a small token does. */
+  prepareCollectorToken(kind: 'Windows' | 'Linux') {
+    this.tokenForm = { ...this.tokenForm, label: `${kind} collector`, days: 7, max: 2 };
+    document.getElementById('deploy-tokens')?.scrollIntoView({ behavior: 'smooth' });
+  }
 
   agents = signal<Agent[]>([]);
   error = signal<string | null>(null);
@@ -166,7 +193,11 @@ export class AgentDeployment implements OnInit {
   }
 
   ngOnInit() {
-    this.loadTamper();
+    if (this.hasSiem) {
+      this.http.get<any>('/api/v1/siem/collectors').subscribe({ next: r => this.caSha256.set(r?.ca_sha256 || ''), error: () => {} });
+      this.loadImages();
+    }
+    if (this.hasEdr) this.loadTamper();
     this.loadTokens();
     this.loadGroups();
     fetch(`${defaultManagerUrl()}/api/server-info`).then(r => r.ok ? r.json() : null)

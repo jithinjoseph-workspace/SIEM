@@ -2718,6 +2718,7 @@ fn to_alert(state: &AppState, v: &serde_json::Value) -> Alert {
 }
 
 async fn on_alerts(state: AppState, mut vs: Vec<serde_json::Value>) {
+    vs.iter_mut().for_each(crate::log_intake::to_collected);
     // live response results are data, not alerts (live_response.rs)
     vs.retain(|v| !crate::live_response::is_result(v));
     // a Red Swarm round's findings: shown live and to the round's verifier, nothing more
@@ -2857,7 +2858,9 @@ fn event_source(location: &str, decoder: &str) -> EventSource {
 }
 
 /// One `archives.json` line (every event analysisd received) as a platform event.
-pub(crate) async fn on_events(state: AppState, vs: Vec<serde_json::Value>) {
+pub(crate) async fn on_events(state: AppState, mut vs: Vec<serde_json::Value>) {
+    // a collected computer's events: under its own entry, not the collector's
+    vs.iter_mut().for_each(crate::log_intake::to_collected);
     // an agent's SCA results changed: copied for the compliance audit within seconds
     for v in &vs {
         if v["location"].as_str() == Some("sca") {

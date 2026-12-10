@@ -12,6 +12,10 @@ Two collectors, each sending everything to ProVigil over one encrypted connectio
 1. On a Windows Server (4 vCPU, 8 GB, 100 GB for about 500 PCs), unpack this kit and run as
    administrator: `.\install-collector.ps1`
    (workgroups with machine certificates: `.\install-collector.ps1 -Https -CertThumbprint <server cert> -IssuerCA <CA>`)
+   With `-Https` the CA must be in the server's Trusted Root store; the script turns on certificate
+   logins and maps the CA's certificates to a local account `provigil-wef` it creates. Each PC needs
+   the CA in its Trusted Root store and a machine certificate of that CA (Client Authentication) in
+   Local Computer\Personal; configure-source.ps1 lets Windows forwarding read its key.
 2. Point the PCs at it with `collector\configure-source.ps1 -Collector <server name>`:
    - domain: Group Policy > Computer Configuration > Policies > Windows Settings > Scripts >
      Startup, PowerShell script `configure-source.ps1` with parameters `-Collector <server name>`

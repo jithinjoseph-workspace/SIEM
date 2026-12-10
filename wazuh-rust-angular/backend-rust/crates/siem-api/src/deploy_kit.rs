@@ -24,6 +24,14 @@ const COLLECTOR_INSTALL: &str = include_str!("../../../deploy/collector/install-
 const COLLECTOR_SOURCE: &str = include_str!("../../../deploy/collector/configure-source.ps1");
 const COLLECTOR_LINUX: &str = include_str!("../../../deploy/collector/linux-forward.sh");
 const COLLECTOR_GUIDE: &str = include_str!("../../../deploy/collector/COLLECTOR.md");
+/// A Windows collector VM template the customer builds with their own Windows ISO (Packer).
+const WINDOWS_TEMPLATE: [(&str, &str); 5] = [
+    ("collector-windows.pkr.hcl", include_str!("../../../deploy/collector/windows-template/collector-windows.pkr.hcl")),
+    ("autounattend.pkr.xml", include_str!("../../../deploy/collector/windows-template/autounattend.pkr.xml")),
+    ("oobe.xml", include_str!("../../../deploy/collector/windows-template/oobe.xml")),
+    ("prepare.ps1", include_str!("../../../deploy/collector/windows-template/prepare.ps1")),
+    ("seal.cmd", include_str!("../../../deploy/collector/windows-template/seal.cmd")),
+];
 const ROOT: &str = "ProVigilDeploy/";
 
 fn bad(code: StatusCode, m: &str) -> Response {
@@ -61,6 +69,7 @@ fn files(sysmon: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
         ("collector/linux-forward.sh".to_string(), COLLECTOR_LINUX.replace("\r\n", "\n").into_bytes()),
         ("COLLECTOR.md".to_string(), crlf(COLLECTOR_GUIDE)),
     ];
+    out.extend(WINDOWS_TEMPLATE.iter().map(|(n, t)| (format!("collector/windows-template/{n}"), crlf(t))));
     let ca = agent_tls::ca_pem().ok_or("The manager has no agent CA (TLS did not start): agents could not connect")?;
     out.push(("ca.pem".into(), ca.as_bytes().to_vec()));
     if sysmon {

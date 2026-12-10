@@ -54,6 +54,12 @@ function Subscriptions { (& wecutil es 2>$null) | Where-Object { $_ -like "$Pref
 if ($Uninstall) {
     foreach ($s in Subscriptions) { & wecutil ds $s | Out-Null; Log "subscription $s removed" }
     Remove-NetFirewallRule -DisplayName $Rule -ErrorAction SilentlyContinue
+    if (Get-LocalUser -Name 'provigil-wef' -ErrorAction SilentlyContinue) {
+        Get-ChildItem WSMan:\localhost\ClientCertificate -ErrorAction SilentlyContinue |
+            Where-Object { (Get-Item "$($_.PSPath)\UserName" -ErrorAction SilentlyContinue).Value -eq 'provigil-wef' } |
+            Remove-Item -Recurse -Force
+        Remove-LocalUser -Name 'provigil-wef'
+    }
     $inst = Join-Path $Kit 'install-provigil.ps1'
     if (Test-Path $inst) { & powershell -NoProfile -ExecutionPolicy Bypass -File $inst -Uninstall | Out-Null }
     Log 'ProVigil Windows collector removed (WinRM and the Event Collector service are left on)'
@@ -68,12 +74,34 @@ if ($Https -and -not $IssuerCA) { Fail '-Https needs -IssuerCA (the CA of the PC
 
 # ---------------------------------------------------------------- 1. WinRM and the collector service
 Log 'WinRM and the Windows Event Collector service'
-& winrm quickconfig -quiet | Out-Null
+# workgroup servers are often on a Public network; quickconfig refuses those without the skip
+Set-WSManQuickConfig -SkipNetworkProfileCheck -Force | Out-Null
 if ($Https) {
     $cert = Get-Item "Cert:\LocalMachine\My\$CertThumbprint" -ErrorAction SilentlyContinue
     if (-not $cert) { Fail "certificate $CertThumbprint not in Local Computer\Personal" }
+    foreach ($ca in $IssuerCA) {
+        if (-not (Test-Path "Cert:\LocalMachine\Root\$ca")) { Fail "CA $ca not in Local Computer\Trusted Root Certification Authorities (import the CA certificate first)" }
+    }
     $have = Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTPS' }
     if (-not $have) { New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * -CertificateThumbPrint $CertThumbprint -Force | Out-Null }
+
+    # PCs outside a domain log in with their machine certificate: WinRM must accept certificates and
+    # map every certificate of the CA to one local account (Microsoft: non-domain event sources)
+    Set-Item WSMan:\localhost\Service\Auth\Certificate -Value $true
+    $user = 'provigil-wef'
+    Add-Type -AssemblyName System.Web
+    $plain = [System.Web.Security.Membership]::GeneratePassword(32, 6)
+    $secret = ConvertTo-SecureString $plain -AsPlainText -Force
+    if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Set-LocalUser -Name $user -Password $secret -PasswordNeverExpires $true }
+    else { New-LocalUser -Name $user -Password $secret -PasswordNeverExpires -AccountNeverExpires -Description 'ProVigil: Windows Event Forwarding certificate logins' | Out-Null }
+    # the mapped account must be a local administrator for the subscription manager to accept it
+    if (-not (Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $_.Name -like "*\$user" })) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $user }
+    $cred = New-Object System.Management.Automation.PSCredential($user, $secret)
+    Get-ChildItem WSMan:\localhost\ClientCertificate -ErrorAction SilentlyContinue |
+        Where-Object { $k = $_.Keys -match '^Issuer=' | Select-Object -First 1; $k -and $IssuerCA -contains $k.Substring(7) } |
+        Remove-Item -Recurse -Force
+    foreach ($ca in $IssuerCA) { New-Item -Path WSMan:\localhost\ClientCertificate -Subject '*' -URI '*' -Issuer $ca -Credential $cred -Force | Out-Null }
+    Log "certificate logins: CA $($IssuerCA -join ', ') mapped to local account $user"
 }
 & wecutil qc /q | Out-Null
 Set-Service -Name Wecsvc -StartupType Automatic

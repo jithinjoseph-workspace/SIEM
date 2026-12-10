@@ -73,7 +73,7 @@
           <!-- the agent collects the logs for SIEM too: deployment here when there is no EDR section -->
           <a *ngIf="hasSiemInsights && !hasEdr" routerLink="/tenant-admin/agent-deployment" routerLinkActive="active" class="crm-nav-link">
             <lucide-icon [name]="ServerIcon" class="w-4 h-4 crm-link-icon"></lucide-icon>
-            <span class="crm-link-text">Agent Deployment</span>
+            <span class="crm-link-text">Log Collection</span>
           </a>
         </div>
       </div>

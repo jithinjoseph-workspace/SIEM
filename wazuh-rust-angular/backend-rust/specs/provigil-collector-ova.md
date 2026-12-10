@@ -30,6 +30,16 @@ with a spool now spools instead of dropping (a collector cannot be paced to 1,00
 not lose events while the master is away); Windows events reaching the master twice (one
 computer, two collectors) are dropped by (client, computer, log, record id), remembered in memory.
 
+Decisions 2026-12-10 (after the path review): collected Windows events go to the rule engine like
+an agent's own Windows events (labelled `[<collector id>] (<computer>)`; the engine's output is put
+back under the computer's entry), so an event meets the same rules however it arrives; before,
+they skipped the ProVigil ruleset and met only Sigma. siem-api answers the gateway only once a
+batch is with the engine and stored, so a slow or absent engine or ClickHouse makes the collector
+keep the batch on disk (duplicate keys of a failed hand-over are forgotten, so the resend is new).
+Syslog events are stored in batches (5,000 or one second per INSERT) instead of one INSERT per line.
+Still open: WEC / Beats / connector Windows events sent straight to siem-api (no gateway, ids
+that are not agents') still skip the engine.
+
 Phases now (one developer):
 
 | Phase | Work | Weeks | State |
@@ -293,6 +303,12 @@ engine; storage grows with data lake nodes (`provigil-nodes.md`).
   averages, 30-day 95th percentile) against `max_eps`, with warnings, never dropping events.
 
 ## 9. Testing
+
+Windows collector lab (2026-12-10): `deploy/collector/lab/new-windows-lab.ps1` builds two VirtualBox
+VMs from a Windows 11 ISO without clicks (collector and PC, workgroup, lab CA certificates), runs
+install-collector.ps1 -Https and configure-source.ps1 -Https, makes test events and waits until they
+reach the collector. Reason for VirtualBox: the test PC is Windows 11 Home (no Hyper-V); reason for
+the workgroup + certificate path: it needs no domain controller VM and tests the harder path.
 
 | Test | What |
 |---|---|

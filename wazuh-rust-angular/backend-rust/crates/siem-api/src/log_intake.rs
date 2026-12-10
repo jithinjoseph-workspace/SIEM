@@ -442,28 +442,42 @@ pub(crate) fn analyse_records(state: &AppState, tenant: &str, source_id: &str, n
 }
 
 /// What a collector agent gathered from other computers (provigil-agent collector.rs), passed on
-/// by the gateway. Each computer gets its own entry of the client (`fwd-<collector>-<host>`):
-/// `forwarded_windows` events (the agent's payload `{"Message","Event"}`) under the computer named
-/// in them, `forwarded_syslog` lines under the hostname of their syslog header, with the sender's
-/// address kept. Lines without a usable hostname, and computers past
-/// [`MAX_HOSTS_PER_COLLECTOR`], go under the collector's own log source.
-pub(crate) fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: &str, name: &str, events: &[Value]) -> usize {
-    let src = Source { tenant: tenant.to_string(), source_id: agent_id.to_string(), name: format!("{name} (collector)") };
-    let mut win: HashMap<String, Vec<WinEvent>> = HashMap::new();
+/// by the gateway. Each computer gets its own entry of the client (`fwd-<collector>-<host>`).
+///
+/// `forwarded_windows` events (the agent's payload `{"Message","Event"}`) go to the rule engine
+/// like an agent's own Windows events, labelled with the computer's name, so they meet the same
+/// rules; the engine's output comes back as that computer's ([`to_collected`]).
+/// `forwarded_syslog` lines take the syslog path under the hostname of their syslog header.
+/// Lines without a usable hostname, and computers past [`MAX_HOSTS_PER_COLLECTOR`], go under the
+/// collector's own log source.
+///
+/// Answers only once the events are with the engine and stored: an error (the engine or
+/// ClickHouse not taking them) makes the gateway refuse the batch, and the collector keeps it on
+/// disk and sends it again (Windows events already handed over are then recognised as duplicates).
+pub(crate) async fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: &str, name: &str, events: &[Value]) -> Result<usize, String> {
+    let mut datagrams = Vec::new();
+    let mut keys = Vec::new();
     let mut lines: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
     for e in events.iter().take(MAX_DOCS) {
         let msg = e["message"].as_str().unwrap_or_default();
         match e["event_type"].as_str() {
             Some("forwarded_windows") => {
                 let p: Value = serde_json::from_str(msg).unwrap_or_default();
-                for mut ev in from_xml(p["Event"].as_str().unwrap_or_default()) {
-                    if !first_delivery(tenant, &ev) {
-                        continue;
+                let Some(ev) = from_xml(p["Event"].as_str().unwrap_or_default()).into_iter().next() else { continue };
+                match first_delivery(tenant, &ev) {
+                    Delivery::Again => continue,
+                    Delivery::First(k) => keys.extend(k),
+                }
+                let label = match host_name(&ev.computer).and_then(|h| collected_entry(agent_id, &h).map(|id| (id, h))) {
+                    Some((id, h)) => {
+                        register_entry(state, &id, &ev.computer, tenant, "Windows (collected)");
+                        h
                     }
-                    if ev.message.is_empty() {
-                        ev.message = p["Message"].as_str().unwrap_or_default().to_string();
-                    }
-                    win.entry(ev.computer.clone()).or_default().push(ev);
+                    None => name.to_string(),
+                };
+                match engine_datagram(agent_id, &label, msg) {
+                    Some(d) => datagrams.push(d),
+                    None => tracing::warn!(collector = agent_id, computer = %ev.computer, bytes = msg.len(), "Collected Windows event too large for the rule engine; dropped"),
                 }
             }
             Some("forwarded_syslog") => {
@@ -475,55 +489,124 @@ pub(crate) fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: &str, 
             _ => {}
         }
     }
-    let mut n = 0;
-    let mut unnamed = Vec::new();
-    let mut vs = Vec::new();
-    for (computer, evs) in win {
-        match host_name(&computer).and_then(|h| collected_entry(agent_id, &h)) {
-            Some(id) => {
-                register_entry(state, &id, &computer, tenant, "Windows (collected)");
-                n += evs.len();
-                vs.extend(evs.iter().map(|e| manager_event(e, &id, &computer)));
-            }
-            None => unnamed.extend(evs),
-        }
+    let n = datagrams.len();
+    if let Err(e) = engine_send(&datagrams).await {
+        forget(&keys);
+        return Err(format!("rule engine: {e}"));
     }
-    if !vs.is_empty() {
-        tokio::spawn(crate::provigil_manager::on_events(state.clone(), vs));
-    }
-    n += analyse_windows(state, &src, unnamed);
+    let src = Source { tenant: tenant.to_string(), source_id: agent_id.to_string(), name: format!("{name} (collector)") };
+    let mut stored = Vec::new();
     for ((host, peer), l) in lines {
-        match host.and_then(|h| collected_entry(agent_id, &h).map(|id| (id, h))) {
-            Some((id, h)) => n += send_lines(state, crate::syslog::Origin::Source { id, name: h, tenant: tenant.to_string() }, &peer, l),
-            None => n += analyse_lines(state, &src, &peer, l),
-        }
+        let origin = match host.and_then(|h| collected_entry(agent_id, &h).map(|id| (id, h))) {
+            Some((id, h)) => crate::syslog::Origin::Source { id, name: h, tenant: tenant.to_string() },
+            None => crate::syslog::Origin::Source { id: register(state, &src, "Log source (Beats / REST)"), name: src.name.clone(), tenant: tenant.to_string() },
+        };
+        stored.extend(l.iter().map(|x| x.trim()).filter(|x| !x.is_empty()).map(|x| crate::syslog::syslog_event(x, &peer, &origin, state)));
     }
-    n
+    if !stored.is_empty() {
+        let failed = state.db.insert_events(&stored).await;
+        if !failed.is_empty() {
+            return Err("ClickHouse did not take the syslog lines".into());
+        }
+        crate::keep_events(state, stored.iter().cloned());
+    }
+    Ok(n + stored.len())
+}
+
+/// A collected Windows event as the rule engine's message, labelled `[<collector>] (<computer>)`
+/// as an agent's own events are; `None` when too large or the collector id is not an agent's.
+// shortcut: no cut of single values over 16 KB as the gateway does (fit_event_values); such an
+// event keeps its rules but the engine reads no fields from it. Share that cut if it shows up.
+fn engine_datagram(collector: &str, computer: &str, payload: &str) -> Option<Vec<u8>> {
+    use provigil_ipc::queue;
+    if payload.len() + 512 >= provigil_agent_server::engine::MAX_MESSAGE {
+        return None;
+    }
+    let source = provigil_agent_server::engine::source(collector, computer, "")?;
+    let mut msg = vec![queue::ids::WIN_EVT, b':'];
+    msg.extend(queue::escape(b"EventChannel", queue::LOCATION_ROOM));
+    msg.push(b':');
+    msg.extend_from_slice(payload.as_bytes());
+    queue::message(&msg, &source, queue::ids::SECURE)
+}
+
+#[cfg(test)]
+pub(crate) static ENGINE_SENT: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+/// Hands the datagrams to the rule engine (the manager's event queue).
+async fn engine_send(datagrams: &[Vec<u8>]) -> Result<(), String> {
+    if datagrams.is_empty() {
+        return Ok(());
+    }
+    #[cfg(test)]
+    {
+        ENGINE_SENT.lock().unwrap().extend_from_slice(datagrams);
+        Ok(())
+    }
+    #[cfg(not(test))]
+    {
+        let path = crate::provigil_manager::home().join(provigil_ipc::queue::EVENT_QUEUE);
+        let tx = provigil_ipc::aio::DatagramSender::connect(&path).await.map_err(|e| format!("not running ({e})"))?;
+        for d in datagrams {
+            tx.send(d).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+/// The rule engine's output (an event or alert) about a computer seen through a collector: put
+/// under that computer's entry (`fwd-<collector>-<host>`) instead of the collector's.
+pub(crate) fn to_collected(v: &mut Value) {
+    let (Some(id), Some(name)) = (v["agent"]["id"].as_str(), v["agent"]["name"].as_str()) else { return };
+    let key = name.to_ascii_lowercase();
+    let found = collected().lock().unwrap().get(&norm_id(id)).filter(|(_, set)| set.contains(&key)).map(|(cid, _)| format!("fwd-{cid}-{key}"));
+    if let Some(entry) = found {
+        v["agent"]["id"] = Value::String(entry);
+    }
 }
 
 /// Events remembered for duplicate removal, per generation (two generations are kept).
 const DELIVERED_PER_GENERATION: usize = 500_000;
 
-/// False for a Windows event already received: a computer pointed at two Windows collectors (for
-/// high availability) sends every event to both; the record id per computer and log tells them apart.
+enum Delivery {
+    /// first time: the key to forget if the hand-over fails (none without a record id)
+    First(Option<String>),
+    Again,
+}
+
+fn delivered() -> &'static Mutex<(std::collections::HashSet<String>, std::collections::HashSet<String>)> {
+    static SEEN: std::sync::OnceLock<Mutex<(std::collections::HashSet<String>, std::collections::HashSet<String>)>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+/// A Windows event already received comes `Again`: a computer pointed at two Windows collectors
+/// (for high availability) sends every event to both; the record id per computer and log tells
+/// them apart.
 // shortcut: remembered in memory for the last 0.5-1 million events, so a duplicate arriving after
 // that many others, or after a restart, is stored twice; move to the cluster's shared store with C6+
-fn first_delivery(tenant: &str, ev: &WinEvent) -> bool {
-    use std::collections::HashSet;
-    static SEEN: std::sync::OnceLock<Mutex<(HashSet<String>, HashSet<String>)>> = std::sync::OnceLock::new();
+fn first_delivery(tenant: &str, ev: &WinEvent) -> Delivery {
     if ev.record_id.is_empty() {
-        return true;
+        return Delivery::First(None);
     }
     let key = format!("{tenant}|{}|{}|{}", ev.computer.to_lowercase(), ev.channel, ev.record_id);
-    let mut g = SEEN.get_or_init(Default::default).lock().unwrap();
+    let mut g = delivered().lock().unwrap();
     if g.0.contains(&key) || g.1.contains(&key) {
-        return false;
+        return Delivery::Again;
     }
     if g.0.len() >= DELIVERED_PER_GENERATION {
         g.1 = std::mem::take(&mut g.0);
     }
-    g.0.insert(key);
-    true
+    g.0.insert(key.clone());
+    Delivery::First(Some(key))
+}
+
+/// Events whose hand-over failed: new again when the collector resends them.
+fn forget(keys: &[String]) {
+    let mut g = delivered().lock().unwrap();
+    for k in keys {
+        g.0.remove(k);
+        g.1.remove(k);
+    }
 }
 
 /// Computers listed per collector at most; more go under the collector's own source, so a sender
@@ -537,13 +620,23 @@ fn host_name(s: &str) -> Option<String> {
         .then(|| s.to_string())
 }
 
+/// An agent id as the engine writes it (`42` and `042` are one agent).
+fn norm_id(id: &str) -> String {
+    id.parse::<u32>().map(|n| format!("{n:03}")).unwrap_or_else(|_| id.to_string())
+}
+
+/// Per collector (engine form of its id): its id as given and the computers listed under it.
+fn collected() -> &'static Mutex<HashMap<String, (String, std::collections::HashSet<String>)>> {
+    static SEEN: std::sync::OnceLock<Mutex<HashMap<String, (String, std::collections::HashSet<String>)>>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
 /// The entry id of computer `host` seen through collector `agent_id`; `None` past the cap.
 fn collected_entry(agent_id: &str, host: &str) -> Option<String> {
-    static SEEN: std::sync::OnceLock<Mutex<HashMap<String, std::collections::HashSet<String>>>> = std::sync::OnceLock::new();
     let key = host.to_ascii_lowercase();
-    let mut m = SEEN.get_or_init(Default::default).lock().unwrap();
-    let set = m.entry(agent_id.to_string()).or_default();
-    (set.contains(&key) || (set.len() < MAX_HOSTS_PER_COLLECTOR && set.insert(key.clone()))).then(|| format!("fwd-{agent_id}-{key}"))
+    let mut m = collected().lock().unwrap();
+    let (cid, set) = m.entry(norm_id(agent_id)).or_insert_with(|| (agent_id.to_string(), Default::default()));
+    (set.contains(&key) || (set.len() < MAX_HOSTS_PER_COLLECTOR && set.insert(key.clone()))).then(|| format!("fwd-{cid}-{key}"))
 }
 
 /// The hostname of a syslog line: RFC 5424 (`<PRI>1 TIMESTAMP HOST ...`) or RFC 3164
@@ -779,11 +872,18 @@ mod tests {
             event_id: "4625".into(), channel: "Security".into(), provider: String::new(), computer: computer.into(),
             level: String::new(), record_id: record.into(), time: String::new(), message: String::new(), data: vec![],
         };
-        assert!(first_delivery("t-dup", &ev("PC-1.corp", "77")));
-        assert!(!first_delivery("t-dup", &ev("pc-1.corp", "77")), "the second collector's copy");
-        assert!(first_delivery("t-dup", &ev("pc-1.corp", "78")));
-        assert!(first_delivery("t-other", &ev("pc-1.corp", "77")), "another client's computer");
-        assert!(first_delivery("t-dup", &ev("pc-1.corp", "")) && first_delivery("t-dup", &ev("pc-1.corp", "")), "no record id: never dropped");
+        let first = |t: &str, c: &str, r: &str| match first_delivery(t, &ev(c, r)) {
+            Delivery::First(k) => Some(k),
+            Delivery::Again => None,
+        };
+        let k = first("t-dup", "PC-1.corp", "77").expect("first copy");
+        assert_eq!(first("t-dup", "pc-1.corp", "77"), None, "the second collector's copy");
+        assert!(first("t-dup", "pc-1.corp", "78").is_some());
+        assert!(first("t-other", "pc-1.corp", "77").is_some(), "another client's computer");
+        assert!(first("t-dup", "pc-1.corp", "").is_some() && first("t-dup", "pc-1.corp", "").is_some(), "no record id: never dropped");
+        // the hand-over failed: the resent copy is new again
+        forget(&k.into_iter().collect::<Vec<_>>());
+        assert!(first("t-dup", "pc-1.corp", "77").is_some());
     }
 
     #[test]

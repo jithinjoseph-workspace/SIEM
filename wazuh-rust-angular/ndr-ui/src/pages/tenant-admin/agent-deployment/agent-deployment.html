@@ -2,14 +2,77 @@
   <div class="border-b border-slate-800 pb-5">
     <h1 class="text-2xl font-bold text-white flex items-center gap-2">
       <lucide-angular [img]="ServerIcon" class="w-6 h-6 text-cyan-400"></lucide-angular>
-      Agent Deployment
+      {{ title }}
     </h1>
     <p class="text-sm text-slate-400 mt-1 max-w-3xl">
-      Install the endpoint agent on your servers and workstations; it enrolls into your organisation with your
-      enrolment key. To let an analyst do this too, give them <b class="text-slate-200">Deploy Agents</b> on the
-      <a routerLink="/tenant-admin/users" class="text-cyan-300 hover:underline">Users</a> page.
+      @if (hasSiem && hasEdr) {
+        Install the ProVigil agent on your servers and workstations: it collects their logs and protects them (file
+        integrity, inventory, configuration checks, response actions).
+      } @else if (hasEdr) {
+        Install the ProVigil agent on your servers and workstations to protect them (file integrity, inventory,
+        configuration checks, response actions). On your plan it reads only the Windows Security and Sysmon logs
+        that protection needs; collecting all logs is part of SIEM.
+      } @else {
+        Collect your computers' logs: install the ProVigil agent on each computer (log collection only; endpoint
+        protection is not part of your plan), or use collectors so that nothing is installed on the computers.
+      }
+      It enrolls into your organisation with your enrolment key. To let an analyst do this too, give them
+      <b class="text-slate-200">Deploy Agents</b> on the <a routerLink="/tenant-admin/users" class="text-cyan-300 hover:underline">Users</a> page.
     </p>
   </div>
+
+  @if (hasSiem) {
+  <section class="bg-slate-900/60 rounded-xl border border-slate-800 p-5 space-y-4" aria-labelledby="collectors-h">
+    <div>
+      <h3 id="collectors-h" class="text-base font-semibold text-white">Collectors: logs without installing on every computer</h3>
+      <p class="text-sm text-slate-400 mt-1 max-w-3xl">
+        A collector receives the logs of many computers and devices and sends them to ProVigil over one encrypted connection.
+        @if (hasEdr) { Computers that only send through a collector get log monitoring, not endpoint protection: install the agent on those that need it. }
+      </p>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="p-4 rounded-lg border border-slate-800 bg-slate-950/40 space-y-2 text-sm">
+        <div class="font-semibold text-white">Windows collector</div>
+        <div class="text-xs text-slate-400">For Windows PCs and servers (Windows Event Forwarding, built into Windows). Runs on your Windows Server (or Windows 10/11 Pro for a small site).</div>
+        <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
+          <li>Create a collector token, then <b>Download kit</b> in the token box: one zip with your token and ProVigil address inside.</li>
+          <li>On the server, unzip and run as administrator: <code class="text-slate-100">.\install-collector.ps1</code> (no domain: <code class="text-slate-100">-Https</code>, see COLLECTOR.md).</li>
+          <li>Point the computers at it: Group Policy startup script <code class="text-slate-100">collector\configure-source.ps1 -Collector &lt;server&gt;</code>.</li>
+        </ol>
+        <div class="text-xs text-slate-500">We cannot ship a Windows image (Microsoft licensing). To make a ready-made collector VM from your own Windows Server ISO, use the template in the kit: <code class="text-slate-300">collector/windows-template</code> (Packer, Hyper-V).</div>
+        <button type="button" (click)="prepareCollectorToken('Windows')" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-cyan-600 text-white">Create a Windows collector token and kit</button>
+      </div>
+      <div class="p-4 rounded-lg border border-slate-800 bg-slate-950/40 space-y-2 text-sm">
+        <div class="font-semibold text-white">Linux collector</div>
+        <div class="text-xs text-slate-400">For Linux servers, firewalls, switches and anything that sends syslog. The ProVigil collector appliance (OVA, VHDX, QCOW2) for any hypervisor.</div>
+        <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
+          <li>Download the appliance for your hypervisor (below) and create a collector token.</li>
+          <li>Start the appliance and answer its setup screen: ProVigil address, the token, who may send syslog.</li>
+          <li>Send syslog to it (514 UDP/TCP, 6514 TLS); Linux servers: <code class="text-slate-100">collector/linux-forward.sh</code> from the kit.</li>
+        </ol>
+        @if (images().length) {
+          <ul class="text-xs space-y-1.5">
+            @for (i of images(); track i.name) {
+              <li class="flex flex-wrap items-center gap-2">
+                <a [href]="i.url" [attr.download]="i.name" class="px-2.5 py-1 rounded bg-slate-800 border border-slate-700 hover:bg-slate-700 text-cyan-200 font-semibold">Download {{ i.format }}</a>
+                <span class="text-slate-400">{{ i.for }} · {{ size(i.bytes) }}</span>
+                @if (i.sha256) { <span class="basis-full text-[10px] text-slate-500 break-all">SHA-256 {{ i.sha256 }}</span> }
+              </li>
+            }
+          </ul>
+          <button type="button" (click)="loadImages()" class="text-[11px] text-slate-500 hover:underline">Links work for an hour: refresh them</button>
+        } @else {
+          <div class="text-xs text-amber-300">The appliance image is not on this server yet: ask ProVigil support.</div>
+        }
+        @if (caSha256()) {
+          <div class="text-xs text-slate-400">The setup screen shows the ProVigil CA; it must be: <code class="block mt-1 text-slate-200 break-all select-all">{{ caSha256() }}</code></div>
+        }
+        <button type="button" (click)="prepareCollectorToken('Linux')" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-cyan-600 text-white">Create a Linux collector token</button>
+      </div>
+    </div>
+    <p class="text-xs text-slate-500">Connected collectors and the computers behind them: <a routerLink="/analyst/siem-collectors" class="text-cyan-300 hover:underline">Collectors</a>.</p>
+  </section>
+  }
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     <div class="lg:col-span-2 bg-slate-900/60 rounded-xl border border-slate-800 p-5">
@@ -50,7 +113,7 @@
     </div>
   </div>
 
-  <section class="bg-slate-900/60 rounded-xl border border-slate-800 p-5 space-y-4">
+  <section id="deploy-tokens" class="bg-slate-900/60 rounded-xl border border-slate-800 p-5 space-y-4">
     <div>
       <h3 class="text-base font-semibold text-white">Deployment tokens (many PCs at once)</h3>
       <p class="text-sm text-slate-400 mt-1 max-w-3xl">

@@ -63,6 +63,28 @@ if (($have -join '|') -ne ($want -join '|')) {
     $changed += 'target'
 }
 
+# 1b. certificates (workgroups): the CA trusted, a machine certificate of it with Client
+# Authentication, and its private key readable by NETWORK SERVICE (forwarding runs as it)
+if ($Https) {
+    if (-not (Test-Path "Cert:\LocalMachine\Root\$IssuerCA")) { Write-Host "configure-source: CA $IssuerCA not in Local Computer\Trusted Root" -ForegroundColor Red; exit 5 }
+    $ca = Get-Item "Cert:\LocalMachine\Root\$IssuerCA"
+    $mine = Get-ChildItem Cert:\LocalMachine\My | Where-Object {
+        $_.HasPrivateKey -and $_.Issuer -eq $ca.Subject -and $_.NotAfter -gt (Get-Date) -and
+        ($_.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq '1.3.6.1.5.5.7.3.2' })
+    } | Sort-Object NotAfter -Descending | Select-Object -First 1
+    if (-not $mine) { Write-Host "configure-source: no machine certificate of CA $IssuerCA with Client Authentication in Local Computer\Personal" -ForegroundColor Red; exit 5 }
+    $key = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($mine)
+    $file = if ($key -is [Security.Cryptography.RSACng]) { "$env:ProgramData\Microsoft\Crypto\Keys\$($key.Key.UniqueName)" }
+            else { "$env:ProgramData\Microsoft\Crypto\RSA\MachineKeys\$($key.CspKeyContainerInfo.UniqueKeyContainerName)" }
+    $acl = Get-Acl $file
+    $ns = New-Object Security.Principal.SecurityIdentifier('S-1-5-20')
+    if (-not ($acl.Access | Where-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]) -eq $ns })) {
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($ns, 'Read', 'Allow')))
+        Set-Acl $file $acl
+        $changed += 'certificate key readable'
+    }
+}
+
 # 2. WinRM on (the forwarding client runs inside it)
 if ((Get-Service WinRM).StartType -ne 'Automatic') { Set-Service WinRM -StartupType Automatic; $changed += 'WinRM automatic' }
 if ((Get-Service WinRM).Status -ne 'Running') { Start-Service WinRM }

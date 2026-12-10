@@ -82,8 +82,14 @@ async fn forwarded(State(state): State<AppState>, Json(v): Json<Value>) -> Respo
         return refused(StatusCode::BAD_REQUEST, "agent_id and tenant_id needed");
     }
     let events = v["events"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let n = crate::log_intake::analyse_forwarded(&state, tenant, agent, s("name"), events);
-    Json(json!({ "status": "ok", "accepted": n })).into_response()
+    // answered once handed to the rule engine and stored: a refusal keeps the batch on the collector
+    match crate::log_intake::analyse_forwarded(&state, tenant, agent, s("name"), events).await {
+        Ok(n) => Json(json!({ "status": "ok", "accepted": n })).into_response(),
+        Err(e) => {
+            tracing::warn!(collector = agent, error = %e, "Collector batch not taken; the collector keeps it");
+            refused(StatusCode::SERVICE_UNAVAILABLE, &e)
+        }
+    }
 }
 
 /// `POST /internal/gateway/deploy_report`: `{token, from, rows}`, a mass deployment's results.
@@ -249,18 +255,22 @@ mod tests {
         let win = json!({ "event_type": "forwarded_windows", "message": json!({ "Message": "An account failed to log on.", "Event": xml }).to_string() });
         let sys = json!({ "event_type": "forwarded_syslog", "peer": "10.1.2.3", "message": "<34>Dec 10 10:00:00 web1 sshd[9]: Failed password for root" });
         let odd = json!({ "event_type": "forwarded_syslog", "peer": "not an address", "message": "<34>x" });
-        let (code, r) = call(&app, "/internal/gateway/forwarded", "secret", json!({ "agent_id": "042", "tenant_id": "acme", "name": "wec01", "events": [win, sys, odd] })).await;
+        let (code, r) = call(&app, "/internal/gateway/forwarded", "secret", json!({ "agent_id": "042", "tenant_id": "acme", "name": "wec01", "events": [win.clone(), sys, odd] })).await;
         assert_eq!((code, r["accepted"].as_u64()), (200, Some(3)), "{r}");
+        // the Windows event went to the rule engine as the computer's, like an agent's own event
+        let sent: Vec<String> = crate::log_intake::ENGINE_SENT.lock().unwrap().iter().map(|d| String::from_utf8_lossy(d).into_owned()).collect();
+        assert!(sent.iter().any(|d| d.contains("[042] (PC-17.corp.local)") && d.contains("TargetUserName")), "{sent:?}");
+        // the engine's output comes back under the computer's entry
+        let mut out = json!({ "agent": { "id": "042", "name": "PC-17.corp.local" } });
+        crate::log_intake::to_collected(&mut out);
+        assert_eq!(out["agent"]["id"], "fwd-042-pc-17.corp.local");
+        let mut own = json!({ "agent": { "id": "042", "name": "wec01" } });
+        crate::log_intake::to_collected(&mut own);
+        assert_eq!(own["agent"]["id"], "042", "the collector's own events stay its own");
         // each computer its own entry; the line without a hostname under the collector's source
         let name = |id: &str| state.agents.read().unwrap().get(id).map(|a| a.name.clone());
         assert_eq!(name("fwd-042-pc-17.corp.local").as_deref(), Some("PC-17.corp.local"));
         assert_eq!(state.agent_tenants.read().unwrap().get("fwd-042-pc-17.corp.local").map(String::as_str), Some("acme"));
-        for _ in 0..50 {
-            if name("fwd-042-web1").is_some() && name("ingest-042").is_some() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await; // syslog lines go in a task
-        }
         assert_eq!(name("fwd-042-web1").as_deref(), Some("web1"));
         assert_eq!(name("ingest-042").as_deref(), Some("wec01 (collector)"));
         assert_eq!(call(&app, "/internal/gateway/forwarded", "secret", json!({ "agent_id": "042", "events": [] })).await.0, 400, "no tenant");

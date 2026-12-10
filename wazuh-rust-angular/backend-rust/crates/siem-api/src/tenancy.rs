@@ -726,7 +726,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
     } else if starts("/api/threat-map") {
         Some("alerts")
     } else if starts("/api/v1/agents")
-        || starts("/api/v1/siem/collectors")
+        || starts("/api/v1/siem/collector")
         || starts("/api/agents")
         || p == "/agents"
         || (method == Method::POST && p == "/api/v1/agent/commands")

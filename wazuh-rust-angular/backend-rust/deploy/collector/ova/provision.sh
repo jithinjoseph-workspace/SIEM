@@ -44,7 +44,7 @@ echo '* hard core 0' > /etc/security/limits.d/99-provigil.conf
 printf 'install %s /bin/true\n' cramfs freevxfs hfs hfsplus jffs2 udf usb-storage > /etc/modprobe.d/99-provigil.conf
 passwd -l root
 sed -i 's/^UMASK.*/UMASK 027/' /etc/login.defs
-chmod 0600 /etc/crontab
+[ ! -f /etc/crontab ] || chmod 0600 /etc/crontab   # minimal Ubuntu has no cron
 systemctl mask ctrl-alt-del.target
 
 # no default password: the build user is locked until the first-boot setup sets one (the
@@ -57,7 +57,7 @@ rm -f /etc/ssh/ssh_host_*
 truncate -s 0 /etc/machine-id
 rm -f /var/lib/dbus/machine-id
 cloud-init clean --logs --seed 2>/dev/null || true
-touch /etc/cloud/cloud-init.disabled
+mkdir -p /etc/cloud && touch /etc/cloud/cloud-init.disabled
 rm -rf /tmp/provigil-agent $F /var/log/installer
 journalctl --rotate && journalctl --vacuum-time=1s
 find /var/log -type f -exec truncate -s 0 {} +

@@ -90,6 +90,7 @@ pub mod ad;
 pub mod activity;
 pub mod asset_coverage;
 pub mod collectors;
+pub mod collector_images;
 pub mod connectors;
 pub mod dashboards;
 pub mod ueba_users;
@@ -1365,6 +1366,7 @@ async fn main() {
         .route("/downloads/siem-agent-linux", get(download_linux_agent))
         .route("/downloads/install.sh", get(download_install_script))
         .route("/downloads/sca/:file", get(download_sca_file))
+        .route("/downloads/collector/:file", get(collector_images::download))
         .route("/ws/alerts", get(ws_alerts_handler))
         .route("/ws", get(ws_alerts_handler))
         .route("/api/ws", get(ws_alerts_handler))
@@ -1436,6 +1438,7 @@ async fn main() {
         .route("/api/v1/dashboards/widget-data", post(dashboards::widget_data))
         .route("/api/v1/dashboards/:id", put(dashboards::put).delete(dashboards::remove))
         .route("/api/v1/siem/collectors", get(collectors::list))
+        .route("/api/v1/siem/collector-images", get(collector_images::list))
         .route("/api/v1/assets/coverage", get(asset_coverage::get_coverage))
         .route("/api/v1/assets/inventory", get(asset_coverage::get_inventory).post(asset_coverage::post_inventory))
         .route("/api/v1/assets/users", post(asset_coverage::post_users))

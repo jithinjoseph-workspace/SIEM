@@ -87,7 +87,12 @@ export class Agents implements OnInit {
     { id: 'groups', label: 'Groups', icon: Users },
     ...(this.canUpgrade ? [{ id: 'upgrade', label: 'Upgrade', icon: ArrowUpCircle }] : []),
     { id: 'actions', label: 'Response', icon: Zap },
-  ] as { id: AgentDetailTab; label: string; icon: any }[]).filter(t => this.edr || t.id === 'groups' || t.id === 'upgrade'));
+  ] as { id: AgentDetailTab; label: string; icon: any }[]).filter(t => !this.isCollected(this.selectedAgent()) && (this.edr || t.id === 'groups' || t.id === 'upgrade')));
+
+  /** A computer seen only through a collector (`fwd-<collector>-<host>`): no agent runs on it. */
+  isCollected(a: Agent | null): boolean { return !!a && a.id.startsWith('fwd-'); }
+  /** The collector's agent id of a collected computer. */
+  collectorOf(a: Agent): string { return a.id.slice(4).split('-')[0]; }
 
   // View Mode: 'table' (like reference image) or 'grid' (cards)
   viewMode = signal<'table' | 'grid'>(this.stored('agents.view') === 'grid' ? 'grid' : 'table');

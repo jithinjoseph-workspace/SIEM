@@ -311,6 +311,7 @@
                       <div class="font-semibold text-white text-sm flex items-center gap-2">
                         <span class="truncate max-w-[190px]" [title]="ag.name">{{ ag.name }}</span>
                         <span class="text-[10px] font-mono px-1.5 py-px rounded bg-slate-800 text-slate-400 flex-none">{{ ag.id }}</span>
+                        @if (isCollected(ag)) { <span class="text-[10px] font-sans px-1.5 py-px rounded bg-violet-950 text-violet-300 border border-violet-800 flex-none" title="Logs come through a collector; no agent on this computer">Collected</span> }
                       </div>
                       <div class="text-xs font-mono text-cyan-400/90 mt-0.5">{{ ag.ip }}</div>
                     </div>
@@ -319,8 +320,8 @@
                 <td>
                   <div class="text-xs truncate max-w-[210px]" [class.text-slate-200]="ag.os" [class.text-slate-500]="!ag.os" [title]="ag.os">{{ ag.os || 'Not reported yet' }}</div>
                   <div class="text-[11px] font-mono mt-0.5 flex items-center gap-1.5 whitespace-nowrap">
-                    <span class="text-slate-400">{{ ag.version || 'no version' }}</span>
-                    @if (ag.version) {
+                    <span class="text-slate-400">{{ isCollected(ag) ? 'via collector ' + collectorOf(ag) : (ag.version || 'no version') }}</span>
+                    @if (ag.version && !isCollected(ag)) {
                       <span class="px-1.5 rounded text-[10px] font-sans font-semibold"
                         [class.bg-emerald-950]="agentCurrent(ag)" [class.text-emerald-300]="agentCurrent(ag)"
                         [class.bg-amber-950]="!agentCurrent(ag)" [class.text-amber-300]="!agentCurrent(ag)">{{ agentCurrent(ag) ? 'current' : 'outdated' }}</span>
@@ -363,10 +364,12 @@
                   <div class="flex items-center justify-end gap-1.5" (click)="$event.stopPropagation()">
                     <button type="button" class="icon-btn !text-cyan-300 !border-cyan-800/70" (click)="openAgentDetails(ag)" title="Open the agent details" aria-label="Open the agent details">
                       <lucide-angular [img]="ExternalIcon" class="w-3.5 h-3.5"></lucide-angular></button>
+                    @if (!isCollected(ag)) {
                     <button type="button" class="icon-btn" (click)="quickAction(ag, 'restart_agent')" title="Restart the agent" aria-label="Restart the agent">
                       <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5"></lucide-angular></button>
                     <button type="button" class="icon-btn" (click)="quickAction(ag, 'fim_scan')" title="Run a FIM scan" aria-label="Run a FIM scan">
                       <lucide-angular [img]="ScanIcon" class="w-3.5 h-3.5"></lucide-angular></button>
+                    }
                     <button type="button" class="icon-btn danger" (click)="deactivateAgent(ag)" title="Deactivate the agent" aria-label="Deactivate the agent">
                       <lucide-angular [img]="PowerIcon" class="w-3.5 h-3.5"></lucide-angular></button>
                   </div>
@@ -393,6 +396,7 @@
             <div class="min-w-0">
               <h3 class="text-sm font-semibold text-white truncate">{{ ag.name }}</h3>
               <p class="text-xs font-mono text-slate-400 truncate">{{ ag.id }} · {{ ag.ip }}</p>
+              @if (isCollected(ag)) { <span class="inline-block mt-1 text-[10px] px-1.5 py-px rounded bg-violet-950 text-violet-300 border border-violet-800" title="Logs come through a collector; no agent on this computer">Collected</span> }
             </div>
           </div>
           <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-semibold border flex-none"
@@ -413,7 +417,8 @@
           </div>
           <div class="min-w-0">
             <dt class="text-slate-500">Agent</dt>
-            <dd class="font-mono truncate" [class.text-emerald-300]="agentCurrent(ag)" [class.text-amber-300]="!agentCurrent(ag)">{{ ag.version || '—' }}{{ ag.version && !agentCurrent(ag) ? ' (outdated)' : '' }}</dd>
+            @if (isCollected(ag)) { <dd class="font-mono truncate text-violet-300">none (collector {{ collectorOf(ag) }})</dd> }
+            @else { <dd class="font-mono truncate" [class.text-emerald-300]="agentCurrent(ag)" [class.text-amber-300]="!agentCurrent(ag)">{{ ag.version || '—' }}{{ ag.version && !agentCurrent(ag) ? ' (outdated)' : '' }}</dd> }
           </div>
           <div class="min-w-0">
             <dt class="text-slate-500">Last seen</dt>
@@ -441,10 +446,12 @@
 
         <div class="mt-4 flex items-center gap-2" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
           <button type="button" (click)="openAgentDetails(ag)" class="flex-1 h-8 bg-cyan-950/50 hover:bg-cyan-600/30 text-cyan-300 text-xs font-semibold rounded-lg border border-cyan-800/60 transition">Inspect</button>
+          @if (!isCollected(ag)) {
           <button type="button" class="icon-btn" (click)="quickAction(ag, 'restart_agent')" title="Restart the agent" aria-label="Restart the agent">
             <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5"></lucide-angular></button>
           <button type="button" class="icon-btn" (click)="quickAction(ag, 'fim_scan')" title="Run a FIM scan" aria-label="Run a FIM scan">
             <lucide-angular [img]="ScanIcon" class="w-3.5 h-3.5"></lucide-angular></button>
+          }
           <button type="button" class="icon-btn danger" (click)="deactivateAgent(ag)" title="Deactivate the agent" aria-label="Deactivate the agent">
             <lucide-angular [img]="PowerIcon" class="w-3.5 h-3.5"></lucide-angular></button>
         </div>
@@ -568,7 +575,7 @@
         </div>
         <div class="min-w-0 flex-1">
           <h2 id="agent-modal-title" class="text-base sm:text-lg font-bold text-white truncate">{{ sa.name }}</h2>
-          <p class="text-xs font-mono text-slate-400 truncate">Agent {{ sa.id }} · {{ sa.ip }}</p>
+          <p class="text-xs font-mono text-slate-400 truncate">{{ isCollected(sa) ? 'Collected through collector ' + collectorOf(sa) + ' · no agent' : 'Agent ' + sa.id + ' · ' + sa.ip }}</p>
         </div>
         <button type="button" (click)="closeAgentDetails()" class="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 flex-none" aria-label="Close">
           <lucide-angular [img]="CloseIcon" class="w-5 h-5"></lucide-angular>
@@ -590,7 +597,8 @@
         </div>
         <div class="bg-slate-900 px-4 py-2.5 min-w-0">
           <div class="text-slate-500">Agent version</div>
-          <div class="font-mono truncate" [class.text-emerald-300]="agentCurrent(sa)" [class.text-amber-300]="!agentCurrent(sa)">{{ sa.version || '—' }}{{ sa.version && !agentCurrent(sa) ? ' (outdated)' : '' }}</div>
+          @if (isCollected(sa)) { <div class="font-mono truncate text-violet-300">none (collected)</div> }
+          @else { <div class="font-mono truncate" [class.text-emerald-300]="agentCurrent(sa)" [class.text-amber-300]="!agentCurrent(sa)">{{ sa.version || '—' }}{{ sa.version && !agentCurrent(sa) ? ' (outdated)' : '' }}</div> }
         </div>
         <div class="bg-slate-900 px-4 py-2.5 min-w-0">
           <div class="text-slate-500">CVE risk</div>
@@ -619,6 +627,14 @@
 
       <!-- Body: the only part that scrolls -->
       <div data-modal-body class="flex-1 min-h-0 overflow-y-auto nice-scroll p-4 sm:p-6 text-sm text-slate-300">
+        @if (isCollected(sa)) {
+          <div class="tab-panel space-y-3 max-w-2xl">
+            <p>This computer sends its event logs to collector <span class="font-mono text-slate-100">{{ collectorOf(sa) }}</span> with Windows' own event forwarding or syslog; no ProVigil agent runs on it.
+              Its logs are parsed and checked by the rules like any agent's: see them under Alerts and Logs.</p>
+            <p class="text-slate-400">Needs the EDR agent on the computer, so not shown here: hardware and software inventory, vulnerabilities, configuration checks (SCA), file integrity (FIM), rootcheck and response actions.</p>
+            <p class="text-slate-400">State of its collector and of every computer behind it: <a routerLink="/analyst/siem-collectors" class="text-cyan-300 hover:underline" (click)="closeAgentDetails()">Collectors</a>.</p>
+          </div>
+        } @else {
         @switch (selectedAgentTab()) {
 
         @case ('specs') {
@@ -1584,6 +1600,7 @@
               </button>
             </div>
           </div>
+        }
         }
         }
       </div>

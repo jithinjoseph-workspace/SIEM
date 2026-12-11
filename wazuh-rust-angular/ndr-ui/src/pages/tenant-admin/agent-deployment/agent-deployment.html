@@ -6,17 +6,19 @@
     </h1>
     <p class="text-sm text-slate-400 mt-1 max-w-3xl">
       @if (hasSiem && hasEdr) {
-        Install the ProVigil agent on your servers and workstations: it collects their logs and protects them (file
-        integrity, inventory, configuration checks, response actions).
+        Logs reach the SIEM through collectors: the computers forward their event logs or syslog, nothing is installed
+        on them for that. The ProVigil agent is for endpoint protection (EDR): install it on the computers that need
+        it (file integrity, inventory, configuration checks, response actions).
       } @else if (hasEdr) {
         Install the ProVigil agent on your servers and workstations to protect them (file integrity, inventory,
         configuration checks, response actions). On your plan it reads only the Windows Security and Sysmon logs
         that protection needs; collecting all logs is part of SIEM.
       } @else {
-        Collect your computers' logs: install the ProVigil agent on each computer (log collection only; endpoint
-        protection is not part of your plan), or use collectors so that nothing is installed on the computers.
+        Collect your computers' and devices' logs with collectors: the computers forward their event logs or syslog
+        to a collector, and nothing is installed on them. The ProVigil agent runs only on the collector.
+        Endpoint protection (an agent on each computer, response actions) is part of EDR, not of your plan.
       }
-      It enrolls into your organisation with your enrolment key. To let an analyst do this too, give them
+      To let an analyst do this too, give them
       <b class="text-slate-200">Deploy Agents</b> on the <a routerLink="/tenant-admin/users" class="text-cyan-300 hover:underline">Users</a> page.
     </p>
   </div>
@@ -27,7 +29,7 @@
       <h3 id="collectors-h" class="text-base font-semibold text-white">Collectors: logs without installing on every computer</h3>
       <p class="text-sm text-slate-400 mt-1 max-w-3xl">
         A collector receives the logs of many computers and devices and sends them to ProVigil over one encrypted connection.
-        @if (hasEdr) { Computers that only send through a collector get log monitoring, not endpoint protection: install the agent on those that need it. }
+        @if (hasEdr) { Computers that only send through a collector get log monitoring, not endpoint protection: install the agent on those that need it. A computer with the agent still sends its event logs through the collector. }
       </p>
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -75,14 +77,16 @@
   }
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    @if (hasEdr) {
     <div class="lg:col-span-2 bg-slate-900/60 rounded-xl border border-slate-800 p-5">
       <h3 class="text-base font-semibold text-white mb-4">Enroll a new agent</h3>
       <app-agent-deploy></app-agent-deploy>
     </div>
+    }
 
-    <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-5 space-y-3 self-start">
+    <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-5 space-y-3 self-start" [ngClass]="{ 'lg:col-span-3': !hasEdr }">
       <div class="flex items-center gap-2">
-        <h3 class="text-base font-semibold text-white">Your agents</h3>
+        <h3 class="text-base font-semibold text-white">{{ hasEdr ? 'Your agents' : 'Your collectors' }}</h3>
         <button type="button" (click)="load()" class="ml-auto text-xs text-cyan-300 hover:underline">Refresh</button>
       </div>
       <p *ngIf="published()" class="text-xs text-slate-400">Published agent: <span class="font-mono text-slate-200">ProVigil v{{ published() }}</span></p>
@@ -91,7 +95,7 @@
         <div><span class="text-2xl font-bold text-white">{{ agents().length }}</span><span class="text-slate-400">&nbsp;enrolled</span></div>
         <div><span class="text-2xl font-bold text-emerald-300">{{ active() }}</span><span class="text-slate-400">&nbsp;active</span></div>
       </div>
-      <p *ngIf="!error() && agents().length === 0" class="text-sm text-slate-500">No agent yet.</p>
+      <p *ngIf="!error() && agents().length === 0" class="text-sm text-slate-500">{{ hasEdr ? 'No agent yet.' : 'No collector yet.' }}</p>
       <ul class="divide-y divide-slate-800 text-sm max-h-[520px] overflow-y-auto">
         <li *ngFor="let a of agents()" class="py-2 space-y-1">
           <div class="flex items-center gap-2">
@@ -115,12 +119,21 @@
 
   <section id="deploy-tokens" class="bg-slate-900/60 rounded-xl border border-slate-800 p-5 space-y-4">
     <div>
+      @if (hasEdr) {
       <h3 class="text-base font-semibold text-white">Deployment tokens (many PCs at once)</h3>
       <p class="text-sm text-slate-400 mt-1 max-w-3xl">
         For installing on many PCs with one script or Group Policy: a token enrolls PCs into your organisation like the
         enrolment key, but it expires, enrolls at most the number of PCs you set, and can be revoked. Each PC enrolls under its
         own computer name. Revoking stops new PCs only; PCs already enrolled keep working.
       </p>
+      } @else {
+      <h3 class="text-base font-semibold text-white">Collector tokens</h3>
+      <p class="text-sm text-slate-400 mt-1 max-w-3xl">
+        A collector enrolls into your organisation with a token. Create one, download the kit built for it, and run the kit
+        on the collector (see the Windows and Linux collector steps above). A token expires, enrolls at most the number of
+        collectors you set (2 for a pair), and can be revoked; collectors already enrolled keep working.
+      </p>
+      }
     </div>
     <div *ngIf="tokenError()" role="alert" class="text-sm text-rose-300">{{ tokenError() }}</div>
     <div *ngIf="newToken() as t" role="status" class="p-3 rounded-lg border border-amber-700 bg-amber-950/30 text-sm space-y-2">
@@ -131,14 +144,14 @@
         <button type="button" (click)="newToken.set(null)" class="px-3 py-1.5 text-xs rounded border border-slate-700 hover:bg-slate-800">Done</button>
       </div>
       <div class="pt-2 border-t border-amber-800/60 space-y-2">
-        <div class="text-slate-200">Deployment kit with this token: one script for all PCs (see GUIDE.md in the zip).</div>
-        <div class="flex flex-wrap gap-4 text-xs text-slate-300">
+        <div class="text-slate-200">{{ hasEdr ? 'Deployment kit with this token: one script for all PCs (see GUIDE.md in the zip).' : 'Collector kit with this token (see COLLECTOR.md in the zip).' }}</div>
+        <div *ngIf="hasEdr" class="flex flex-wrap gap-4 text-xs text-slate-300">
           <label class="flex items-center gap-1.5"><input type="checkbox" [(ngModel)]="kitOptions.audit_policy" name="k_audit"> Windows audit policy</label>
           <label class="flex items-center gap-1.5"><input type="checkbox" [(ngModel)]="kitOptions.ps_logging" name="k_ps"> PowerShell logging</label>
           <label class="flex items-center gap-1.5"><input type="checkbox" [(ngModel)]="kitOptions.sysmon" name="k_sysmon"> Sysmon (downloaded from Microsoft on each PC)</label>
         </div>
         <button type="button" (click)="downloadKit()" [disabled]="kitBusy()" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-cyan-600 text-white disabled:opacity-50">
-          {{ kitBusy() ? 'Building the kit…' : 'Download deployment kit (.zip)' }}</button>
+          {{ kitBusy() ? 'Building the kit…' : (hasEdr ? 'Download deployment kit (.zip)' : 'Download collector kit (.zip)') }}</button>
       </div>
     </div>
     <form (ngSubmit)="createToken()" class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-sm">
@@ -147,7 +160,7 @@
           class="mt-1 w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></label>
       <label>Valid for (days)
         <input type="number" [(ngModel)]="tokenForm.days" name="days" min="1" max="90" class="mt-1 w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></label>
-      <label>Maximum PCs
+      <label>{{ hasEdr ? 'Maximum PCs' : 'Maximum collectors' }}
         <input type="number" [(ngModel)]="tokenForm.max" name="max" min="1" max="100000" class="mt-1 w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700"></label>
       <label>Agent group
         <select [(ngModel)]="tokenForm.groups" name="groups" class="mt-1 w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700">

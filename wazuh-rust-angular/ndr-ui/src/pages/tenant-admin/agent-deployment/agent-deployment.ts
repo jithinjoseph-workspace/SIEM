@@ -60,7 +60,8 @@ export class AgentDeployment implements OnInit {
 
   /** Mass deployment: tokens a deployment kit enrolls PCs with (expire, limited, revocable). */
   tokens = signal<any[]>([]);
-  tokenForm = { label: '', days: 7, max: 550, groups: '' };
+  /** Without EDR only collectors enroll: a token for a pair. */
+  tokenForm = { label: '', days: 7, max: this.hasEdr ? 550 : 2, groups: '' };
   newToken = signal<string | null>(null);
   tokenError = signal<string | null>(null);
   /** The tenant's agent groups: a token may only name one that exists. */
@@ -230,7 +231,8 @@ The agent installs it, restarts, and rolls back by itself if the new version doe
 
   load() {
     this.siem.getAgents().subscribe({
-      next: list => this.agents.set([...list].sort((a, b) => a.name.localeCompare(b.name))),
+      // computers seen through a collector are not enrolled agents (they are on the Collectors page)
+      next: list => this.agents.set(list.filter(a => !a.id.startsWith('fwd-')).sort((a, b) => a.name.localeCompare(b.name))),
       error: () => this.error.set('The agent list is not available.'),
     });
   }

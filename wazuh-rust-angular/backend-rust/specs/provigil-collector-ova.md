@@ -76,9 +76,9 @@ Changes this needs (order of work):
 | S4 | Forwarded Security events meet the same rules as an agent's | checked 2026-12-11: a workgroup PC's 4625 raised rule 60122, its 4688 / 4624 / 4672 / 4738 and Sysmon events raised their rules |
 | P1 | Ready-made Group Policy in the kit (target, WinRM, firewall, Event Log Readers, **audit policy** incl. 4688 with command line), customer imports it | open |
 | W2b | Wider subscriptions: Task Scheduler and BITS, remote desktop logons, WMI activity, code integrity, AppLocker (own subscription: a PC without its logs fails only that one), Windows Firewall; `-FullSecurityLog`; configure-source turns on the Task Scheduler log | done 2026-12-11: every query checked against a Windows 11 PC's logs (`Get-WinEvent -FilterXml`); not yet re-run on the lab collector |
-| S1 | Agent deployment page: SIEM-only licence shows collector kits and the Group Policy, no agent | open |
-| S2 | Forwarded PCs listed as assets (name, collector, last seen, "collected, no agent") | open |
-| S3 | Agent-only features shown as "needs EDR agent" for collected PCs | open |
+| S1 | Agent deployment page: SIEM-only licence shows collector kits and the Group Policy, no agent | done 2026-12-11: without EDR the page offers collectors and collector tokens (default 2), no agent enrolment or agent-only kit options; collected computers left out of its agent list |
+| S2 | Forwarded PCs listed as assets (name, collector, last seen, "collected, no agent") | done 2026-12-11: Endpoints list marks them "Collected", shows "via collector <id>" instead of a version, no restart / FIM buttons |
+| S3 | Agent-only features shown as "needs EDR agent" for collected PCs | done 2026-12-11: their detail view has no agent tabs and says what needs the EDR agent |
 | W3 | Per-PC subscription state (`wecutil gr`): expected / sending / never connected on the Collectors page | open |
 | S5 | A PC with the EDR agent and a collector must not send its event logs twice: the EDR agent leaves Windows event logs to the collector when the site has one | open |
 | L1, L2 | Boot the OVA; firewall decoders against real vendor samples | open |

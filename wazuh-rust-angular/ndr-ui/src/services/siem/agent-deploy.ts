@@ -18,6 +18,8 @@ export type WinInstallMode = 'auto-elevate' | 'admin-ps';
 
 /** What the commands need from `/api/server-info`. */
 export interface ServerInfo {
+  /** The server's DNS name (SITE_DOMAIN), empty when none is set: commands use it before any address. */
+  server_name?: string;
   https_url: string;
   grpc_url: string;
   ca_pem: string;
@@ -199,9 +201,10 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const pq = (s: string) => `"${s.replace(/[`"$]/g, m => '`' + m)}"`;
 
 /** An address of the manager on the host the console is reached at (its scheme and port stay). */
-export function onConsoleHost(url: string, consoleUrl: string): string {
+export function onConsoleHost(url: string, consoleUrl: string, serverName?: string): string {
   try {
-    const host = new URL(consoleUrl).hostname;
+    // a DNS name follows the server when its address changes; else the host the console is reached at
+    const host = serverName || new URL(consoleUrl).hostname;
     return url.replace(/^(\w+:\/\/).*(:\d+)$/, (_, scheme, port) => scheme + host + port);
   } catch {
     return url;
@@ -271,7 +274,7 @@ export function windowsInstallScript(p: DeployParams): string {
     `$ProgressPreference = 'SilentlyContinue'`,
     `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`,
     `$d = "${WINDOWS_AGENT_DIR}"`,
-    `$m = ${pq(onConsoleHost(s.https_url, c.url))}`,
+    `$m = ${pq(onConsoleHost(s.https_url, c.url, s.server_name))}`,
     `$u = $m`,
     ...windowsTrustCa(s.ca_pem),
     `$hash = @{ ${files.map(f => `'${f}' = '${s.agent_files[f]}'`).join('; ')} }`,
@@ -299,7 +302,7 @@ export function windowsInstallScript(p: DeployParams): string {
     `[IO.File]::WriteAllText("$d\\ca.pem", ${caPem})`,
     // the agent's settings: the manager's addresses on the host this console is reached at
     // (never a fixed IP), its CA, the tenant key and the name
-    `$cfg = @{ manager_url = $m; grpc_url = ${pq(onConsoleHost(s.grpc_url, c.url))}; ca_file = "$d\\ca.pem"; agent_name = $n; groups = ${pq(c.group)}; force_enroll = $true }`,
+    `$cfg = @{ manager_url = $m; grpc_url = ${pq(onConsoleHost(s.grpc_url, c.url, s.server_name))}; ca_file = "$d\\ca.pem"; agent_name = $n; groups = ${pq(c.group)}; force_enroll = $true }`,
     c.key ? `$cfg['tenant_key'] = ${pq(c.key)}` : `$null = $cfg`,
     `[IO.File]::WriteAllText("$d\\provigil-agent.json", ($cfg | ConvertTo-Json))`,
     // the MSI's permissions (InstallerScripts.vbs): only Administrators and SYSTEM may read the key
@@ -332,7 +335,7 @@ function encodePs(script: string): string {
 function linuxEnv(p: DeployParams): string[] {
   const c = clean(p);
   return [
-    `SIEM_MANAGER_URL=${sq(onConsoleHost(p.server!.https_url, c.url))}`,
+    `SIEM_MANAGER_URL=${sq(onConsoleHost(p.server!.https_url, c.url, p.server!.server_name))}`,
     `SIEM_CA_FILE="$t/ca.pem"`,
     `SIEM_AGENT_NAME=${sq(c.name)}`,
     `SIEM_AGENT_GROUP=${sq(c.group)}`,
@@ -342,7 +345,7 @@ function linuxEnv(p: DeployParams): string[] {
 
 /** Writes the CA to a new `$t`, then fetches install.sh from the manager over TLS with it. */
 function linuxFetch(p: DeployParams): string {
-  const url = onConsoleHost(p.server!.https_url, clean(p).url);
+  const url = onConsoleHost(p.server!.https_url, clean(p).url, p.server!.server_name);
   return `t=$(mktemp -d) && printf %s ${sq(btoa(p.server!.ca_pem))} | base64 -d > "$t/ca.pem" && curl -fsSL --cacert "$t/ca.pem" ${sq(url + '/downloads/install.sh')} -o "$t/install.sh"`;
 }
 

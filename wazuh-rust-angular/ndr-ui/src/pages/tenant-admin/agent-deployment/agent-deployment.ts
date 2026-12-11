@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Server } from 'lucide-angular';
 import { SiemService } from '../../../services/siem/siem.service';
 import { Agent, TamperStatus } from '../../../services/siem/siem.models';
-import { defaultManagerUrl, downloadText } from '../../../services/siem/agent-deploy';
+import { defaultManagerUrl, downloadText, fetchServerInfo } from '../../../services/siem/agent-deploy';
 import { AgentDeploy } from '../../../components/agent-deploy/agent-deploy';
 import { AuthService } from '../../../services/auth/auth';
 import { HttpClient } from '@angular/common/http';
@@ -111,11 +111,12 @@ export class AgentDeployment implements OnInit {
   kitOptions = { sysmon: false, audit_policy: true, ps_logging: true };
   kitBusy = signal(false);
 
-  downloadKit() {
+  async downloadKit() {
     const token = this.newToken();
     if (!token) return;
-    // the agents reach the gateway at the host this console is reached at; other PCs cannot reach "localhost"
-    let host = location.hostname;
+    // the server's DNS name when set (agents follow it when the address changes), else the host
+    // this console is reached at; other PCs cannot reach "localhost"
+    let host = (await fetchServerInfo())?.server_name || location.hostname;
     if (/^(localhost|127\.|\[?::1\]?$)/.test(host)) {
       host = (prompt('This console is opened at localhost, which other PCs cannot reach. Enter the address (IP or name) the PCs reach this server at:') || '').trim();
       if (!host) return;

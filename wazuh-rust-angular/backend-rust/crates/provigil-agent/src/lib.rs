@@ -461,17 +461,19 @@ pub async fn run_agent_pipeline() -> anyhow::Result<()> {
     edr.restore();
     let mut enroll_again = false;
     loop {
-        run_enrolled(&edr, enroll_again).await?;
+        let reconnect = run_enrolled(&edr, enroll_again).await?;
         if !is_running() {
             return Ok(());
         }
-        enroll_again = true;
+        // new manager addresses: the same identity again; else the manager refused it
+        enroll_again = !reconnect;
     }
 }
 
-/// The pipeline with one identity: until the service stops, or the manager refused the
-/// keepalive 3 times (the identity is then deleted).
-async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Result<()> {
+/// The pipeline with one identity: until the service stops, the manager refused the keepalive
+/// 3 times (the identity is then deleted), or new settings change the managers (true: run again
+/// with the same identity and the new managers).
+async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Result<bool> {
     info!("Starting ProVigil Unified Windows Endpoint Agent pipeline");
 
     // Load dynamic configuration
@@ -479,7 +481,7 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
     while config.manager_url.trim().is_empty() {
         error!("No manager address: set manager_url in provigil-agent.json (the installer writes it) or PROVIGIL_MANAGER_URL; checking again in 60 s");
         if !wait_unless_stopped(Duration::from_secs(60)).await {
-            return Ok(());
+            return Ok(false);
         }
         config = AgentConfig::load_or_default(None);
     }
@@ -517,7 +519,7 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
                 }
                 warn!("Enrollment failed with every manager; trying again in 30 s");
                 if !wait_unless_stopped(Duration::from_secs(30)).await {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
@@ -662,10 +664,18 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
     info!("All ProVigil agent services, collectors, diff engines, and rootcheck monitors active");
 
     // Until stopped: new group settings restart the collection loops; the transport, buffer,
-    // keepalive and commands go on
-    while is_running() && !transport.must_reenroll() {
+    // keepalive and commands go on. New managers (the manager moved, or sent its addresses):
+    // everything starts again with them
+    let managers_now = transport_managers(&config);
+    let mut reconnect = false;
+    while is_running() && !transport.must_reenroll() && !reconnect {
         tokio::select! {
             Some(cfg) = settings.recv() => {
+                if transport_managers(&cfg) != managers_now {
+                    info!(managers = ?cfg.manager_list(), "Manager addresses changed; reconnecting with them");
+                    reconnect = true;
+                    continue;
+                }
                 collection.stop().await;
                 transport.set_config(cfg.clone());
                 buffer.set_limits(&cfg.buffer);
@@ -679,12 +689,12 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
     collection.stop().await;
     loops.iter().for_each(|t| t.abort());
 
-    if is_running() {
+    if is_running() && !reconnect {
         warn!(agent_id = %identity.agent_id, "The manager refused this agent 3 times in a row (key refused or agent removed); enrolling again");
         if let Err(e) = std::fs::remove_file(identity::IDENTITY_FILE) {
             warn!(error = %e, "Agent identity file not deleted");
         }
-        return Ok(());
+        return Ok(false);
     }
 
     // Flush remaining buffer on termination; what could not be sent waits on disk for the next start
@@ -693,10 +703,18 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
     if kept > 0 {
         info!(events = kept, "Events not sent yet kept on disk for the next start");
     }
+    if reconnect {
+        return Ok(true);
+    }
     transport.send_stopping().await;
     info!("ProVigil Agent pipeline stopped gracefully.");
 
-    Ok(())
+    Ok(false)
+}
+
+/// What the transport is built from: the managers and the gRPC address (`transport::managers`).
+fn transport_managers(c: &AgentConfig) -> (Vec<String>, String) {
+    (c.manager_list(), c.grpc_url.trim().to_string())
 }
 
 #[cfg(test)]

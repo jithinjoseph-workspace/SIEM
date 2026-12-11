@@ -174,6 +174,11 @@ pub struct AgentConfig {
     /// Managers in failover order; empty means `[manager_url]`.
     #[serde(default)]
     pub manager_urls: Vec<String>,
+    /// The manager's own names and addresses (it sends them, and the agent keeps the last answer
+    /// on disk): tried after the managers above, so the agent follows the manager when its
+    /// address changes.
+    #[serde(default)]
+    pub manager_fallbacks: Vec<String>,
     /// Consecutive failed requests before switching to the next manager.
     #[serde(default = "default_max_retries")]
     pub max_retries: u32,
@@ -531,6 +536,7 @@ impl Default for AgentConfig {
             labels: Vec::new(),
             buffer: BufferConfig::default(),
             manager_urls: Vec::new(),
+            manager_fallbacks: Vec::new(),
             max_retries: default_max_retries(),
             retry_interval_secs: default_retry_interval(),
             localfiles: default_localfiles(),
@@ -608,7 +614,8 @@ impl AgentConfig {
             .ok()
     }
 
-    /// The managers in failover order: `manager_urls` when not empty, else `[manager_url]`.
+    /// The managers in failover order: `manager_urls` when not empty, else `[manager_url]`; then
+    /// `manager_fallbacks`.
     pub fn manager_list(&self) -> Vec<String> {
         let tidy = |u: &String| u.trim().trim_end_matches('/').to_string();
         let mut list: Vec<String> = self.manager_urls.iter().map(tidy).filter(|u| !u.is_empty()).collect();
@@ -616,6 +623,11 @@ impl AgentConfig {
             let p = tidy(&self.manager_url);
             if !p.is_empty() {
                 list.push(p);
+            }
+        }
+        for u in self.manager_fallbacks.iter().map(tidy) {
+            if !u.is_empty() && !list.contains(&u) {
+                list.push(u);
             }
         }
         // fallback managers come from the settings (`manager_urls`, also from the group settings),
@@ -715,9 +727,11 @@ impl AgentConfig {
 pub const EDR_CHANNELS: [&str; 2] = ["Security", "Microsoft-Windows-Sysmon/Operational"];
 
 /// The settings an agent's groups can set (the console's Groups page).
-pub const GROUP_FIELDS: [&str; 33] = [
+pub const GROUP_FIELDS: [&str; 34] = [
     // fallback managers an admin adds per group; added to the agent's own list, never replacing it
     "manager_urls",
+    // the manager's own names and addresses, replaced with each answer (it follows the manager)
+    "manager_fallbacks",
     "event_channels", "event_channel_queries", "localfiles", "fim_paths", "fim_realtime", "fim_whodata", "fim_ignore",
     "fim_scan_interval_secs", "fim_report_changes", "fim_nodiff", "fim_recursion_level", "registry_keys", "registry_ignore", "rootcheck_enabled", "rootcheck_interval_secs",
     "sca_interval_secs", "sca_enabled", "sca_disabled_policies", "labels", "buffer",
@@ -809,6 +823,9 @@ mod tests {
         c.manager_urls = vec!["https://a:8443".into()];
         let g = c.overlay(&json!({ "manager_urls": ["https://b:8443", "https://a:8443"] })).unwrap();
         assert_eq!(g.manager_list(), ["https://a:8443", "https://b:8443"], "a group adds fallbacks, never replaces");
+        // the manager's own names and addresses come last, without repeats
+        let f = g.overlay(&json!({ "manager_fallbacks": ["https://pv.local:8443", "https://a:8443/"] })).unwrap();
+        assert_eq!(f.manager_list(), ["https://a:8443", "https://b:8443", "https://pv.local:8443"]);
         assert_eq!(AgentConfig::default().manager_list().len(), 1, "never empty");
     }
 

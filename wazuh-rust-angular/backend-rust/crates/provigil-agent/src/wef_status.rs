@@ -2,6 +2,12 @@
 //! every few minutes `wecutil gr` for each ProVigil subscription, sent as one `wef_status` event,
 //! so the Collectors page shows computers that reach the collector but fail (access denied, a
 //! certificate refused) and not only those whose events arrive.
+//!
+//! It also repairs one case: a computer that dropped its subscriptions after a long time without
+//! the collector signs in again but takes none up until the Windows Event Collector service
+//! restarts (specs/provigil-collector-ova.md R1). A computer Inactive with no heartbeat for
+//! `STUCK_AFTER` restarts the service, at most once per `RESTART_EVERY`: a computer that is only
+//! switched off costs a restart of a few seconds, during which computers keep their events.
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -15,6 +21,10 @@ use crate::buffer::EventBuffer;
 const EVERY: Duration = Duration::from_secs(300);
 /// The subscriptions install-collector.ps1 creates.
 const PREFIX: &str = "ProVigil-";
+/// A computer Inactive with no heartbeat this long may be stuck (heartbeats come every 15 minutes).
+const STUCK_AFTER: Duration = Duration::from_secs(3600);
+/// At most one service restart in this time.
+const RESTART_EVERY: Duration = Duration::from_secs(6 * 3600);
 
 /// One computer's state in one subscription, as `wecutil gr` prints it.
 #[derive(Debug, Default, PartialEq)]
@@ -66,6 +76,16 @@ pub fn parse(out: &str) -> Vec<Source> {
     list
 }
 
+/// The first computer that may be stuck at `now` (the collector's local time, as `wecutil` prints
+/// heartbeats): Inactive, with no heartbeat or none for `STUCK_AFTER`.
+pub fn stuck(sources: &[Source], now: chrono::NaiveDateTime) -> Option<&Source> {
+    let limit = chrono::Duration::from_std(STUCK_AFTER).unwrap_or_default();
+    sources.iter().find(|s| {
+        s.state.eq_ignore_ascii_case("Inactive")
+            && chrono::NaiveDateTime::parse_from_str(&s.heartbeat, "%Y-%m-%dT%H:%M:%S%.f").map_or(true, |h| now - h > limit)
+    })
+}
+
 /// Starts the reader (Windows only; a collector without the Event Collector service sends empty states).
 pub fn spawn(buffer: Arc<EventBuffer>, agent: Value, running: fn() -> bool) -> Option<JoinHandle<()>> {
     #[cfg(windows)]
@@ -73,14 +93,21 @@ pub fn spawn(buffer: Arc<EventBuffer>, agent: Value, running: fn() -> bool) -> O
         crate::thread("wef status".into(), move || {
             // first read a minute after start: subscriptions are set up by then
             let mut wait = Duration::from_secs(60);
+            let mut restarted: Option<std::time::Instant> = None;
             while running() {
                 let step = Duration::from_secs(2);
                 std::thread::sleep(step);
                 wait = wait.saturating_sub(step);
                 if wait.is_zero() {
                     wait = EVERY;
-                    if let Some(ev) = read(&agent) {
+                    if let Some((ev, sources)) = read(&agent) {
                         buffer.push(ev);
+                        let due = restarted.is_none_or(|t| t.elapsed() >= RESTART_EVERY);
+                        if let Some(s) = stuck(&sources, chrono::Local::now().naive_local()).filter(|_| due) {
+                            tracing::warn!(computer = %s.computer, heartbeat = %s.heartbeat, "A computer has been Inactive for over an hour; restarting the Windows Event Collector service so it can take its subscriptions up again");
+                            restarted = Some(std::time::Instant::now());
+                            restart_collector_service();
+                        }
                     }
                 }
             }
@@ -103,18 +130,33 @@ fn wecutil(args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// The `wef_status` event: every computer of every ProVigil subscription; `None` without the service.
+/// The `wef_status` event and the computers in it (every computer of every ProVigil subscription);
+/// `None` without the service.
 #[cfg(windows)]
-fn read(agent: &Value) -> Option<Value> {
+fn read(agent: &Value) -> Option<(Value, Vec<Source>)> {
     let subs = wecutil(&["es"])?;
-    let mut rows = Vec::new();
+    let (mut rows, mut all) = (Vec::new(), Vec::new());
     for id in subs.lines().map(str::trim).filter(|l| l.starts_with(PREFIX)) {
         let Some(out) = wecutil(&["gr", id]) else { continue };
-        rows.extend(parse(&out).into_iter().map(|s| {
-            json!({ "subscription": id, "computer": s.computer, "state": s.state, "last_error": s.last_error, "message": s.message, "heartbeat": s.heartbeat })
-        }));
+        for s in parse(&out) {
+            rows.push(json!({ "subscription": id, "computer": s.computer, "state": s.state, "last_error": s.last_error, "message": s.message, "heartbeat": s.heartbeat }));
+            all.push(s);
+        }
     }
-    Some(json!({ "event_type": "wef_status", "timestamp": chrono::Utc::now().to_rfc3339(), "agent": agent, "sources": rows }))
+    Some((json!({ "event_type": "wef_status", "timestamp": chrono::Utc::now().to_rfc3339(), "agent": agent, "sources": rows }), all))
+}
+
+/// Restarts the Windows Event Collector service (the agent runs as SYSTEM).
+#[cfg(windows)]
+fn restart_collector_service() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    for verb in ["stop", "start"] {
+        match std::process::Command::new("net").args([verb, "Wecsvc"]).creation_flags(CREATE_NO_WINDOW).output() {
+            Ok(o) if o.status.success() => {}
+            r => tracing::warn!(verb, result = ?r.map(|o| o.status), "Windows Event Collector service not restarted"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -145,6 +187,21 @@ mod tests {
         assert_eq!(s[0], Source { computer: "LIBIN_MANI".into(), state: "Active".into(), last_error: 0, message: String::new(), heartbeat: "2026-12-10T20:09:53.895".into() });
         assert_eq!((s[1].computer.as_str(), s[1].state.as_str(), s[1].last_error), ("pc-17.corp.local", "Inactive", 5));
         assert!(s[1].message.contains("Access is denied"));
+    }
+
+    #[test]
+    fn a_computer_inactive_for_over_an_hour_may_be_stuck() {
+        let at = |t: &str| chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S").unwrap();
+        let src = |state: &str, hb: &str| Source { computer: "pc".into(), state: state.into(), heartbeat: hb.into(), ..Default::default() };
+        let now = at("2026-12-11T15:30:00");
+        // inactive since 00:09: stuck
+        assert!(stuck(&[src("Inactive", "2026-12-11T00:09:11.422")], now).is_some());
+        // inactive for 20 minutes: not yet; active long ago: not stuck (heartbeats come every 15 min)
+        assert!(stuck(&[src("Inactive", "2026-12-11T15:10:00.000"), src("Active", "2026-12-11T01:00:00.000")], now).is_none());
+        // inactive and never a heartbeat: stuck
+        assert!(stuck(&[src("Inactive", "")], now).is_some());
+        // the real layout: pc-17 has no heartbeat line
+        assert_eq!(stuck(&parse(OUT), now).map(|s| s.computer.as_str()), Some("pc-17.corp.local"));
     }
 
     #[test]

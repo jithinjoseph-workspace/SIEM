@@ -452,7 +452,7 @@ export class Agents implements OnInit {
     });
     // Resolve the real LAN IP from the backend so deploy commands work from any client
     // the address agents use: the gateway (TLS) on the host this console is reached at
-    Promise.all([fetchManagerUrl(), fetchServerInfo()]).then(([url, info]) => this.deployManagerUrl.set(info ? onConsoleHost(info.https_url, url) : url));
+    Promise.all([fetchManagerUrl(), fetchServerInfo()]).then(([url, info]) => this.deployManagerUrl.set(info ? onConsoleHost(info.https_url, url, info.server_name) : url));
   }
 
   loadAgents() {

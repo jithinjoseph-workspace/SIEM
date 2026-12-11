@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::Instant;
 
-use provigil_agent_server::{agent_config, agent_state, commands as cmd, engine, published};
+use provigil_agent_server::{agent_config, agent_state, commands as cmd, engine, published, tls};
 use serde_json::{json, Value};
 use provigil_ipc::queue::ids as queues;
 use tokio::sync::mpsc;
@@ -422,6 +422,14 @@ pub fn config(gw: &Gw, a: &Authed) -> Result<Value, Refuse> {
     Ok(settings(gw, &a.tenant, &a.reg.name, &a.reg.groups, &a.reg.os_type))
 }
 
+/// `https://host:port` for each of `hosts` but this machine's loopback names, names first (they
+/// follow the server when its address changes), then addresses.
+fn own_urls(hosts: &[String], port: u16) -> Vec<String> {
+    let mut h: Vec<&String> = hosts.iter().filter(|h| !matches!(h.as_str(), "localhost" | "127.0.0.1" | "::1")).collect();
+    h.sort_by_key(|h| h.parse::<std::net::IpAddr>().is_ok());
+    h.into_iter().map(|h| format!("https://{h}:{port}")).collect()
+}
+
 /// An agent's group settings: its groups' agent.conf, and its tenant's endpoint policy rules.
 fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> Value {
     let mut v = agent_config::for_agent(&gw.s.home, tenant, name, groups);
@@ -434,6 +442,11 @@ fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> V
     // with both, the SIEM takes PCs' logs through collectors, so a PC's agent sends only EDR's
     // (specs/provigil-collector-ova.md 0b; a collector keeps its own)
     v["config"]["modules"] = if siem && edr { json!({ "siem": true, "edr": true, "pc_logs": false }) } else { json!({ "siem": siem, "edr": edr }) };
+    // every name and address this gateway answers at: agents add them to their managers, so they
+    // follow the server when its address changes (the agent keeps the last answer on disk)
+    // (provigil-agent only: siem-agent-linux would use a `manager_urls` list instead of its own
+    // address, dropping a name the gateway does not know, such as an alias or a load balancer)
+    v["config"]["manager_fallbacks"] = json!(own_urls(&tls::hosts(&gw.s.public_hosts), gw.s.tls_port));
     v["version"] = Value::String(agent_config::version_of(&v["config"]));
     v
 }
@@ -514,8 +527,14 @@ mod ruleset_text_tests {
 
 #[cfg(test)]
 mod licence_tests {
-    use super::licensed_event;
+    use super::{licensed_event, own_urls};
     use serde_json::json;
+
+    #[test]
+    fn own_urls_names_first_no_loopback() {
+        let h: Vec<String> = ["10.0.0.5", "127.0.0.1", "localhost", "pv.corp.local", "pvsrv", "pvsrv.local"].map(String::from).to_vec();
+        assert_eq!(own_urls(&h, 8443), ["https://pv.corp.local:8443", "https://pvsrv:8443", "https://pvsrv.local:8443", "https://10.0.0.5:8443"]);
+    }
 
     #[test]
     fn data_of_unlicensed_modules_is_dropped() {

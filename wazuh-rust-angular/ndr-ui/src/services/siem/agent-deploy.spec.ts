@@ -92,6 +92,13 @@ describe('agent install commands', () => {
     expect(canDeploy({ ...noAgent, os: 'linux' })).toBe(true);
   });
 
+  it('Windows: the server DNS name wins over the console host', () => {
+    const p = params();
+    const s = windowsInstallScript({ ...p, server: { ...p.server!, server_name: 'provigil.corp.local' } });
+    expect(s).toContain('$m = "https://provigil.corp.local:8443"');
+    expect(s).toContain('grpc_url = "grpcs://provigil.corp.local:8089"');
+  });
+
   it('the .bat carries the script', () => {
     expect(windowsBatScript(params())).toContain('-EncodedCommand');
   });

@@ -4501,7 +4501,11 @@ async fn get_server_info_handler() -> impl IntoResponse {
         .unwrap_or_else(|_| "127.0.0.1".to_string());
     let port = std::env::var("SIEM_PORT").unwrap_or_else(|_| "8088".to_string());
     let agent_files = tokio::task::spawn_blocking(provigil_manager::agent_files).await.unwrap_or_default();
+    // the server's DNS name (SITE_DOMAIN, first entry): install commands and kits use it rather
+    // than an address, so agents follow the server when its address changes
+    let server_name = std::env::var("SITE_DOMAIN").unwrap_or_default().split(',').map(str::trim).find(|h| !h.is_empty()).unwrap_or_default().to_string();
     Json(serde_json::json!({
+        "server_name": server_name,
         "lan_ip": lan_ip,
         "port": port,
         "manager_url": format!("http://{}:{}", lan_ip, port),

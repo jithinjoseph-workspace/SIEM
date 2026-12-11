@@ -22,7 +22,7 @@
 
   <table *ngIf="collectors().length" class="w-full text-sm">
     <thead class="text-xs text-slate-500 text-left"><tr>
-      <th class="py-2">Collector</th><th>Type</th><th>Status</th><th>Version</th><th>Sources</th><th>Active last hour</th><th>Silent</th><th title="Computers whose Windows Event Forwarding to this collector fails">Failing</th><th>Last seen</th>
+      <th class="py-2">Collector</th><th>Type</th><th>Status</th><th>Version</th><th>Sources</th><th>Active last hour</th><th>Silent</th><th title="Computers whose Windows Event Forwarding to this collector fails, or that stopped checking in">Failing</th><th>Last seen</th>
     </tr></thead>
     <tbody>
       <ng-container *ngFor="let c of collectors()">
@@ -34,7 +34,7 @@
           <td>{{ c.sources }}</td>
           <td>{{ c.active_last_hour }}</td>
           <td><span [ngClass]="c.silent ? 'text-amber-400' : 'text-slate-400'">{{ c.silent }}</span></td>
-          <td><span [ngClass]="c.failing ? 'text-red-400' : 'text-slate-400'">{{ c.kind === 'windows' ? (c.failing ?? 0) : '—' }}</span></td>
+          <td><span [ngClass]="c.failing || c.disconnected ? 'text-red-400' : 'text-slate-400'">{{ c.kind === 'windows' ? (c.failing ?? 0) + (c.disconnected ?? 0) : '—' }}</span></td>
           <td class="text-xs text-slate-400">{{ c.last_seen_ms ? (c.last_seen_ms | date:'medium') : '—' }}</td>
         </tr>
         <tr *ngIf="open() === c.id">
@@ -46,7 +46,8 @@
                   <td class="py-1">{{ s.name }}</td><td>{{ s.ip }}</td><td>{{ s.os }}</td>
                   <td>{{ s.last_event_ms | date:'medium' }}</td>
                   <td [title]="plain(s.forwarding?.message)"><span [ngClass]="s.forwarding?.last_error ? 'text-red-400' : 'text-slate-300'">{{ forwardingText(s.forwarding) || '—' }}</span></td>
-                  <td><span *ngIf="s.silent" class="text-amber-400">Silent</span></td>
+                  <td><span *ngIf="s.disconnected" class="text-red-400" title="The computer stopped checking in with the collector and sent nothing for 30 minutes. Check that it is on, and that the collector's name still points to the collector's address.">Not connected</span>
+                    <span *ngIf="s.silent && !s.disconnected" class="text-amber-400">Silent</span></td>
                 </tr>
                 <tr *ngFor="let w of c.waiting" class="border-t border-slate-800/60">
                   <td class="py-1">{{ w.computer }}</td><td></td><td></td>

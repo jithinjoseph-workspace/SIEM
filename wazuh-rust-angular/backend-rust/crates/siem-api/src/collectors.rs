@@ -21,6 +21,11 @@ use crate::AppState;
 /// A collector with no keepalive for this long is offline (the agent monitor's limit).
 const OFFLINE_SECS: i64 = 600;
 
+/// A Windows computer the collector lists as not checking in (state not Active) and with nothing
+/// for this long is not connected: a changed collector address or a stopped forwarding service.
+/// Shorter than SILENT_SOURCE_SECS, which waits for quiet devices that log little.
+const DISCONNECTED_SECS: i64 = 1800;
+
 /// One stored or live entry: (id, name, ip, os, version, last seen in ms).
 type Row = (String, String, String, String, String, i64);
 
@@ -99,11 +104,13 @@ pub fn build(rows: &[Row], now_ms: i64, wef: &std::collections::HashMap<String, 
                     }
                 }
             }
+            let disconnected = |r: &Row| age(r.5) > DISCONNECTED_SECS && forwarding_of(st_rows, &r.1).is_some_and(|f| f["state"] != "Active");
             let failing = list.iter().filter(|l| forwarding_of(st_rows, &l.1).is_some_and(|f| f["last_error"].as_i64().unwrap_or(0) != 0)).count()
                 + waiting.values().filter(|r| r["last_error"].as_i64().unwrap_or(0) != 0).count();
             json!({
                 "forwarding_read_ms": state.map(|s| s.0),
                 "failing": failing,
+                "disconnected": list.iter().filter(|r| disconnected(r)).count(),
                 "waiting": waiting.values().map(|r| json!({
                     "computer": r["computer"], "state": r["state"], "last_error": r["last_error"], "message": r["message"],
                 })).collect::<Vec<_>>(),
@@ -121,6 +128,7 @@ pub fn build(rows: &[Row], now_ms: i64, wef: &std::collections::HashMap<String, 
                 "items": list.iter().map(|r| json!({
                     "id": r.0, "name": r.1, "ip": r.2, "os": r.3, "last_event_ms": r.5,
                     "silent": age(r.5) > SILENT_SOURCE_SECS,
+                    "disconnected": disconnected(r),
                     "forwarding": forwarding_of(st_rows, &r.1).map(|f| json!({ "state": f["state"], "last_error": f["last_error"], "message": f["message"], "heartbeat": f["heartbeat"] })),
                 })).collect::<Vec<_>>(),
             })
@@ -221,6 +229,28 @@ mod tests {
         assert_eq!(c[0]["items"][0]["forwarding"]["state"], "Active");
         assert_eq!((c[0]["waiting"][0]["computer"].as_str(), c[0]["failing"].as_u64()), (Some("pc-9"), Some(1)));
         assert_eq!((c[1]["name"].as_str(), c[1]["sources"].as_u64(), c[1]["failing"].as_u64(), c[1]["kind"].as_str()), (Some("wec02"), Some(0), Some(1), Some("windows")));
+        assert_eq!((c[0]["items"][0]["disconnected"].as_bool(), c[0]["disconnected"].as_u64()), (Some(false), Some(0)));
+    }
+
+    #[test]
+    fn a_computer_that_stopped_checking_in_is_not_connected() {
+        let now = 100 * 86_400_000;
+        let st = |c: &str, state: &str| json!({ "subscription": "ProVigil-Security", "computer": c, "state": state, "last_error": 0, "message": "", "heartbeat": "" });
+        let rows = vec![
+            row("042", "wec01", "Windows Server 2022", now),
+            // inactive and nothing for 40 minutes: not connected
+            row("fwd-042-pc-1", "PC-1", "Windows (collected)", now - 40 * 60_000),
+            // inactive but sent 10 minutes ago: not yet
+            row("fwd-042-pc-2", "PC-2", "Windows (collected)", now - 10 * 60_000),
+            // active and quiet for 40 minutes: connected, just quiet
+            row("fwd-042-pc-3", "PC-3", "Windows (collected)", now - 40 * 60_000),
+        ];
+        let mut wef = std::collections::HashMap::new();
+        wef.insert("42".to_string(), (now, vec![st("PC-1", "Inactive"), st("PC-2", "Inactive"), st("PC-3", "Active")]));
+        let v = build(&rows, now, &wef);
+        let c = &v["collectors"][0];
+        let d: Vec<bool> = c["items"].as_array().unwrap().iter().map(|i| i["disconnected"].as_bool().unwrap()).collect();
+        assert_eq!((d, c["disconnected"].as_u64()), (vec![true, false, false], Some(1)));
     }
 
     #[test]

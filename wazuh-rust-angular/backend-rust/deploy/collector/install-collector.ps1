@@ -256,3 +256,14 @@ Write-Host "Point the PCs here with configure-source.ps1 (Group Policy startup s
 Write-Host "  .\configure-source.ps1 -Collector $fqdn$(if ($Https) { ' -Https -IssuerCA <CA thumbprint>' })"
 Write-Host "Group Policy target, if you set it in a GPO yourself:"
 Write-Host "  $target"
+
+# The PCs find the collector by name; if its address comes from DHCP and changes, they stop
+# forwarding until the name points to the new address.
+$dhcp = Get-NetIPConfiguration | Where-Object IPv4DefaultGateway |
+    Where-Object { (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).Dhcp -eq 'Enabled' }
+if ($dhcp) {
+    Write-Host ''
+    Write-Host "Warning: this collector's address ($(@($dhcp)[0].IPv4Address.IPAddress)) comes from DHCP." -ForegroundColor Yellow
+    Write-Host '  Give it a fixed address (or a DHCP reservation) and a DNS record for its name, then point' -ForegroundColor Yellow
+    Write-Host '  the PCs at the name, not the address. Otherwise PCs stop forwarding when the address changes.' -ForegroundColor Yellow
+}

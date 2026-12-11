@@ -85,8 +85,29 @@ Changes this needs (order of work):
 | L1 | Boot the OVA | started 2026-12-11: the OVA imports into VirtualBox 7.2 (4 vCPU, 8 GB, bridged) and boots to the setup screen in about a minute; welcome and password dialogs work. Found: boot status lines printed over the setup dialog, and snapd / apport running; fixed in `provision.sh` (ShowStatus=no, `quiet loglevel=3`, snapd and apport purged), needs an image rebuild. Open: finishing the setup with a token (enrolment, syslog in), the rebuilt image |
 | L3 | auditd / auth logs in `linux-forward.sh` | done 2026-12-11: auth logs were already forwarded (all of rsyslog); audit events now through auditd's syslog plugin (installs `audispd-plugins` when missing, `--uninstall` turns it off again) instead of reading `audit.log`, which an unprivileged rsyslog (Ubuntu's `syslog` user) cannot read, so audit events were lost; file reading kept as fallback. Tested in an Ubuntu 24.04 container (install, plugin on, uninstall) |
 | W5, P2, P3 | Domain lab test; workgroup push of forwarding setup only (`provigil-deploy.exe`); Intune profile | open |
+| R1 | Collector away: no hands-on work on PCs | built 2026-12-11, see below |
 
 (Two Windows collectors per site and duplicate removal are already done, phase C6.)
+
+**R1, found 2026-12-11.** The lab collector got a new DHCP address overnight; the PC's hosts line
+still named the old one. After the collector had its old address back (now fixed), the PC connected
+every minute but sent nothing (collector's HTTPERR: `Timer_ConnectionIdle`, no TLS errors, no failed
+logons): Windows' forwarding client stays stuck after its collector was away. Decisions:
+
+- Each PC gets a check (task "ProVigil forwarding check", SYSTEM, every 10 minutes and at startup,
+  installed by `configure-source.ps1`, so Group Policy and the kit deliver it). It restarts WinRM
+  when the collector answers again after being unreachable, or when the newest forwarding event is
+  an error under 30 minutes old while the collector answers; at most once an hour. Why a restart:
+  it is what resets the client; restarting while the collector is away gains nothing. Its folder
+  (`C:\ProgramData\ProVigil`) is SYSTEM and administrators only, as the task runs as SYSTEM.
+  Tested: 8 decision cases (`-SelfTest`) and a dry run on the lab collector (came back → restart,
+  up → nothing, away → nothing); not yet seen unsticking a real PC.
+- PCs hold events while the collector is away: Security 512 MB, PowerShell 128 MB, Sysmon 256 MB,
+  raised only.
+- Collectors page: a Windows computer the collector lists as not Active, with nothing for 30
+  minutes, is **Not connected** (the 24 hour "silent" waits for quiet devices).
+- `install-collector.ps1` warns when the collector's address comes from DHCP; the appliance setup
+  defaults to a fixed address; `COLLECTOR.md` says fixed address, DNS name, two collectors.
 
 ## 1. Goal
 

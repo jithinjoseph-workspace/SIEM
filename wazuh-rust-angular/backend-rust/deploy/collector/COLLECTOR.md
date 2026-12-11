@@ -7,6 +7,34 @@ Two collectors, each sending everything to ProVigil over one encrypted connectio
 | Windows collector | Windows PCs and servers (Windows Event Forwarding, built into Windows) | your Windows Server 2019 / 2022 / 2025 |
 | Linux collector | Linux servers, firewalls, switches, anything that sends syslog | the ProVigil Linux collector appliance (OVA / VHDX / QCOW2) |
 
+## Before you start: a fixed address and a name
+
+Computers and devices keep sending to the collector's address, so it must not change:
+
+- Give each collector a fixed address, or a reservation on the DHCP server.
+- Give it a DNS record and point the PCs at the name, not the address. If the collector ever
+  moves, change the DNS record and every PC follows. Without DNS (a workgroup), use a hosts file
+  line on each PC, and update it if the address changes.
+- Firewalls and switches usually take an address: use the fixed one (or the pair's shared one).
+- Let only what is needed reach the collector: 5985 / 5986 from the PCs, 514 / 6514 from the
+  devices, and from the collector only 8443 out to ProVigil.
+
+A PC that stops checking in shows as **Not connected** on the Collectors page after 30 minutes.
+
+When a collector is away (down, rebuilt, moved), nothing is lost and nothing needs doing on the PCs:
+
+- Each PC keeps its events in its own logs until the collector is back. configure-source.ps1
+  raises the Security log to 512 MB (days of events on a normal PC; never lowered).
+- Windows' forwarding client can stay stuck after the collector was away. The task
+  "ProVigil forwarding check" (installed by configure-source.ps1, runs as SYSTEM every 10 minutes)
+  restarts it when the collector answers again, at most once an hour. What it did:
+  `C:\ProgramData\ProVigil\forwarding-check.log`; what it would do now:
+  `powershell -File C:\ProgramData\ProVigil\forwarding-check.ps1 -DryRun`.
+- A rebuilt collector needs the same name (and, in a workgroup, a certificate for that name from
+  the same CA); the PCs then reconnect by themselves.
+- For production, run two collectors (`-Collector wec01,wec02`): each PC sends to both, so one
+  can fail or be rebuilt without a gap.
+
 ## Windows collector
 
 1. On a Windows Server (4 vCPU, 8 GB, 100 GB for about 500 PCs), unpack this kit and run as

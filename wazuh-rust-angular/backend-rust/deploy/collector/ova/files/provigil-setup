@@ -87,11 +87,15 @@ interactive() {
     whiptail --title "$TITLE" --msgbox "The passwords differ or are shorter than 12 characters." 8 60
   done
   COLLECTOR_NAME=$(ask "Collector name (shown in the console):" "$(hostname -s)")
-  if whiptail --title "$TITLE" --yes-button DHCP --no-button Static --yesno "Network address:" 8 50; then NET_MODE=dhcp; else
+  # devices send syslog to this address: a DHCP address that changes stops their logs
+  if whiptail --title "$TITLE" --yes-button Static --no-button DHCP --yesno "Network address (devices send their logs to it, so a fixed address is recommended):" 9 70; then
     NET_MODE=static
     NET_ADDRESS=$(ask "Address with prefix (10.0.0.5/24):")
     NET_GATEWAY=$(ask "Gateway:")
     NET_DNS=$(ask "DNS servers (comma separated):")
+  else
+    NET_MODE=dhcp
+    whiptail --title "$TITLE" --msgbox "DHCP: reserve this collector's address on the DHCP server, or devices and computers stop sending when it changes." 9 70
   fi
   NTP_SERVERS=$(ask "Time servers (comma separated, empty = Ubuntu's):")
   MASTER_HOST=$(ask "ProVigil address (host name or IP):")

@@ -15,7 +15,9 @@
   Sets: the subscription manager target (the policy key Windows reads), the WinRM service on
   automatic, NETWORK SERVICE in Event Log Readers (so the Security log can be sent), the audit
   policy (logons, accounts, groups, process starts with command lines), PowerShell script block and
-  module logging. Prints PROVIGIL_SOURCE {json}.
+  module logging, larger Security / PowerShell / Sysmon logs (they hold events while a collector is
+  away), and the scheduled task "ProVigil forwarding check", which restarts Windows' forwarding
+  client when it stays stuck after the collector was away. Prints PROVIGIL_SOURCE {json}.
 #>
 param(
     [ValidatePattern('^[A-Za-z0-9.-]+$')][string[]]$Collector = @(),
@@ -28,6 +30,73 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\EventForwarding\SubscriptionManager'
+$TaskName = 'ProVigil forwarding check'
+$CheckDir = "$env:ProgramData\ProVigil"
+$CheckFile = "$CheckDir\forwarding-check.ps1"
+
+# Installed on the PC and run as SYSTEM every 10 minutes. Windows' forwarding client can stay stuck
+# after its collector was away (down, moved, rebuilt): it connects but sends nothing until WinRM
+# restarts. This restarts it when the collector answers again, or when forwarding keeps failing
+# while the collector answers; at most once an hour. -DryRun prints the decision only.
+$CheckScript = @'
+param([switch]$DryRun, [switch]$SelfTest)
+
+function Test-NeedsRestart($Reachable, $WasReachable, $ProblemAgeMin, $SinceRestartMin) {
+    if (-not $Reachable) { return $false }           # nothing to gain while the collector is away
+    if ($SinceRestartMin -lt 60) { return $false }    # at most once an hour
+    if ($WasReachable -eq $false) { return $true }    # it came back
+    return ($null -ne $ProblemAgeMin -and $ProblemAgeMin -le 30)   # failing while it answers
+}
+
+if ($SelfTest) {
+    $cases = @(
+        @($false, $false, 5, 999, $false), @($true, $false, $null, 999, $true), @($true, $true, $null, 999, $false),
+        @($true, $true, 10, 999, $true), @($true, $true, 10, 20, $false), @($true, $true, 45, 999, $false),
+        @($true, $null, $null, 999, $false), @($true, $false, $null, 30, $false))
+    foreach ($c in $cases) {
+        $got = Test-NeedsRestart $c[0] $c[1] $c[2] $c[3]
+        if ($got -ne $c[4]) { Write-Output "FAIL $($c -join ',') -> $got"; exit 1 }
+    }
+    Write-Output "self-test ok ($($cases.Count) cases)"; exit 0
+}
+
+$dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$stateFile = Join-Path $dir 'forwarding-check.json'
+$logFile = Join-Path $dir 'forwarding-check.log'
+$key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\EventForwarding\SubscriptionManager'
+if (-not (Test-Path $key)) { exit 0 }
+
+$targets = (Get-ItemProperty $key).PSObject.Properties | Where-Object { $_.Name -match '^\d+$' } | ForEach-Object {
+    if ($_.Value -match 'Server=https?://([^:/,]+):(\d+)') { [pscustomobject]@{ Host = $Matches[1]; Port = [int]$Matches[2] } }
+}
+$reachable = $false
+foreach ($t in $targets) {
+    $c = New-Object Net.Sockets.TcpClient
+    try { if ($c.ConnectAsync($t.Host, $t.Port).Wait(3000) -and $c.Connected) { $reachable = $true } } catch {} finally { $c.Dispose() }
+    if ($reachable) { break }
+}
+
+$state = $null
+if (Test-Path $stateFile) { try { $state = Get-Content $stateFile -Raw | ConvertFrom-Json } catch {} }
+$was = if ($state) { [bool]$state.reachable } else { $null }
+$last = if ($state -and $state.restarted) { [datetime]$state.restarted } else { [datetime]::MinValue }
+$sinceRestart = ((Get-Date) - $last).TotalMinutes
+
+# the newest forwarding event: an error or warning means the client is failing now
+$e = Get-WinEvent -LogName 'Microsoft-Windows-Forwarding/Operational' -MaxEvents 1 -ErrorAction SilentlyContinue
+$problemAge = if ($e -and $e.Level -in 2, 3) { ((Get-Date) - $e.TimeCreated).TotalMinutes } else { $null }
+
+$restart = Test-NeedsRestart $reachable $was $problemAge $sinceRestart
+$why = if ($was -eq $false) { 'the collector answers again' } else { "forwarding error $($e.Id)" }
+if ($DryRun) { Write-Output "reachable=$reachable was=$was problemAgeMin=$problemAge sinceRestartMin=$([int]$sinceRestart) restart=$restart"; exit 0 }
+if ($restart) {
+    Restart-Service WinRM -Force
+    $last = Get-Date
+    if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 100KB) { Remove-Item $logFile }
+    Add-Content $logFile "$(Get-Date -Format s) restarted the forwarding client (WinRM): $why"
+}
+@{ reachable = $reachable; restarted = if ($last -gt [datetime]::MinValue) { $last.ToString('o') } else { $null } } | ConvertTo-Json | Set-Content $stateFile
+'@
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Write-Host 'configure-source: run as administrator' -ForegroundColor Red; exit 4 }
@@ -40,6 +109,8 @@ function Done([string]$outcome, [string]$detail) {
 
 if ($Remove) {
     Remove-Item -Path $Key -Recurse -Force -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item -Path $CheckDir -Recurse -Force -ErrorAction SilentlyContinue
     & gpupdate /target:computer /force | Out-Null
     Restart-Service WinRM -ErrorAction SilentlyContinue
     Done 'removed' 'this computer no longer forwards to a ProVigil collector'
@@ -126,6 +197,42 @@ foreach ($log in @('Microsoft-Windows-TaskScheduler/Operational')) {
     if ((& wevtutil gl $log) -match 'enabled:\s+false') { & wevtutil sl $log /e:true; $changed += "$log on" }
 }
 
+# 7. self repair: the forwarding check above, as SYSTEM every 10 minutes and at startup, in a
+# folder only SYSTEM and administrators can change (it runs as SYSTEM)
+$noted = @()
+New-Item -ItemType Directory -Path $CheckDir -Force | Out-Null
+$acl = New-Object Security.AccessControl.DirectorySecurity
+$acl.SetAccessRuleProtection($true, $false)
+foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $sid), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+}
+Set-Acl -Path $CheckDir -AclObject $acl
+if (-not (Test-Path $CheckFile) -or (Get-Content $CheckFile -Raw) -ne $CheckScript) {
+    Set-Content -Path $CheckFile -Value $CheckScript -Encoding UTF8 -NoNewline
+    $noted += 'forwarding check'
+}
+if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$CheckFile`""
+    $triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 10)))
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -StartWhenAvailable
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -User 'SYSTEM' -RunLevel Highest -Settings $settings | Out-Null
+    $noted += 'forwarding check task'
+}
+
+# 8. logs that hold events while a collector is away (days on a normal PC): raised, never lowered;
+# a size Group Policy enforces wins
+foreach ($l in @(@('Security', 512MB), @('Microsoft-Windows-PowerShell/Operational', 128MB), @('Microsoft-Windows-Sysmon/Operational', 256MB))) {
+    try {
+        $cfg = & wevtutil gl $l[0] 2>$null
+        $m = [regex]::Match(($cfg -join "`n"), 'maxSize:\s+(\d+)')
+        if ($m.Success -and [int64]$m.Groups[1].Value -lt $l[1]) {
+            & wevtutil sl $l[0] "/ms:$($l[1])" 2>$null
+            if ($LASTEXITCODE -eq 0) { $noted += "$($l[0]) log $($l[1] / 1MB) MB" }
+        }
+    } catch {}
+}
+
 # the forwarding client picks up a new target or group membership after a WinRM restart
 if ($changed) { Restart-Service WinRM -Force }
-Done 'configured' ($(if ($changed) { 'changed: ' + ($changed -join ', ') } else { 'already set' }))
+$all = $changed + $noted
+Done 'configured' ($(if ($all) { 'changed: ' + ($all -join ', ') } else { 'already set' }))

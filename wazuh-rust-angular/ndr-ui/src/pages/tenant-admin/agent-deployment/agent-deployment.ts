@@ -32,6 +32,9 @@ export class AgentDeployment implements OnInit {
   readonly title = this.hasEdr ? 'Agent Deployment' : 'Log Collection';
   /** The ProVigil CA a Linux collector's setup screen asks to compare. */
   caSha256 = signal('');
+  /** The server's DNS name (SITE_DOMAIN); null until known. Empty: commands carry an address. */
+  serverName = signal<string | null>(null);
+  readonly consoleHost = location.hostname;
   /** The Linux collector appliance images, each with a download link valid for an hour. */
   images = signal<any[]>([]);
 
@@ -195,6 +198,7 @@ export class AgentDeployment implements OnInit {
   }
 
   ngOnInit() {
+    fetchServerInfo().then(i => this.serverName.set(i?.server_name ?? ''));
     if (this.hasSiem) {
       this.http.get<any>('/api/v1/siem/collectors').subscribe({ next: r => this.caSha256.set(r?.ca_sha256 || ''), error: () => {} });
       this.loadImages();

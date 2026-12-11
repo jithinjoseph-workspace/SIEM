@@ -10,6 +10,7 @@
     .\configure-source.ps1 -Collector wec01.corp.local
     .\configure-source.ps1 -Collector wec01.corp.local,wec02.corp.local      # a pair: both get the events
     .\configure-source.ps1 -Collector wec01 -Https -IssuerCA <CA thumbprint> # workgroup, certificates
+    .\configure-source.ps1 -Collector wec01 -CollectorAddress 192.168.1.100 ... # no DNS: hosts line
     .\configure-source.ps1 -Remove
 
   Sets: the subscription manager target (the policy key Windows reads), the WinRM service on
@@ -21,6 +22,8 @@
 #>
 param(
     [ValidatePattern('^[A-Za-z0-9.-]+$')][string[]]$Collector = @(),
+    # without a DNS server: the collectors' fixed addresses, one per -Collector name (hosts file)
+    [ValidatePattern('^\d{1,3}(\.\d{1,3}){3}$')][string[]]$CollectorAddress = @(),
     [switch]$Https,
     [ValidatePattern('^[0-9A-Fa-f]{40}$')][string]$IssuerCA = '',
     [switch]$NoAuditPolicy,
@@ -31,6 +34,28 @@ param(
 $ErrorActionPreference = 'Stop'
 $Key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\EventForwarding\SubscriptionManager'
 $TaskName = 'ProVigil forwarding check'
+$Hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+$HostsTag = '# ProVigil collector'
+
+# The hosts file with a tagged line per name in $map (name -> address); $map empty removes them.
+# Other lines, also hand-written ones for these names, are kept: a hand-written line before ours
+# would win, so it is reported instead of changed.
+function Set-CollectorHosts([hashtable]$map) {
+    $lines = @(if (Test-Path $Hosts) { Get-Content $Hosts })
+    $keep = @($lines | Where-Object { $_ -notmatch [regex]::Escape($HostsTag) })
+    foreach ($n in $map.Keys) {
+        if ($keep | Where-Object { $_ -match "^\s*[0-9a-fA-F.:]+\s+(.*\s)?$([regex]::Escape($n))(\s|$)" }) {
+            Write-Host "configure-source: the hosts file already names $n on another line; that line wins" -ForegroundColor Yellow
+        }
+    }
+    $want = $keep + @($map.Keys | Sort-Object | ForEach-Object { "$($map[$_])`t$_`t$HostsTag" })
+    if (($want -join "`n") -ne ($lines -join "`n")) {
+        Set-Content -Path $Hosts -Value $want -Encoding ASCII
+        Clear-DnsClientCache -ErrorAction SilentlyContinue
+        return $true
+    }
+    $false
+}
 $CheckDir = "$env:ProgramData\ProVigil"
 $CheckFile = "$CheckDir\forwarding-check.ps1"
 
@@ -109,6 +134,7 @@ function Done([string]$outcome, [string]$detail) {
 
 if ($Remove) {
     Remove-Item -Path $Key -Recurse -Force -ErrorAction SilentlyContinue
+    Set-CollectorHosts @{} | Out-Null
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Remove-Item -Path $CheckDir -Recurse -Force -ErrorAction SilentlyContinue
     & gpupdate /target:computer /force | Out-Null
@@ -118,6 +144,7 @@ if ($Remove) {
 
 if (-not $Collector) { Write-Host 'configure-source: -Collector is needed' -ForegroundColor Red; exit 3 }
 if ($Https -and -not $IssuerCA) { Write-Host 'configure-source: -Https needs -IssuerCA' -ForegroundColor Red; exit 3 }
+if ($CollectorAddress -and $CollectorAddress.Count -ne $Collector.Count) { Write-Host 'configure-source: -CollectorAddress needs one address per -Collector name' -ForegroundColor Red; exit 3 }
 
 # 1. the targets (one value per collector, named 1, 2, ...)
 $want = @()
@@ -132,6 +159,13 @@ if (($have -join '|') -ne ($want -join '|')) {
     New-Item -Path $Key -Force | Out-Null
     for ($i = 0; $i -lt $want.Count; $i++) { New-ItemProperty -Path $Key -Name "$($i + 1)" -Value $want[$i] -PropertyType String -Force | Out-Null }
     $changed += 'target'
+}
+
+# 1a. no DNS server: the collectors' names in the hosts file
+if ($CollectorAddress) {
+    $map = @{}
+    for ($i = 0; $i -lt $Collector.Count; $i++) { $map[$Collector[$i]] = $CollectorAddress[$i] }
+    if (Set-CollectorHosts $map) { $changed += 'hosts file' }
 }
 
 # 1b. certificates (workgroups): the CA trusted, a machine certificate of it with Client

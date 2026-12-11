@@ -7,14 +7,36 @@ Two collectors, each sending everything to ProVigil over one encrypted connectio
 | Windows collector | Windows PCs and servers (Windows Event Forwarding, built into Windows) | your Windows Server 2019 / 2022 / 2025 |
 | Linux collector | Linux servers, firewalls, switches, anything that sends syslog | the ProVigil Linux collector appliance (OVA / VHDX / QCOW2) |
 
+## Deployment checklist (do this before the first agent or PC)
+
+Everything reaches ProVigil and the collectors by name, so addresses can change without touching
+a single computer.
+
+| Step | On-prem (server at the customer) | Cloud (ProVigil hosted, collectors at the customer) |
+|---|---|---|
+| ProVigil server | fixed IP and a DNS record, e.g. `provigil.company.local` | a public DNS name, e.g. `acme.provigil.example`; TLS passed straight to the gateway (no load balancer ending TLS) |
+| ProVigil `.env` | `SITE_DOMAIN=provigil.company.local` | `SITE_DOMAIN=` and `GATEWAY_PUBLIC_HOSTS=` the public name |
+| Firewall | PCs and collectors to the server: 8443, 8089 | customer site out to the public name: 8443, 8089; nothing in |
+| Each collector | fixed IP and a DNS record, e.g. `wec01.company.local` | the same, at the customer |
+| PCs | point at the collector's name (Group Policy or the kit) | the same |
+
+Then restart ProVigil and generate install commands and kits in the console (Agent Deployment):
+they carry the server's name. Agents also learn every name and address of the server, and keep
+working through another one if the first stops answering.
+
+Without a DNS server (a small office in a workgroup): add the names on the router's DNS page, or
+pass the collector's fixed address to configure-source.ps1 (`-CollectorAddress 192.168.1.100`),
+which writes the hosts line on each PC.
+
 ## Before you start: a fixed address and a name
 
 Computers and devices keep sending to the collector's address, so it must not change:
 
 - Give each collector a fixed address, or a reservation on the DHCP server.
 - Give it a DNS record and point the PCs at the name, not the address. If the collector ever
-  moves, change the DNS record and every PC follows. Without DNS (a workgroup), use a hosts file
-  line on each PC, and update it if the address changes.
+  moves, change the DNS record and every PC follows. Without DNS (a workgroup), give
+  configure-source.ps1 `-CollectorAddress` (one address per `-Collector` name): it keeps the hosts
+  line on each PC; run it again with the new address if the collector moves.
 - Firewalls and switches usually take an address: use the fixed one (or the pair's shared one).
 - Let only what is needed reach the collector: 5985 / 5986 from the PCs, 514 / 6514 from the
   devices, and from the collector only 8443 out to ProVigil.

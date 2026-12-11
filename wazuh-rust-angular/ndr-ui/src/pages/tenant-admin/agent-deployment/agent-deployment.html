@@ -39,7 +39,7 @@
         <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
           <li>Create a collector token, then <b>Download kit</b> in the token box: one zip with your token and ProVigil address inside.</li>
           <li>On the server, unzip and run as administrator: <code class="text-slate-100">.\install-collector.ps1</code> (no domain: <code class="text-slate-100">-Https</code>, see COLLECTOR.md).</li>
-          <li>Point the computers at it: Group Policy startup script <code class="text-slate-100">collector\configure-source.ps1 -Collector &lt;server&gt;</code>.</li>
+          <li>Point the computers at it: on a domain controller run <code class="text-slate-100">collector\new-collector-gpo.ps1 -Collector &lt;server&gt; -LinkTo "&lt;OU&gt;"</code> (one Group Policy; computers start sending after their next restart).</li>
         </ol>
         <div class="text-xs text-slate-500">We cannot ship a Windows image (Microsoft licensing). To make a ready-made collector VM from your own Windows Server ISO, use the template in the kit: <code class="text-slate-300">collector/windows-template</code> (Packer, Hyper-V).</div>
         <button type="button" (click)="prepareCollectorToken('Windows')" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-cyan-600 text-white">Create a Windows collector token and kit</button>

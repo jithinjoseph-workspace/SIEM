@@ -25,9 +25,12 @@ Two collectors, each sending everything to ProVigil over one encrypted connectio
    A collector outside a domain without `-Https` receives no PCs (only its own events): Windows
    forwarding without a domain works only with certificates.
 2. Point the PCs at it with `collector\configure-source.ps1 -Collector <server name>`:
-   - domain: Group Policy > Computer Configuration > Policies > Windows Settings > Scripts >
-     Startup, PowerShell script `configure-source.ps1` with parameters `-Collector <server name>`
-     (put the script on a share readable by Domain Computers);
+   - domain: on a domain controller, as a Domain Admin, run
+     `collector\new-collector-gpo.ps1 -Collector <server name> -LinkTo "OU=Workstations,DC=corp,DC=local"`:
+     it creates the Group Policy "ProVigil event forwarding" with configure-source.ps1 as a computer
+     startup script and links it to the OUs; computers start sending after their next restart
+     (by hand instead: Computer Configuration > Policies > Windows Settings > Scripts > Startup,
+     `configure-source.ps1 -Collector <server name>` from a share Domain Computers can read);
    - workgroup: run it as administrator on each PC.
 3. The collector shows in ProVigil (Collectors page) and every PC under Collected sources
    within a few minutes of its next boot (or `gpupdate /force` and a WinRM restart).

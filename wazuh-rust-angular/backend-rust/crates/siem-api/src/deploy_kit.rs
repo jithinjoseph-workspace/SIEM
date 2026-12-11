@@ -22,6 +22,7 @@ const SYSMON_XML: &str = include_str!("sysmon.xml");
 // the collectors (specs/provigil-collector-ova.md): every kit can set up a Windows collector
 const COLLECTOR_INSTALL: &str = include_str!("../../../deploy/collector/install-collector.ps1");
 const COLLECTOR_SOURCE: &str = include_str!("../../../deploy/collector/configure-source.ps1");
+const COLLECTOR_GPO: &str = include_str!("../../../deploy/collector/new-collector-gpo.ps1");
 const COLLECTOR_LINUX: &str = include_str!("../../../deploy/collector/linux-forward.sh");
 const COLLECTOR_GUIDE: &str = include_str!("../../../deploy/collector/COLLECTOR.md");
 /// A Windows collector VM template the customer builds with their own Windows ISO (Packer).
@@ -66,6 +67,7 @@ fn files(sysmon: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
         ("linux/install.sh".to_string(), LINUX_INSTALL.replace("\r\n", "\n").into_bytes()),
         ("install-collector.ps1".to_string(), crlf(COLLECTOR_INSTALL)),
         ("collector/configure-source.ps1".to_string(), crlf(COLLECTOR_SOURCE)),
+        ("collector/new-collector-gpo.ps1".to_string(), crlf(COLLECTOR_GPO)),
         ("collector/linux-forward.sh".to_string(), COLLECTOR_LINUX.replace("\r\n", "\n").into_bytes()),
         ("COLLECTOR.md".to_string(), crlf(COLLECTOR_GUIDE)),
     ];

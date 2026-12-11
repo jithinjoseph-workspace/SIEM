@@ -47,6 +47,11 @@ restart_rsyslog() { systemctl restart rsyslog 2>/dev/null || service rsyslog res
 
 if [ "$UNINSTALL" = 1 ]; then
   rm -f "$CONF" "$RULES"
+  if [ -f "$DIR/audit-syslog-plugin" ]; then
+    p="$(cat "$DIR/audit-syslog-plugin")"
+    [ -f "$p" ] && sed -i 's/^active *=.*/active = no/' "$p"
+    service auditd restart >/dev/null 2>&1 || systemctl restart auditd >/dev/null 2>&1 || true
+  fi
   rm -rf "$DIR"
   command -v augenrules >/dev/null 2>&1 && augenrules --load >/dev/null 2>&1 || true
   restart_rsyslog
@@ -95,10 +100,19 @@ if [ "$PLAIN" = 0 ]; then
   TLS_ACTION="StreamDriver=\"gtls\" StreamDriverMode=\"1\" StreamDriverAuthMode=\"x509/name\" StreamDriverPermittedPeers=\"$COLLECTOR\""
 fi
 
-AUDIT_INPUT=""
-if [ "$AUDIT" = 1 ] && [ -e /var/log/audit/audit.log ]; then
-  AUDIT_INPUT='module(load="imfile")
+# audit events reach rsyslog through auditd's own syslog plugin: rsyslog often runs as an
+# unprivileged user (Ubuntu) and cannot read /var/log/audit/audit.log, so reading the file is only
+# the fallback when the plugin is missing
+audit_plugin() { for p in /etc/audit/plugins.d/syslog.conf /etc/audisp/plugins.d/syslog.conf; do [ -f "$p" ] && { echo "$p"; return 0; }; done; return 1; }
+AUDIT_INPUT="" PLUGIN=""
+if [ "$AUDIT" = 1 ]; then
+  command -v auditctl >/dev/null 2>&1 || pkg_install auditd 2>/dev/null || pkg_install audit 2>/dev/null || echo "linux-forward: auditd not installed; no audit events" >&2
+  audit_plugin >/dev/null || pkg_install audispd-plugins 2>/dev/null || true
+  PLUGIN="$(audit_plugin || true)"
+  if [ -z "$PLUGIN" ] && [ -e /var/log/audit/audit.log ]; then
+    AUDIT_INPUT='module(load="imfile")
 input(type="imfile" File="/var/log/audit/audit.log" Tag="auditd:" Facility="local6" Severity="info")'
+  fi
 fi
 
 TMP="$CONF.tmp"
@@ -123,8 +137,11 @@ fi
 chmod 644 "$CONF"
 
 if [ "$AUDIT" = 1 ]; then
-  if ! command -v auditctl >/dev/null 2>&1; then
-    pkg_install auditd 2>/dev/null || pkg_install audit 2>/dev/null || echo "linux-forward: auditd not installed; audit rules skipped" >&2
+  if [ -n "$PLUGIN" ]; then
+    # remembered so --uninstall turns it off again (only if it was off before)
+    grep -Eq '^active *= *yes' "$PLUGIN" || echo "$PLUGIN" > "$DIR/audit-syslog-plugin"
+    sed -i -e 's/^active *=.*/active = yes/' -e 's/^args *=.*/args = LOG_LOCAL6/' "$PLUGIN"
+    grep -q '^args' "$PLUGIN" || echo "args = LOG_LOCAL6" >> "$PLUGIN"
   fi
   if [ -d /etc/audit/rules.d ]; then
     {
@@ -149,6 +166,8 @@ if [ "$AUDIT" = 1 ]; then
     chmod 640 "$RULES"
     command -v augenrules >/dev/null 2>&1 && augenrules --load >/dev/null 2>&1 || true
   fi
+  # auditd reads its plugins at start; RHEL refuses "systemctl restart auditd", "service" works
+  [ -n "$PLUGIN" ] && { service auditd restart >/dev/null 2>&1 || systemctl restart auditd >/dev/null 2>&1 || echo "linux-forward: restart auditd yourself to start sending audit events" >&2; }
 fi
 
 restart_rsyslog

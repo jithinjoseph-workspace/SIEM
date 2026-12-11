@@ -422,6 +422,14 @@ pub fn config(gw: &Gw, a: &Authed) -> Result<Value, Refuse> {
     Ok(settings(gw, &a.tenant, &a.reg.name, &a.reg.groups, &a.reg.os_type))
 }
 
+/// The names sent to agents: with declared public names (`GATEWAY_PUBLIC_HOSTS`: a cloud or NAT
+/// gateway) only those, as this machine's own addresses would point agents at hosts on the
+/// customer's network; else every name and address this machine has (`all`, `tls::hosts`).
+fn fallback_hosts(public: &[String], all: fn(&[String]) -> Vec<String>) -> Vec<String> {
+    let declared: Vec<String> = public.iter().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
+    if declared.is_empty() { all(&[]) } else { declared }
+}
+
 /// `https://host:port` for each of `hosts` but this machine's loopback names, names first (they
 /// follow the server when its address changes), then addresses.
 fn own_urls(hosts: &[String], port: u16) -> Vec<String> {
@@ -446,7 +454,7 @@ fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> V
     // follow the server when its address changes (the agent keeps the last answer on disk)
     // (provigil-agent only: siem-agent-linux would use a `manager_urls` list instead of its own
     // address, dropping a name the gateway does not know, such as an alias or a load balancer)
-    v["config"]["manager_fallbacks"] = json!(own_urls(&tls::hosts(&gw.s.public_hosts), gw.s.tls_port));
+    v["config"]["manager_fallbacks"] = json!(own_urls(&fallback_hosts(&gw.s.public_hosts, tls::hosts), gw.s.tls_port));
     v["version"] = Value::String(agent_config::version_of(&v["config"]));
     v
 }
@@ -527,8 +535,15 @@ mod ruleset_text_tests {
 
 #[cfg(test)]
 mod licence_tests {
-    use super::{licensed_event, own_urls};
+    use super::{fallback_hosts, licensed_event, own_urls};
     use serde_json::json;
+
+    #[test]
+    fn a_cloud_gateway_sends_only_its_declared_names() {
+        let all = |_: &[String]| vec!["10.0.0.5".to_string(), "ip-10-0-0-5".to_string()];
+        assert_eq!(fallback_hosts(&["pv.example.com".into(), " ".into()], all), ["pv.example.com"]);
+        assert_eq!(fallback_hosts(&[], all), ["10.0.0.5", "ip-10-0-0-5"]);
+    }
 
     #[test]
     fn own_urls_names_first_no_loopback() {

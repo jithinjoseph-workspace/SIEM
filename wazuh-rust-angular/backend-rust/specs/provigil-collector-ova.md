@@ -117,7 +117,28 @@ until the collector's Windows Event Collector service restarted; then Active at 
 collector's agent sent to the ProVigil server's old DHCP address (refused all day, events kept in
 its offline buffer); pointed at the new one, the backlog arrived (504 → 28,392 events). Lessons:
 the ProVigil server needs a fixed address or a DNS name as much as the collector; the forwarding
-check does not cover (2), which needs the collector side: open.
+check does not cover (2), which needs the collector side.
+
+**R2, built 2026-12-11: agents follow the server.** Decisions and reasons:
+
+- The gateway sends each agent its own names and addresses in `manager_fallbacks` (a new field:
+  siem-agent-linux, not ours to change, would use a `manager_urls` list instead of its own address).
+  provigil-agent keeps the last answer on disk, tries them after its installed manager, and when
+  the list changes reconnects with the same identity (unsent events kept). So an agent that was
+  connected once follows a planned or unplanned address change while any one name or address of
+  the server still answers.
+- Cloud or NAT (`GATEWAY_PUBLIC_HOSTS` set): only the declared names are sent; the machine's own
+  addresses are cloud-private and would point agents at unrelated hosts on the customer's network.
+  On-prem without it: every name and address (names first). The agent talks only to a server
+  with the pinned CA's certificate, so a wrong host never receives data.
+- Install commands and the kit use `SITE_DOMAIN` (the server's DNS name) when set, else the host
+  the console is opened at, as before.
+- Collector (closes R1 (2)): its agent restarts the Windows Event Collector service when a
+  computer has been Inactive with no heartbeat for an hour, at most every 6 hours.
+- Not covered: an agent installed with only an address, whose server changes address before the
+  agent ever connected; and a server whose every name and address changes at once (no product
+  finds that by itself). Seen on the lab collector: the first service start after replacing the
+  agent timed out (30 s, a new 19 MB program scanned), the second started.
 
 ## 1. Goal
 

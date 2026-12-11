@@ -121,6 +121,11 @@ if (-not $NoPowerShellLogging) {
     Set-ItemProperty -Path "$k\ModuleLogging\ModuleNames" -Name '*' -Value '*'
 }
 
+# 6. logs Windows ships turned off: nothing to forward from them otherwise
+foreach ($log in @('Microsoft-Windows-TaskScheduler/Operational')) {
+    if ((& wevtutil gl $log) -match 'enabled:\s+false') { & wevtutil sl $log /e:true; $changed += "$log on" }
+}
+
 # the forwarding client picks up a new target or group membership after a WinRM restart
 if ($changed) { Restart-Service WinRM -Force }
 Done 'configured' ($(if ($changed) { 'changed: ' + ($changed -join ', ') } else { 'already set' }))

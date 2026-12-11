@@ -19,7 +19,8 @@
     1. WinRM listener (HTTP 5985, or HTTPS 5986 with -Https) and the Windows Event Collector service;
     2. the URL permissions newer Windows Server needs when WinRM and the collector service run apart
        (without them the collector receives nothing; Microsoft's known issue);
-    3. the ProVigil subscriptions (security baseline, System, PowerShell, Sysmon, Defender);
+    3. the ProVigil subscriptions (security baseline or -FullSecurityLog, System, PowerShell, Sysmon,
+       Defender, scheduled tasks and BITS, remote desktop, WMI, code integrity, AppLocker, firewall);
     4. the Forwarded Events log size (-ForwardedLogGB, default 4) and the firewall rule;
     5. the ProVigil agent (install-provigil.ps1 of the kit), then collector mode in its settings.
 #>
@@ -36,6 +37,8 @@ param(
     # who may connect to the collector port: 'Any', 'LocalSubnet' or networks (10.1.0.0/16)
     [string[]]$SourceNetworks = @('Any'),
     [ValidateRange(1, 64)][int]$ForwardedLogGB = 4,
+    # forward the whole Security log instead of the ProVigil list of event IDs
+    [switch]$FullSecurityLog,
     # also receive syslog on this collector (normally the Linux collector does that)
     [switch]$Syslog,
     [switch]$Uninstall
@@ -140,7 +143,17 @@ $subs = [ordered]@{
     'PowerShell' = @{ d = 'PowerShell script blocks and modules'; q = '<Select Path="Microsoft-Windows-PowerShell/Operational">*[System[(EventID=4103 or EventID=4104)]]</Select><Select Path="Windows PowerShell">*[System[(EventID=400 or EventID=403 or EventID=600 or EventID=800)]]</Select>' }
     'Sysmon'     = @{ d = 'Sysmon (computers that run it)'; q = '<Select Path="Microsoft-Windows-Sysmon/Operational">*</Select>' }
     'Defender'   = @{ d = 'Microsoft Defender detections and configuration changes'; q = '<Select Path="Microsoft-Windows-Windows Defender/Operational">*[System[(EventID=1006 or EventID=1007 or EventID=1008 or EventID=1009 or EventID=1015 or EventID=1116 or EventID=1117 or EventID=1118 or EventID=1119 or EventID=5001 or EventID=5004 or EventID=5007 or EventID=5010 or EventID=5012)]]</Select>' }
+    # the PCs are seen only through these logs (SIEM without an agent on the PC), so persistence and lateral movement too
+    'Tasks'      = @{ d = 'Scheduled tasks created, changed, run; BITS downloads'; q = '<Select Path="Microsoft-Windows-TaskScheduler/Operational">*[System[(EventID=106 or EventID=140 or EventID=141 or EventID=200 or EventID=201)]]</Select><Select Path="Microsoft-Windows-Bits-Client/Operational">*[System[(EventID=3 or EventID=59 or EventID=60)]]</Select>' }
+    'RemoteDesktop' = @{ d = 'Remote desktop logons, reconnects and disconnects'; q = '<Select Path="Microsoft-Windows-TerminalServices-LocalSessionManager/Operational">*[System[(EventID=21 or EventID=22 or EventID=23 or EventID=24 or EventID=25)]]</Select><Select Path="Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational">*[System[(EventID=1149)]]</Select>' }
+    'WMI'        = @{ d = 'WMI errors and permanent event subscriptions (persistence)'; q = '<Select Path="Microsoft-Windows-WMI-Activity/Operational">*[System[(EventID=5857 or EventID=5858 or EventID=5859 or EventID=5860 or EventID=5861)]]</Select>' }
+    'CodeIntegrity' = @{ d = 'Blocked or audited drivers and programs (code integrity)'; q = '<Select Path="Microsoft-Windows-CodeIntegrity/Operational">*[System[(EventID=3033 or EventID=3063 or EventID=3077)]]</Select>' }
+    # own subscription: a PC without the AppLocker logs fails only this one, not the others
+    'AppLocker'  = @{ d = 'Programs and scripts blocked or audited by AppLocker'; q = '<Select Path="Microsoft-Windows-AppLocker/EXE and DLL">*[System[(EventID=8003 or EventID=8004)]]</Select><Select Path="Microsoft-Windows-AppLocker/MSI and Script">*[System[(EventID=8006 or EventID=8007)]]</Select>' }
+    'Firewall'   = @{ d = 'Windows Firewall rules and settings changed'; q = '<Select Path="Microsoft-Windows-Windows Firewall With Advanced Security/Firewall">*[System[(EventID=2003 or EventID=2004 or EventID=2005 or EventID=2006 or EventID=2033 or EventID=2052 or EventID=2097 or EventID=2099)]]</Select>' }
 }
+# everything in the Security log, not only the list above (more EPS, more licence)
+if ($FullSecurityLog) { $subs['Security'] = @{ d = 'The whole Security log'; q = '<Select Path="Security">*</Select>' } }
 $transport = if ($Https) { 'HTTPS' } else { 'HTTP' }
 # domain computers, domain controllers, NETWORK SERVICE; outside a domain the DC/DD groups do not
 # resolve and Windows refuses the subscription ("the security ID structure is invalid")

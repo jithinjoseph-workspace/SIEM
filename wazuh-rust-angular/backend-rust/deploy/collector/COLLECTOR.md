@@ -32,6 +32,11 @@ Two collectors, each sending everything to ProVigil over one encrypted connectio
 3. The collector shows in ProVigil (Collectors page) and every PC under Collected sources
    within a few minutes of its next boot (or `gpupdate /force` and a WinRM restart).
 
+What the collector asks the PCs for: Security (logons, accounts, groups, process starts, tasks,
+Kerberos; `-FullSecurityLog` for the whole log), System, PowerShell, Sysmon, Defender, scheduled
+tasks and BITS, remote desktop, WMI, code integrity, AppLocker and Windows Firewall changes.
+configure-source.ps1 turns on the Task Scheduler log, which Windows ships turned off.
+
 Two collectors for one site: run the install on both and give both names: `-Collector wec01,wec02`.
 Each PC then sends to both, and ProVigil keeps one copy of each event.
 

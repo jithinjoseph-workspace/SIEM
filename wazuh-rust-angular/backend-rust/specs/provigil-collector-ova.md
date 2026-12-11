@@ -54,6 +54,38 @@ Phases now (one developer):
 | C7 | Tests: lab, load (3,000 EPS 24 h, bursts), failover, security; sizing from measurements | 2 | syslog TCP load test: 2 M events, 154k EPS, none lost (dev PC); lab, 24 h, failover open |
 | | **Total** | **9.5** (about 8 left) | |
 
+## 0b. Decision 2026-12-11: the SIEM is agentless, EDR keeps the agent
+
+Owner decision: for the SIEM, nothing is installed on the PCs. Every PC forwards its events
+(Windows Event Forwarding, or syslog for Linux and network devices) to a central collector VM
+(Windows or Linux), and the ProVigil agent runs only on that collector. The SIEM's job is collect,
+parse, correlate and alert, with **no response actions**. Response (block, kill, isolate) and
+everything that needs code on the PC belongs to EDR, which keeps its agent on each PC. Reason: no
+per-PC agent overhead for SIEM-only customers. Other vendors offer the same agentless route
+(Microsoft Sentinel forwarded events, Splunk on a WEF collector, QRadar MSRPC).
+
+Without an agent on the PC, a SIEM-only PC has no file integrity monitoring, compliance checks,
+software inventory, vulnerability scan, active response or text log files (IIS, DHCP), and only
+events written after it was connected. These come with the EDR agent.
+
+Changes this needs (order of work):
+
+| # | Change | State |
+|---|---|---|
+| W1 | Rebuild siem-api so the console kit carries the fixed scripts (`deploy_kit.rs` embeds them) | done 2026-12-11 (release build checked for the `-Https` fixes) |
+| S4 | Forwarded Security events meet the same rules as an agent's | checked 2026-12-11: a workgroup PC's 4625 raised rule 60122, its 4688 / 4624 / 4672 / 4738 and Sysmon events raised their rules |
+| P1 | Ready-made Group Policy in the kit (target, WinRM, firewall, Event Log Readers, **audit policy** incl. 4688 with command line), customer imports it | open |
+| W2b | Wider subscriptions: Task Scheduler and BITS, remote desktop logons, WMI activity, code integrity, AppLocker (own subscription: a PC without its logs fails only that one), Windows Firewall; `-FullSecurityLog`; configure-source turns on the Task Scheduler log | done 2026-12-11: every query checked against a Windows 11 PC's logs (`Get-WinEvent -FilterXml`); not yet re-run on the lab collector |
+| S1 | Agent deployment page: SIEM-only licence shows collector kits and the Group Policy, no agent | open |
+| S2 | Forwarded PCs listed as assets (name, collector, last seen, "collected, no agent") | open |
+| S3 | Agent-only features shown as "needs EDR agent" for collected PCs | open |
+| W3 | Per-PC subscription state (`wecutil gr`): expected / sending / never connected on the Collectors page | open |
+| S5 | A PC with the EDR agent and a collector must not send its event logs twice: the EDR agent leaves Windows event logs to the collector when the site has one | open |
+| L1, L2 | Boot the OVA; firewall decoders against real vendor samples | open |
+| W5, P2, P3, L3 | Domain lab test; workgroup push of forwarding setup only (`provigil-deploy.exe`); Intune profile; auditd / auth logs in `linux-forward.sh` | open |
+
+(Two Windows collectors per site and duplicate removal are already done, phase C6.)
+
 ## 1. Goal
 
 A customer imports one ready-made virtual machine (OVA) at each site, answers a first-boot

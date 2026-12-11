@@ -401,6 +401,7 @@ pub const ANALYST_DDL: [&str; 47] = [
     crate::ticket_sync::DDL,
     crate::scanner_import::DDL,
     crate::dashboards::DDL,
+    crate::dashboards::OVERVIEW_DDL,
     crate::connectors::DDL,
     crate::ueba_users::DDL,
     // each agent's latest SCA results, for the compliance audit (posture_store.rs); the

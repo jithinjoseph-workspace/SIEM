@@ -3908,6 +3908,69 @@ pub async fn update_global_smtp(
     }))
 }
 
+fn overview_layout_key(claims: &AuthClaims) -> String {
+    let user = if claims.sub.is_empty() { "default" } else { claims.sub.as_str() };
+    format!("overview_layout::{}", user)
+}
+
+// GET /api/overview-layout — current user's saved Overview CMS layout
+pub async fn get_overview_layout(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({ "status": "error", "message": "Unauthorized" })));
+    };
+    let key = overview_layout_key(&claims);
+    let settings = state.ch_storage.get_settings_by_tenant(&claims.tenant_id).await.unwrap_or_else(|_| json!({}));
+    let layout = settings
+        .get(&key)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or(Value::Null);
+    (axum::http::StatusCode::OK, Json(json!({ "status": "ok", "layout": layout })))
+}
+
+// PUT /api/overview-layout — save current user's Overview CMS layout
+pub async fn put_overview_layout(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(payload): Json<Value>,
+) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({ "status": "error", "message": "Unauthorized" })));
+    };
+    let layout = payload.get("layout").cloned().unwrap_or(payload);
+    if !layout.is_object() {
+        return (axum::http::StatusCode::BAD_REQUEST, Json(json!({ "status": "error", "message": "layout must be a JSON object" })));
+    }
+    let serialized = serde_json::to_string(&layout).unwrap_or_default();
+    if serialized.len() > 256 * 1024 {
+        return (axum::http::StatusCode::PAYLOAD_TOO_LARGE, Json(json!({ "status": "error", "message": "overview layout exceeds size limit" })));
+    }
+    let key = overview_layout_key(&claims);
+    match state.ch_storage.save_setting_by_tenant(&key, &serialized, &claims.tenant_id).await {
+        Ok(()) => (axum::http::StatusCode::OK, Json(json!({ "status": "ok", "layout": layout }))),
+        Err(e) => (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "status": "error", "message": e.to_string() }))),
+    }
+}
+
+// DELETE /api/overview-layout — clear user's custom Overview CMS layout
+pub async fn delete_overview_layout(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({ "status": "error", "message": "Unauthorized" })));
+    };
+    let key = overview_layout_key(&claims);
+    match state.ch_storage.save_setting_by_tenant(&key, "", &claims.tenant_id).await {
+        Ok(()) => (axum::http::StatusCode::OK, Json(json!({ "status": "ok" }))),
+        Err(e) => (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "status": "error", "message": e.to_string() }))),
+    }
+}
+
 // GET /api/settings/ai — super_admin only
 pub async fn get_ai_config(
     State(state): State<AppState>,

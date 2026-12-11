@@ -1,4 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../auth/auth';
 
 export type ServiceModule = 'ndr' | 'siem' | 'edr' | 'xdr';
@@ -592,10 +593,15 @@ export function createTemplateLayout(templateId: OverviewTemplateId): OverviewLa
 @Injectable({ providedIn: 'root' })
 export class OverviewLayoutService {
   private auth = inject(AuthService);
+  private http = inject(HttpClient, { optional: true });
 
   private readonly _layout = signal<OverviewLayoutConfig>(this.loadInitialLayout());
   private readonly _draft = signal<OverviewLayoutConfig | null>(null);
   private readonly _isEditMode = signal<boolean>(false);
+
+  constructor() {
+    this.syncFromServer();
+  }
 
   readonly layout = this._layout.asReadonly();
   readonly draft = this._draft.asReadonly();
@@ -685,6 +691,35 @@ export class OverviewLayoutService {
     this._isEditMode.set(false);
     this._draft.set(null);
     this._layout.set(this.loadInitialLayout());
+    this.syncFromServer();
+  }
+
+  private layoutApiUrl(): string {
+    return this.auth.hasFeature('siem') || this.auth.hasFeature('edr')
+      ? '/api/v1/overview-layout'
+      : '/api/ndr/overview-layout';
+  }
+
+  syncFromServer(): void {
+    if (!this.http) return;
+    this.http.get<{ status?: string; layout?: OverviewLayoutConfig | null }>(this.layoutApiUrl()).subscribe({
+      next: (res) => {
+        const remote = res?.layout;
+        if (!remote || remote.version !== 1 || !Array.isArray(remote.sections)) return;
+        const filtered = this.filterLicensedSections(remote);
+        if (!this._isEditMode()) {
+          this._layout.set(filtered);
+        }
+        try {
+          localStorage.setItem(this.getStorageKey(), JSON.stringify(filtered));
+        } catch {
+          // Ignore storage quota errors
+        }
+      },
+      error: () => {
+        // Offline or unauthenticated — keep localStorage / default layout
+      },
+    });
   }
 
   enterEditMode(): void {
@@ -731,7 +766,12 @@ export class OverviewLayoutService {
       this._draft.set(rec);
     } else {
       this._layout.set(rec);
-      this.persist(rec);
+      try {
+        localStorage.setItem(this.getStorageKey(), JSON.stringify(rec));
+      } catch {
+        // Ignore storage quota errors
+      }
+      this.http?.delete(this.layoutApiUrl()).subscribe({ error: () => {} });
     }
   }
 
@@ -862,5 +902,6 @@ export class OverviewLayoutService {
     } catch {
       // Ignore storage quota errors gracefully
     }
+    this.http?.put(this.layoutApiUrl(), { layout: config }).subscribe({ error: () => {} });
   }
 }

@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AuthService } from '../auth/auth';
 import {
   OVERVIEW_TEMPLATES,
@@ -126,5 +128,44 @@ describe('OverviewLayoutService', () => {
 
     service.reorderWidgets(sec.id, afterAdd.length - 1, 0);
     expect(service.activeLayout().sections[0].widgets[0].instanceId).toBe(added.instanceId);
+  });
+
+  it('syncs layout with /api/v1/overview-layout for SIEM/EDR and /api/ndr/overview-layout for NDR-only', () => {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+    const mockAuth = new MockAuthService();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        OverviewLayoutService,
+        { provide: AuthService, useValue: mockAuth },
+      ],
+    });
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    const svc = TestBed.inject(OverviewLayoutService);
+
+    const getReq = httpMock.expectOne('/api/v1/overview-layout');
+    expect(getReq.request.method).toBe('GET');
+    const serverLayout = createTemplateLayout('ndr-siem');
+    serverLayout.sections[0].title = 'Cloud Synced NDR';
+    getReq.flush({ status: 'ok', layout: serverLayout });
+    expect(svc.layout().sections[0].title).toBe('Cloud Synced NDR');
+
+    svc.enterEditMode();
+    svc.saveDraft();
+    const putReq = httpMock.expectOne('/api/v1/overview-layout');
+    expect(putReq.request.method).toBe('PUT');
+    putReq.flush({ status: 'ok' });
+
+    // NDR-only tenant uses /api/ndr/overview-layout
+    mockAuth.features = new Set(['ndr']);
+    svc.reloadForCurrentUser();
+    const ndrGet = httpMock.expectOne('/api/ndr/overview-layout');
+    expect(ndrGet.request.method).toBe('GET');
+    ndrGet.flush({ status: 'ok', layout: null });
+
+    httpMock.verify();
   });
 });

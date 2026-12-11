@@ -1437,6 +1437,7 @@ async fn main() {
         .route("/api/v1/dashboards", get(dashboards::list))
         .route("/api/v1/dashboards/widget-data", post(dashboards::widget_data))
         .route("/api/v1/dashboards/:id", put(dashboards::put).delete(dashboards::remove))
+        .route("/api/v1/overview-layout", get(dashboards::get_overview_layout).put(dashboards::put_overview_layout).delete(dashboards::delete_overview_layout))
         .route("/api/v1/siem/collectors", get(collectors::list))
         .route("/api/v1/siem/collector-images", get(collector_images::list))
         .route("/api/v1/assets/coverage", get(asset_coverage::get_coverage))

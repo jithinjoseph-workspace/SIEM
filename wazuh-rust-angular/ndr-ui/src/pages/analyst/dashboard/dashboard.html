@@ -580,12 +580,16 @@
                   }
                 </div>
 
-                <!-- Pointer Drag-to-Resize Handle -->
+                <!-- Border & Corner Drag-to-Resize Handles -->
                 @if (layoutService.isEditMode()) {
+                  <div class="cms-edge-resize edge-right" (pointerdown)="startResize($event, sec.id, w, gridEl, 'right')" title="Drag right border to resize width"></div>
+                  <div class="cms-edge-resize edge-left" (pointerdown)="startResize($event, sec.id, w, gridEl, 'left')" title="Drag left border to resize width"></div>
+                  <div class="cms-edge-resize edge-bottom" (pointerdown)="startResize($event, sec.id, w, gridEl, 'bottom')" title="Drag bottom border to resize height"></div>
+                  <div class="cms-edge-resize edge-top" (pointerdown)="startResize($event, sec.id, w, gridEl, 'top')" title="Drag top border to resize height"></div>
                   <div
                     class="cms-resize-handle"
-                    (pointerdown)="startResize($event, sec.id, w, gridEl)"
-                    title="Drag to resize width & height">
+                    (pointerdown)="startResize($event, sec.id, w, gridEl, 'corner')"
+                    title="Drag corner to resize width & height">
                     <span class="cms-size-readout">{{ w.colSpan }}c · {{ w.rowSpan }}h</span>
                   </div>
                 }

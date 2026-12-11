@@ -1102,7 +1102,13 @@ export class Dashboard implements OnInit, OnDestroy {
     this.layoutService.reorderWidgets(sectionId, index, index + delta);
   }
 
-  startResize(event: PointerEvent, sectionId: string, widget: OverviewWidgetInstance, gridEl: HTMLElement): void {
+  startResize(
+    event: PointerEvent,
+    sectionId: string,
+    widget: OverviewWidgetInstance,
+    gridEl: HTMLElement,
+    direction: 'right' | 'left' | 'bottom' | 'top' | 'corner' = 'corner'
+  ): void {
     event.preventDefault();
     event.stopPropagation();
     const gridRect = gridEl.getBoundingClientRect();
@@ -1120,11 +1126,20 @@ export class Dashboard implements OnInit, OnDestroy {
       const dy = e.clientY - startY;
       const deltaCols = Math.round(dx / colWidth);
       const deltaRows = Math.round(dy / 140);
+
+      let nextCols = startCols;
+      if (direction === 'right' || direction === 'corner') nextCols = startCols + deltaCols;
+      else if (direction === 'left') nextCols = startCols - deltaCols;
+
+      let nextRows = startRows;
+      if (direction === 'bottom' || direction === 'corner') nextRows = startRows + deltaRows;
+      else if (direction === 'top') nextRows = startRows - deltaRows;
+
       this.layoutService.resizeWidget(
         sectionId,
         widget.instanceId,
-        startCols + deltaCols,
-        Math.max(1, Math.min(3, startRows + deltaRows)) as 1 | 2 | 3
+        nextCols,
+        Math.max(1, Math.min(3, nextRows)) as 1 | 2 | 3
       );
     };
 

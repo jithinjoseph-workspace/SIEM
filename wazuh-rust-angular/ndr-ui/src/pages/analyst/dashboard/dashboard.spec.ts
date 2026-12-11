@@ -144,4 +144,24 @@ describe('Dashboard (Unified CMS Overview)', () => {
     const afterStep = component.layoutService.activeLayout().sections[0].widgets;
     expect(afterStep[0].instanceId).toBe(firstId);
   });
+
+  it('renders border-edge resize handles in edit mode and resizes via pointer drag', () => {
+    component.layoutService.enterEditMode();
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('.cms-edge-resize.edge-right')).toBeTruthy();
+    expect(el.querySelector('.cms-edge-resize.edge-bottom')).toBeTruthy();
+
+    const sec = component.layoutService.activeLayout().sections[0];
+    const kpi = sec.widgets.find((w) => w.widgetKey === 'ndr.kpi-total-events')!;
+    const mockGrid = { getBoundingClientRect: () => ({ width: 1200 }) } as HTMLElement;
+    const downEv = { preventDefault: () => {}, stopPropagation: () => {}, clientX: 0, clientY: 0 } as unknown as PointerEvent;
+
+    component.startResize(downEv, sec.id, kpi, mockGrid, 'right');
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, clientY: 0 }));
+    window.dispatchEvent(new MouseEvent('pointerup'));
+
+    const resized = component.layoutService.activeLayout().sections[0].widgets.find((w) => w.instanceId === kpi.instanceId)!;
+    expect(resized.colSpan).toBe(6);
+  });
 });

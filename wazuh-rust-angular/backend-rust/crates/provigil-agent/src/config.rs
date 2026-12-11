@@ -682,7 +682,8 @@ impl AgentConfig {
     /// The client's licensed modules, from the manager (`{"siem": bool, "edr": bool}`): parts of
     /// an unlicensed module are turned off, never on. Without EDR: file integrity, registry,
     /// inventory, configuration assessment, rootcheck, osquery, endpoint policies and responses.
-    /// Without SIEM: log files, commands, and every event channel but the ones EDR reads.
+    /// Without SIEM: log files, commands, and every event channel but the ones EDR reads; the same
+    /// on a PC (not a collector) when the manager sends `pc_logs: false`.
     pub fn apply_modules(&mut self, m: &Value) {
         if m["edr"] == false {
             self.fim_paths.clear();
@@ -697,9 +698,13 @@ impl AgentConfig {
             self.active_response_enabled = false;
         }
         if m["siem"] == false {
+            self.collector.enabled = false;
+        }
+        // `pc_logs: false`: the SIEM takes a PC's logs through a collector (specs/provigil-collector-ova.md
+        // 0b), so an agent on a PC sends only what EDR reads; a collector keeps its logs
+        if m["siem"] == false || (m["pc_logs"] == false && !self.collector.enabled) {
             self.localfiles.clear();
             self.commands.clear();
-            self.collector.enabled = false;
             self.event_channels.retain(|c| EDR_CHANNELS.iter().any(|e| e.eq_ignore_ascii_case(c)));
             self.event_channel_queries.retain(|c, _| EDR_CHANNELS.iter().any(|e| e.eq_ignore_ascii_case(c)));
         }
@@ -987,6 +992,20 @@ mod licence_module_tests {
         // never on against the PC's own setting
         local.active_response_enabled = false;
         assert!(!local.overlay(&serde_json::json!({ "modules": { "siem": true, "edr": true } })).unwrap().active_response_enabled);
+    }
+
+    #[test]
+    fn pc_logs_off_leaves_a_pc_only_edr_channels_but_a_collector_all() {
+        let mut local = AgentConfig::default();
+        local.event_channels = vec!["Security".into(), "System".into(), "Microsoft-Windows-Sysmon/Operational".into()];
+        let both = serde_json::json!({ "modules": { "siem": true, "edr": true, "pc_logs": false } });
+        let pc = local.overlay(&both).unwrap();
+        assert_eq!(pc.event_channels, ["Security", "Microsoft-Windows-Sysmon/Operational"]);
+        assert!(pc.localfiles.is_empty() && pc.commands.is_empty());
+        local.collector.enabled = true;
+        let collector = local.overlay(&both).unwrap();
+        assert_eq!(collector.event_channels.len(), 3, "a collector keeps its own logs");
+        assert!(collector.collector.enabled);
     }
 
     #[test]

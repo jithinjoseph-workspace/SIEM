@@ -430,10 +430,10 @@ fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> V
     if !rules.is_empty() {
         v["config"]["endpoint_policies"] = Value::Array(rules);
     }
-    // the agent turns off the parts of an unlicensed module (provigil-agent config.rs apply_modules)
-    if !siem || !edr {
-        v["config"]["modules"] = json!({ "siem": siem, "edr": edr });
-    }
+    // the agent turns off the parts of an unlicensed module (provigil-agent config.rs apply_modules);
+    // with both, the SIEM takes PCs' logs through collectors, so a PC's agent sends only EDR's
+    // (specs/provigil-collector-ova.md 0b; a collector keeps its own)
+    v["config"]["modules"] = if siem && edr { json!({ "siem": true, "edr": true, "pc_logs": false }) } else { json!({ "siem": siem, "edr": edr }) };
     v["version"] = Value::String(agent_config::version_of(&v["config"]));
     v
 }

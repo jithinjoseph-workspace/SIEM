@@ -80,7 +80,7 @@ Changes this needs (order of work):
 | S2 | Forwarded PCs listed as assets (name, collector, last seen, "collected, no agent") | done 2026-12-11: Endpoints list marks them "Collected", shows "via collector <id>" instead of a version, no restart / FIM buttons |
 | S3 | Agent-only features shown as "needs EDR agent" for collected PCs | done 2026-12-11: their detail view has no agent tabs and says what needs the EDR agent |
 | W3 | Per-PC subscription state (`wecutil gr`): expected / sending / never connected on the Collectors page | open |
-| S5 | A PC with the EDR agent and a collector must not send its event logs twice: the EDR agent leaves Windows event logs to the collector when the site has one | open |
+| S5 | A PC with the EDR agent and a collector must not send its event logs twice: the EDR agent leaves Windows event logs to the collector when the site has one | done 2026-12-11: with SIEM and EDR the gateway sends `modules.pc_logs: false`; an agent not in collector mode then keeps only EDR's channels (Security, Sysmon) and drops log files and commands, a collector keeps all (`apply_modules`, test `pc_logs_off_...`). Chosen per client rather than "when the site has a collector": the gateway does not know a site's collectors, and the decision is that the SIEM never takes logs from PC agents. Agents older than this build ignore the flag until upgraded |
 | L1, L2 | Boot the OVA; firewall decoders against real vendor samples | open |
 | W5, P2, P3, L3 | Domain lab test; workgroup push of forwarding setup only (`provigil-deploy.exe`); Intune profile; auditd / auth logs in `linux-forward.sh` | open |
 

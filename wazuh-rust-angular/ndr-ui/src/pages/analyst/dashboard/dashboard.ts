@@ -25,6 +25,7 @@ import { ThreatMap } from '../threat-map/threat-map';
 import { SiemWidgetComponent } from './widgets/siem-widget';
 import { EdrWidgetComponent } from './widgets/edr-widget';
 import { CustomQueryWidgetComponent } from './widgets/custom-query-widget';
+import { CustomChartWidgetComponent } from './widgets/custom-chart-widget';
 import { OverviewSettingsModalComponent } from './overview-settings-modal';
 
 import { reportRxjsError } from '../../../services/error-reporter/error-reporter';
@@ -38,6 +39,7 @@ import { reportRxjsError } from '../../../services/error-reporter/error-reporter
     SiemWidgetComponent,
     EdrWidgetComponent,
     CustomQueryWidgetComponent,
+    CustomChartWidgetComponent,
     OverviewSettingsModalComponent,
   ],
   templateUrl: './dashboard.html',
@@ -101,7 +103,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
   readonly layoutService = inject(OverviewLayoutService);
   showSettingsModal = signal(false);
-  settingsModalTab = signal<'templates' | 'widgets' | 'custom'>('templates');
+  settingsModalTab = signal<'templates' | 'widgets' | 'custom' | 'charts'>('templates');
   cmsNotice = signal<string | null>(null);
   resizingId = signal<string | null>(null);
   dragState = signal<{ sectionId: string; index: number; instanceId: string } | null>(null);
@@ -1009,7 +1011,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
   // ── CMS Overview Customization Helpers ──────────────────────────────────
 
-  openSettings(tab: 'templates' | 'widgets' | 'custom' = 'templates'): void {
+  openSettings(tab: 'templates' | 'widgets' | 'custom' | 'charts' = 'templates'): void {
     this.settingsModalTab.set(tab);
     this.showSettingsModal.set(true);
   }

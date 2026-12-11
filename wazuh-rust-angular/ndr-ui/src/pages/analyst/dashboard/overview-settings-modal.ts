@@ -3,9 +3,10 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAngularModule,
-  X, LayoutTemplate, Layers, Plus, Lock, Check, Sparkles, RotateCcw, Eye, EyeOff, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, SlidersHorizontal, Database
+  X, LayoutTemplate, Layers, Plus, Lock, Check, Sparkles, RotateCcw, Eye, EyeOff, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, SlidersHorizontal, Database, BarChart3, PieChart, LineChart
 } from 'lucide-angular';
 import {
+  CustomChartConfig,
   CustomQueryConfig,
   OVERVIEW_TEMPLATES,
   OVERVIEW_WIDGET_REGISTRY,
@@ -14,6 +15,8 @@ import {
   OverviewTemplateMeta,
   OverviewWidgetKey,
 } from '../../../services/overview-layout/overview-layout.service';
+import { ChartPreset, OverviewMetricService } from './widgets/overview-metric.service';
+import { CustomChartWidgetComponent } from './widgets/custom-chart-widget';
 
 const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
   alerts: ['agent_name', 'rule_id', 'rule_level', 'rule_description', 'mitre_tactic', 'mitre_technique', 'src_ip', 'dst_ip', 'user', 'location'],
@@ -24,7 +27,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
 @Component({
   selector: 'app-overview-settings-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule, CustomChartWidgetComponent],
   template: `
     <div class="cms-backdrop" (click)="closed.emit()">
       <div class="cms-modal" (click)="$event.stopPropagation()">
@@ -55,6 +58,10 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
           <button type="button" class="cms-tab" [class.active]="activeTab() === 'custom'" (click)="activeTab.set('custom')">
             <lucide-icon [name]="DbIcon" class="w-4 h-4"></lucide-icon>
             Custom Query Widget
+          </button>
+          <button type="button" class="cms-tab" [class.active]="activeTab() === 'charts'" (click)="activeTab.set('charts')">
+            <lucide-icon [name]="BarChartIcon" class="w-4 h-4"></lucide-icon>
+            Chart Builder
           </button>
         </nav>
 
@@ -355,6 +362,138 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
               </div>
             </div>
           }
+
+          @if (activeTab() === 'charts') {
+            <div class="cms-split charts-studio">
+              <div class="cms-box studio-controls">
+                <div class="cms-box-head">
+                  <div>
+                    <span class="studio-step-eyebrow">Chart Studio</span>
+                    <h4>Build Dual-Parameter Chart</h4>
+                  </div>
+                  <span class="studio-pill">NDR · SIEM · EDR</span>
+                </div>
+
+                @if (metricService.presets().length > 0) {
+                  <div class="chart-presets">
+                    <span class="preset-label">Popular Comparisons</span>
+                    <div class="preset-chips">
+                      @for (p of metricService.presets(); track p.label) {
+                        <button
+                          type="button"
+                          class="preset-chip"
+                          [class.active]="chartDraft().primaryMetric === p.primaryMetric && chartDraft().secondaryMetric === p.secondaryMetric"
+                          (click)="applyChartPreset(p)">
+                          <lucide-icon [name]="SparklesIcon" class="w-3 h-3"></lucide-icon> {{ p.label }}
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+
+                <div class="chart-type-row">
+                  <button type="button" class="chart-type-btn" [class.active]="chartDraft().chartType === 'bar'" (click)="patchChartDraft({ chartType: 'bar' })">
+                    <div class="ct-icon bar"><lucide-icon [name]="BarChartIcon" class="w-4 h-4"></lucide-icon></div>
+                    <strong>Bar Chart</strong>
+                    <span>Compare totals</span>
+                  </button>
+                  <button type="button" class="chart-type-btn" [class.active]="chartDraft().chartType === 'pie'" (click)="patchChartDraft({ chartType: 'pie' })">
+                    <div class="ct-icon pie"><lucide-icon [name]="PieChartIcon" class="w-4 h-4"></lucide-icon></div>
+                    <strong>Pie / Donut</strong>
+                    <span>Share &amp; ratio</span>
+                  </button>
+                  <button type="button" class="chart-type-btn" [class.active]="chartDraft().chartType === 'line'" (click)="patchChartDraft({ chartType: 'line' })">
+                    <div class="ct-icon line"><lucide-icon [name]="LineChartIcon" class="w-4 h-4"></lucide-icon></div>
+                    <strong>Line Chart</strong>
+                    <span>Trend over time</span>
+                  </button>
+                </div>
+
+                <div class="vs-picker-wrap">
+                  <div class="vs-box param-a">
+                    <span class="vs-tag">PARAMETER A · BASELINE</span>
+                    <select [ngModel]="chartDraft().primaryMetric" (ngModelChange)="patchChartDraft({ primaryMetric: $event })" class="cms-select">
+                      @for (m of metricService.availableMetrics(); track m.key) {
+                        <option [value]="m.key">[{{ m.service | uppercase }}] {{ m.label }}</option>
+                      }
+                    </select>
+                  </div>
+
+                  <div class="vs-badge">VS</div>
+
+                  <div class="vs-box param-b">
+                    <span class="vs-tag">PARAMETER B · TARGET</span>
+                    <select [ngModel]="chartDraft().secondaryMetric" (ngModelChange)="patchChartDraft({ secondaryMetric: $event })" class="cms-select">
+                      @for (m of metricService.availableMetrics(); track m.key) {
+                        <option [value]="m.key">[{{ m.service | uppercase }}] {{ m.label }}</option>
+                      }
+                    </select>
+                  </div>
+                </div>
+
+                <div class="cq-form-grid">
+                  <label>
+                    <span>Chart Title</span>
+                    <input type="text" [ngModel]="chartDraft().title" (ngModelChange)="patchChartDraft({ title: $event })" placeholder="e.g. Alerts vs Total Log Events" class="cms-input" />
+                  </label>
+                  <label>
+                    <span>Place In Section</span>
+                    <select [ngModel]="chartTargetSection()" (ngModelChange)="chartTargetSection.set($event)" class="cms-select">
+                      @for (sec of workingLayout().sections; track sec.id) {
+                        <option [value]="sec.id">{{ sec.title }}</option>
+                      }
+                      <option value="__new__">+ Create New Chart Section</option>
+                    </select>
+                  </label>
+                  @if (chartTargetSection() === '__new__') {
+                    <label>
+                      <span>New Section Name</span>
+                      <input type="text" [(ngModel)]="newChartSectionName" placeholder="e.g. Custom Analytics" class="cms-input" />
+                    </label>
+                  }
+                  @if (chartDraft().chartType === 'pie') {
+                    <label>
+                      <span>Pie Calculation Mode</span>
+                      <select [ngModel]="chartDraft().pieMode || 'subset'" (ngModelChange)="patchChartDraft({ pieMode: $event })" class="cms-select">
+                        <option value="subset">Subset Share (B out of A)</option>
+                        <option value="compare">Direct Comparison (A vs B)</option>
+                      </select>
+                    </label>
+                  }
+                </div>
+
+                <div class="studio-footer-bar">
+                  <label class="ratio-toggle">
+                    <input type="checkbox" [ngModel]="chartDraft().showRatioBadge" (ngModelChange)="patchChartDraft({ showRatioBadge: $event })" />
+                    <span>Show live B / A percentage badge</span>
+                  </label>
+
+                  @if (chartJustAdded()) {
+                    <button type="button" class="btn-added" (click)="addCustomChart()">
+                      <lucide-icon [name]="CheckIcon" class="w-4 h-4"></lucide-icon> Added! (Add Another)
+                    </button>
+                  } @else {
+                    <button type="button" class="btn-vibrant" (click)="addCustomChart()">
+                      <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon> Add Chart to Overview
+                    </button>
+                  }
+                </div>
+              </div>
+
+              <div class="cms-box studio-preview-stage">
+                <div class="cms-box-head">
+                  <div class="live-preview-badge">
+                    <span class="lp-dot"></span>
+                    <span>LIVE PREVIEW</span>
+                  </div>
+                  <span class="panel-note">Interactive preview with real-time telemetry</span>
+                </div>
+                <div class="preview-stage-inner">
+                  <app-custom-chart-widget [config]="chartDraft()"></app-custom-chart-widget>
+                </div>
+              </div>
+            </div>
+          }
         </div>
 
         <footer class="cms-modal-footer">
@@ -541,6 +680,103 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
     .lp-actions button:disabled { opacity: 0.3; cursor: not-allowed; }
     .lp-actions .lp-remove { margin-left: auto; color: #fda4af; border-color: rgba(244, 63, 94, 0.3); }
     .lp-empty { grid-column: 1 / -1; text-align: center; font-size: 12px; color: #64748b; padding: 14px; }
+    .chart-presets { display: flex; flex-direction: column; gap: 7px; }
+    .preset-label { font-size: 11px; color: #94a3b8; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; }
+    .preset-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+    .preset-chip {
+      display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; background: rgba(56, 189, 248, 0.1);
+      color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.28); cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .preset-chip:hover, .preset-chip.active {
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.22), rgba(6, 182, 212, 0.22));
+      border-color: #22c55e; color: #ffffff; box-shadow: 0 0 12px rgba(34, 197, 94, 0.2);
+    }
+    .studio-controls {
+      background: linear-gradient(160deg, rgba(15, 23, 42, 0.85), rgba(6, 13, 24, 0.92));
+      border-color: rgba(56, 189, 248, 0.22);
+    }
+    .studio-step-eyebrow {
+      display: block; font-family: var(--font-mono); font-size: 10px; font-weight: 800;
+      letter-spacing: 0.14em; text-transform: uppercase; color: #22c55e; margin-bottom: 2px;
+    }
+    .studio-pill {
+      font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 3px 8px;
+      border-radius: 999px; background: rgba(168, 85, 247, 0.16); color: #d8b4fe;
+      border: 1px solid rgba(168, 85, 247, 0.35);
+    }
+    .chart-type-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .chart-type-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      padding: 12px 8px; border-radius: 11px; border: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(2, 6, 23, 0.72); color: #cbd5e1; cursor: pointer;
+      transition: all 160ms ease;
+    }
+    .chart-type-btn strong { font-size: 12px; color: #f8fafc; }
+    .chart-type-btn span { font-size: 10px; color: #7a9aaa; }
+    .chart-type-btn:hover { border-color: rgba(56, 189, 248, 0.45); transform: translateY(-1px); }
+    .chart-type-btn.active {
+      background: linear-gradient(155deg, rgba(34, 197, 94, 0.16), rgba(6, 182, 212, 0.14));
+      border-color: #22c55e; box-shadow: 0 0 18px rgba(34, 197, 94, 0.18);
+    }
+    .ct-icon {
+      width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; margin-bottom: 2px;
+    }
+    .ct-icon.bar { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .ct-icon.pie { background: rgba(6, 182, 212, 0.16); color: #22d3ee; }
+    .ct-icon.line { background: rgba(168, 85, 247, 0.16); color: #c084fc; }
+    .vs-picker-wrap {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+    }
+    @media (max-width: 640px) { .vs-picker-wrap { grid-template-columns: 1fr; } }
+    .vs-box {
+      display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px;
+      background: rgba(2, 6, 23, 0.75); border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .vs-box.param-a { border-left: 3px solid #22d3ee; }
+    .vs-box.param-b { border-left: 3px solid #fb7185; }
+    .vs-tag { font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: #94a3b8; letter-spacing: 0.06em; }
+    .vs-badge {
+      width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center;
+      font-family: var(--font-mono); font-size: 10px; font-weight: 800;
+      background: linear-gradient(135deg, #06b6d4, #22c55e); color: #020617;
+      margin-inline: auto;
+    }
+    .studio-footer-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      flex-wrap: wrap; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .btn-vibrant {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 9px 16px; border-radius: 9px; font-size: 12px; font-weight: 800; cursor: pointer;
+      color: #ffffff; border: 1px solid rgba(34, 197, 94, 0.65);
+      background: linear-gradient(135deg, #16a34a, #0891b2);
+      box-shadow: 0 6px 18px rgba(22, 163, 74, 0.3);
+      transition: transform 150ms ease, box-shadow 150ms ease;
+    }
+    .btn-vibrant:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(6, 182, 212, 0.35); }
+    .studio-preview-stage {
+      background:
+        radial-gradient(circle at 50% 0%, rgba(6, 182, 212, 0.12), transparent 60%),
+        rgba(2, 6, 23, 0.85);
+      border-color: rgba(56, 189, 248, 0.28);
+    }
+    .live-preview-badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-family: var(--font-mono); font-size: 11px; font-weight: 800;
+      letter-spacing: 0.1em; color: #4ade80;
+    }
+    .lp-dot {
+      width: 8px; height: 8px; border-radius: 999px; background: #22c55e;
+      box-shadow: 0 0 10px #22c55e;
+    }
+    .preview-stage-inner {
+      flex: 1; display: flex; flex-direction: column; min-height: 300px;
+    }
+    .ratio-toggle {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: #cbd5e1; cursor: pointer;
+    }
     .btn-ghost {
       background: rgba(15, 23, 42, 0.8); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);
     }
@@ -550,7 +786,8 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
 })
 export class OverviewSettingsModalComponent {
   readonly layoutService = inject(OverviewLayoutService);
-  readonly initialTab = input<'templates' | 'widgets' | 'custom'>('templates');
+  readonly metricService = inject(OverviewMetricService);
+  readonly initialTab = input<'templates' | 'widgets' | 'custom' | 'charts'>('templates');
   readonly closed = output<void>();
   readonly saved = output<string>();
   readonly startVisualEdit = output<void>();
@@ -560,6 +797,9 @@ export class OverviewSettingsModalComponent {
   TemplateIcon = LayoutTemplate;
   LayersIcon = Layers;
   DbIcon = Database;
+  BarChartIcon = BarChart3;
+  PieChartIcon = PieChart;
+  LineChartIcon = LineChart;
   PlusIcon = Plus;
   LockIcon = Lock;
   CheckIcon = Check;
@@ -572,12 +812,24 @@ export class OverviewSettingsModalComponent {
   LeftIcon = ArrowLeft;
   RightIcon = ArrowRight;
 
-  activeTab = signal<'templates' | 'widgets' | 'custom'>('templates');
+  activeTab = signal<'templates' | 'widgets' | 'custom' | 'charts'>('templates');
   widgetFilter = signal<'all' | 'ndr' | 'siem' | 'edr'>('all');
   newSectionTitle = '';
   targetSectionId = signal('');
   lastAddedKey = signal<OverviewWidgetKey | null>(null);
+  chartTargetSection = signal('');
+  newChartSectionName = 'Custom Analytics';
+  chartJustAdded = signal(false);
+  chartDraft = signal<CustomChartConfig>({
+    title: '',
+    chartType: 'pie',
+    primaryMetric: 'siem.total_events',
+    secondaryMetric: 'siem.total_alerts',
+    pieMode: 'subset',
+    showRatioBadge: true,
+  });
   private addedTimer?: ReturnType<typeof setTimeout>;
+  private chartAddedTimer?: ReturnType<typeof setTimeout>;
 
   customDraft: CustomQueryConfig = {
     title: '',
@@ -619,8 +871,53 @@ export class OverviewSettingsModalComponent {
   ngOnInit(): void {
     this.activeTab.set(this.initialTab());
     this.layoutService.enterEditMode();
+    this.metricService.ensureLoaded();
     const firstSec = this.workingLayout().sections[0];
-    if (firstSec) this.targetSectionId.set(firstSec.id);
+    if (firstSec) {
+      this.targetSectionId.set(firstSec.id);
+      this.chartTargetSection.set(firstSec.id);
+    }
+    const avail = this.metricService.availableMetrics();
+    if (avail.length >= 2) {
+      const preset = this.metricService.presets()[0];
+      if (preset) {
+        this.applyChartPreset(preset);
+      } else {
+        this.chartDraft.update((d) => ({ ...d, primaryMetric: avail[0].key, secondaryMetric: avail[1].key }));
+      }
+    }
+  }
+
+  patchChartDraft(patch: Partial<CustomChartConfig>): void {
+    this.chartDraft.update((d) => ({ ...d, ...patch }));
+  }
+
+  applyChartPreset(preset: ChartPreset): void {
+    this.chartDraft.set({
+      title: preset.label,
+      chartType: preset.chartType,
+      primaryMetric: preset.primaryMetric,
+      secondaryMetric: preset.secondaryMetric,
+      pieMode: preset.pieMode,
+      showRatioBadge: true,
+    });
+  }
+
+  addCustomChart(): void {
+    let secId = this.chartTargetSection() || this.workingLayout().sections[0]?.id;
+    if (secId === '__new__') {
+      secId = this.layoutService.addSection(this.newChartSectionName.trim() || 'Custom Analytics', 'xdr');
+      this.chartTargetSection.set(secId);
+    }
+    if (!secId) return;
+    const cfg = this.chartDraft();
+    const pm = this.metricService.getMetricMeta(cfg.primaryMetric)?.label || 'Parameter A';
+    const sm = this.metricService.getMetricMeta(cfg.secondaryMetric)?.label || 'Parameter B';
+    const title = cfg.title.trim() || `${sm} vs ${pm}`;
+    this.layoutService.addWidget(secId, 'custom.chart', undefined, { ...cfg, title });
+    this.chartJustAdded.set(true);
+    if (this.chartAddedTimer) clearTimeout(this.chartAddedTimer);
+    this.chartAddedTimer = setTimeout(() => this.chartJustAdded.set(false), 2200);
   }
 
   isWidgetAdded(key: OverviewWidgetKey): boolean {

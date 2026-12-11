@@ -130,6 +130,26 @@ describe('OverviewLayoutService', () => {
     expect(service.activeLayout().sections[0].widgets[0].instanceId).toBe(added.instanceId);
   });
 
+  it('adds and persists custom comparison charts (custom.chart)', () => {
+    const sec = service.layout().sections[0];
+    service.enterEditMode();
+    service.addWidget(sec.id, 'custom.chart', undefined, {
+      title: 'Triggered Alerts vs Log Events',
+      chartType: 'pie',
+      primaryMetric: 'siem.total_events',
+      secondaryMetric: 'siem.total_alerts',
+      pieMode: 'subset',
+      showRatioBadge: true,
+    });
+    service.saveDraft();
+
+    const saved = service.layout().sections[0].widgets.find((w) => w.widgetKey === 'custom.chart');
+    expect(saved).toBeTruthy();
+    expect(saved?.chartConfig?.chartType).toBe('pie');
+    expect(saved?.chartConfig?.primaryMetric).toBe('siem.total_events');
+    expect(saved?.chartConfig?.secondaryMetric).toBe('siem.total_alerts');
+  });
+
   it('syncs layout with /api/v1/overview-layout for SIEM/EDR and /api/ndr/overview-layout for NDR-only', () => {
     TestBed.resetTestingModule();
     localStorage.clear();

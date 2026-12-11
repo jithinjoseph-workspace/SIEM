@@ -1,4 +1,4 @@
-﻿import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../auth/auth';
 
@@ -44,8 +44,9 @@ export type OverviewWidgetKey =
   | 'edr.vulnerability-summary'
   | 'edr.fim-events'
   | 'edr.active-response-status'
-  // Custom Ad-Hoc Query Widget
-  | 'custom.query';
+  // Custom Ad-Hoc Query & Chart Widgets
+  | 'custom.query'
+  | 'custom.chart';
 
 export interface CustomQueryConfig {
   title: string;
@@ -56,6 +57,15 @@ export interface CustomQueryConfig {
   filter_field: string;
   filter_value: string;
   min_level: number;
+}
+
+export interface CustomChartConfig {
+  title: string;
+  chartType: 'bar' | 'pie' | 'line';
+  primaryMetric: string;
+  secondaryMetric: string;
+  pieMode?: 'subset' | 'compare';
+  showRatioBadge: boolean;
 }
 
 export interface WidgetDefinition {
@@ -76,6 +86,7 @@ export interface OverviewWidgetInstance {
   colSpan: number;
   rowSpan: 1 | 2 | 3;
   customQueryConfig?: CustomQueryConfig;
+  chartConfig?: CustomChartConfig;
 }
 
 export interface OverviewSectionConfig {
@@ -418,6 +429,17 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
     defaultColSpan: 4,
     defaultRowSpan: 2,
     minColSpan: 3,
+    maxColSpan: 12,
+  },
+  'custom.chart': {
+    key: 'custom.chart',
+    title: 'Custom Comparison Chart',
+    description: 'Dual-parameter Bar, Pie, or Line chart comparing NDR, SIEM, or EDR metrics.',
+    service: 'xdr',
+    category: 'Custom',
+    defaultColSpan: 6,
+    defaultRowSpan: 2,
+    minColSpan: 4,
     maxColSpan: 12,
   },
 };
@@ -880,7 +902,12 @@ export class OverviewLayoutService {
     });
   }
 
-  addWidget(sectionId: string, widgetKey: OverviewWidgetKey, customQueryConfig?: CustomQueryConfig): void {
+  addWidget(
+    sectionId: string,
+    widgetKey: OverviewWidgetKey,
+    customQueryConfig?: CustomQueryConfig,
+    chartConfig?: CustomChartConfig
+  ): void {
     this.mutateDraft((d) => {
       let sec = d.sections.find((s) => s.id === sectionId);
       if (!sec) {
@@ -891,6 +918,9 @@ export class OverviewLayoutService {
       const instance = makeWidget(widgetKey);
       if (customQueryConfig) {
         instance.customQueryConfig = { ...customQueryConfig };
+      }
+      if (chartConfig) {
+        instance.chartConfig = { ...chartConfig };
       }
       sec.widgets.push(instance);
     });

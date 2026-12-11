@@ -100,6 +100,8 @@ wazuh-rust-angular/backend-rust/data/agent-dist/**/*-old
 /*.png
 /*.pdf
 /*.bat
+!/start-all.bat
+!/stop-all.bat
 /*.ps1
 /*.md
 .gitattributes

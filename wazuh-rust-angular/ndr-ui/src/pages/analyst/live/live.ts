@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef, ViewChild, ElementRef } from '@angular/core';
+﻿import { Component, OnInit, OnDestroy, ChangeDetectorRef, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Websocket } from '../../../services/websocket/websocket';
 import { LucideAngularModule, Radio, Zap, Activity, ShieldAlert, Wifi } from 'lucide-angular';
@@ -54,13 +54,13 @@ export class Live implements OnInit, OnDestroy {
 
         if (msg.type === 'agent-z') {
           entry.kind = 'zeek';
-          entry.label = 'AGENT-Z';
+          entry.label = 'PROVIGIL SENTRY';
           entry.event_type = (msg.service || msg.conn_state || 'conn').toUpperCase();
           entry.extra = msg.conn_state || '';
           this.eventCount++;
         } else if (msg.type === 'agent-s') {
           entry.kind = 'suricata';
-          entry.label = 'AGENT-S';
+          entry.label = 'PROVIGIL SCOUT';
           entry.event_type = (msg.event_type || 'flow').toUpperCase();
           entry.extra = '';
           this.eventCount++;

@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, computed, inject } from '@angular/core';
+﻿import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -319,7 +319,7 @@ export class EvidenceComponent implements OnInit {
 
   sanitizeRuleName(name: any): string {
     return String(name || '')
-      .replace(/\bSURICATA\b/gi, 'Agent-S')
-      .replace(/\bZEEK\b/gi, 'Agent-Z');
+      .replace(/\bSURICATA\b/gi, 'ProVigil Scout')
+      .replace(/\bZEEK\b/gi, 'ProVigil Sentry');
   }
 }

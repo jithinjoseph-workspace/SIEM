@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Directive } from '@angular/core';
+﻿import { ChangeDetectorRef, Directive } from '@angular/core';
 import { Gavel, Plus, Edit, Trash2, Power, RefreshCcw, X, Info, Download } from 'lucide-angular';
 import { Api } from '../../../services/api/api';
 
@@ -6,7 +6,7 @@ import { Api } from '../../../services/api/api';
  * Shared rule-form CRUD + reference data for the admin and analyst rules
  * pages. The two pages load/list/filter/paginate rules very differently
  * (admin fetches everything and paginates client-side; analyst fetches
- * server-paginated Agent-Z rules and merges in a separate Agent-S fired-rule
+ * server-paginated ProVigil Sentry rules and merges in a separate ProVigil Scout fired-rule
  * source with its own tabs/category filters) — that part stays page-specific
  * on purpose. What was genuinely duplicated (byte-for-byte identical logic,
  * just renamed here and there) is the add/edit/save/delete/toggle form flow
@@ -57,16 +57,16 @@ export abstract class RulesBase {
   };
 
   fieldOptions = [
-    { value: 'event_type',       label: 'Event Type',           description: 'Type of event from Agent-S',              examples: ['alert', 'flow', 'dns', 'http', 'tls', 'quic'] },
+    { value: 'event_type',       label: 'Event Type',           description: 'Type of event from ProVigil Scout',              examples: ['alert', 'flow', 'dns', 'http', 'tls', 'quic'] },
     { value: 'proto',            label: 'Protocol',             description: 'Network protocol (lowercase)',            examples: ['tcp', 'udp', 'icmp', 'ipv6-icmp'] },
     { value: 'source_ip',        label: 'Source IP',            description: 'IP address of the sender',                examples: ['10.0.2.15', '192.168.1.1'] },
     { value: 'dest_ip',          label: 'Destination IP',       description: 'IP address of the receiver',              examples: ['93.184.216.34', '8.8.8.8'] },
-    { value: 'conn_state',       label: 'Connection State',     description: 'Agent-Z connection state code',           examples: ['S0', 'REJ', 'SF', 'OTH', 'RSTO'] },
-    { value: 'network_protocol', label: 'Application Protocol', description: 'Layer 7 protocol detected by Agent-Z',    examples: ['dns', 'http', 'ssl', 'ssh', 'ftp', 'smtp'] },
-    { value: 'alert.severity',   label: 'Alert Severity',       description: 'Agent-S severity (1=high, 2=med, 3=low)', examples: ['1', '2', '3'] },
-    { value: 'alert.signature',  label: 'Alert Signature',      description: 'Agent-S rule signature name',             examples: ['ET MALWARE', 'ET SCAN', 'ET POLICY'] },
-    { value: 'alert.category',   label: 'Alert Category',       description: 'Agent-S alert category',                  examples: ['Malware', 'Exploit', 'Policy Violation'] },
-    { value: 'log_source',       label: 'Log Source (Agent-Z)', description: 'Agent-Z log type',                        examples: ['conn', 'dns', 'http', 'ssl', 'ssh'] },
+    { value: 'conn_state',       label: 'Connection State',     description: 'ProVigil Sentry connection state code',           examples: ['S0', 'REJ', 'SF', 'OTH', 'RSTO'] },
+    { value: 'network_protocol', label: 'Application Protocol', description: 'Layer 7 protocol detected by ProVigil Sentry',    examples: ['dns', 'http', 'ssl', 'ssh', 'ftp', 'smtp'] },
+    { value: 'alert.severity',   label: 'Alert Severity',       description: 'ProVigil Scout severity (1=high, 2=med, 3=low)', examples: ['1', '2', '3'] },
+    { value: 'alert.signature',  label: 'Alert Signature',      description: 'ProVigil Scout rule signature name',             examples: ['ET MALWARE', 'ET SCAN', 'ET POLICY'] },
+    { value: 'alert.category',   label: 'Alert Category',       description: 'ProVigil Scout alert category',                  examples: ['Malware', 'Exploit', 'Policy Violation'] },
+    { value: 'log_source',       label: 'Log Source (ProVigil Sentry)', description: 'ProVigil Sentry log type',                        examples: ['conn', 'dns', 'http', 'ssl', 'ssh'] },
     { value: 'Image',            label: 'Process Image',        description: 'Full path of the executed binary',        examples: ['/bin/bash', '/usr/bin/curl', '/tmp/malware', '/bin/sh'] },
     { value: 'CommandLine',      label: 'Command Line',         description: 'Full command including arguments',        examples: ['curl http://', 'chmod +x', 'wget ', 'nc -e /bin/sh'] },
     { value: 'ParentImage',      label: 'Parent Process',       description: 'Path of the parent process that spawned this one', examples: ['/bin/bash', '/usr/sbin/sshd', '/bin/sh'] },

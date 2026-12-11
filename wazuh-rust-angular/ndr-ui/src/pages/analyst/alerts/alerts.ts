@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
+﻿import { Component, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -323,7 +323,7 @@ export class Alerts implements OnInit, OnDestroy {
         if (sidTag) {
           g.sid = sidTag.replace(/^(?:suricata|zeek):/i, '');
         } else if (a.sigma_hits?.length) {
-          g.sid = (a.sigma_hits[0] as string).replace(/suricata/gi, 'Agent-S').replace(/zeek/gi, 'Agent-Z');
+          g.sid = (a.sigma_hits[0] as string).replace(/suricata/gi, 'ProVigil Scout').replace(/zeek/gi, 'ProVigil Sentry');
         }
       }
       g.alerts.push(a);
@@ -648,11 +648,11 @@ export class Alerts implements OnInit, OnDestroy {
   }
 
   tagLabel(tag: string): string {
-    // Never expose vendor names — Suricata = Agent-S, Zeek = Agent-Z
-    if (/^suricata:/i.test(tag)) return 'Agent-S';
-    if (/^zeek:/i.test(tag))     return 'Agent-Z';
+    // Never expose vendor names — Suricata = ProVigil Scout, Zeek = ProVigil Sentry
+    if (/^suricata:/i.test(tag)) return 'ProVigil Scout';
+    if (/^zeek:/i.test(tag))     return 'ProVigil Sentry';
     const labels: Record<string, string> = {
-      'ids-alert':            'Agent-S Alert',
+      'ids-alert':            'ProVigil Scout Alert',
       'dns-beaconing':        'DNS Beaconing',
       'dns-tunneling':        'DNS Tunneling',
       'port-scan':            'Port Scan',
@@ -723,7 +723,7 @@ export class Alerts implements OnInit, OnDestroy {
   }
 
   ruleLabel(rule: string): string {
-    return rule.replace(/suricata/gi, 'Agent-S').replace(/zeek/gi, 'Agent-Z');
+    return rule.replace(/suricata/gi, 'ProVigil Scout').replace(/zeek/gi, 'ProVigil Sentry');
   }
 
   tagColorClass(tag: string): string {

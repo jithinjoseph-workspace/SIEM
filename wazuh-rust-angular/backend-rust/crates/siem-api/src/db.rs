@@ -349,7 +349,7 @@ pub async fn run_ddl(c: &Client, sql: &str) -> Result<(), clickhouse::error::Err
 /// The SIEM analyst features' tables (one JSON document per row; a new
 /// `version` replaces a row): suppressions, triage state, retrospective scans,
 /// and the threat prediction history.
-pub const ANALYST_DDL: [&str; 47] = [
+pub const ANALYST_DDL: [&str; 48] = [
     // the vulnerability scanner's current results, streamed (vulnerability.rs)
     crate::vulnerability::DDL,
     // each agent's intent dossier (intent_store.rs)
@@ -401,6 +401,7 @@ pub const ANALYST_DDL: [&str; 47] = [
     crate::ticket_sync::DDL,
     crate::scanner_import::DDL,
     crate::dashboards::DDL,
+    crate::dashboards::OVERVIEW_DDL,
     crate::connectors::DDL,
     crate::ueba_users::DDL,
     // each agent's latest SCA results, for the compliance audit (posture_store.rs); the

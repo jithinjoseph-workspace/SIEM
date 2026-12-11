@@ -1,4 +1,4 @@
-<div class="rules-shell" [class.form-open]="showForm">
+﻿<div class="rules-shell" [class.form-open]="showForm">
 
   <!-- ── Header ──────────────────────────────────── -->
   <header class="rules-header">
@@ -6,7 +6,7 @@
       <div>
         <div class="eyebrow">Detection Engine</div>
         <h2 class="rules-title">Rules</h2>
-        <p class="rules-sub" *ngIf="ndr">SIGMA detection rules applied to Agent-Z and Agent-S events.</p>
+        <p class="rules-sub" *ngIf="ndr">SIGMA detection rules applied to ProVigil Sentry and ProVigil Scout events.</p>
         <p class="rules-sub" *ngIf="!ndr">ProVigil's ruleset (read-only) and your custom rules. A custom rule is a Sigma rule checked on every event your agents send, from the moment you save it.</p>
       </div>
     </div>
@@ -124,7 +124,7 @@
           <label class="form-label">Rule Title *</label>
           <input
             [(ngModel)]="ruleForm.title"
-            placeholder="e.g. Agent-S Alert Detection"
+            placeholder="e.g. ProVigil Scout Alert Detection"
             class="form-input"
           />
         </div>
@@ -252,8 +252,8 @@
           </ng-container>
           <ng-container *ngIf="ndr">
           <button type="button" class="template-btn"
-            (click)="ruleForm.field='event_type'; ruleForm.value='alert'; ruleForm.matcher='equals'; ruleForm.title='Agent-S Alert Detected'; ruleForm.severity='high'; ruleForm.description='Detects any Agent-S alert'">
-            Agent-S Alert
+            (click)="ruleForm.field='event_type'; ruleForm.value='alert'; ruleForm.matcher='equals'; ruleForm.title='ProVigil Scout Alert Detected'; ruleForm.severity='high'; ruleForm.description='Detects any ProVigil Scout alert'">
+            ProVigil Scout Alert
           </button>
           <button type="button" class="template-btn"
             (click)="ruleForm.field='conn_state'; ruleForm.value='S0'; ruleForm.matcher='equals'; ruleForm.title='Port Scan Detection'; ruleForm.severity='medium'; ruleForm.description='Detects port scans via unanswered connections'">
@@ -264,7 +264,7 @@
             HTTP Monitor
           </button>
           <button type="button" class="template-btn"
-            (click)="ruleForm.field='alert.severity'; ruleForm.value='1'; ruleForm.matcher='equals'; ruleForm.title='Critical Agent-S Alert'; ruleForm.severity='critical'; ruleForm.description='Detects highest severity Agent-S alerts'">
+            (click)="ruleForm.field='alert.severity'; ruleForm.value='1'; ruleForm.matcher='equals'; ruleForm.title='Critical ProVigil Scout Alert'; ruleForm.severity='critical'; ruleForm.description='Detects highest severity ProVigil Scout alerts'">
             Critical Alert
           </button>
           </ng-container>
@@ -335,11 +335,11 @@
       <span class="engine-tab-count">{{ rulesTotal + agentSRules.length }}</span>
     </button>
     <button [class]="'engine-tab engine-tab-az' + (activeTab === 'agent-z' ? ' active' : '')" (click)="activeTab = 'agent-z'">
-      Agent-Z
+      ProVigil Sentry
       <span class="engine-tab-count">{{ rulesTotal }}</span>
     </button>
     <button [class]="'engine-tab engine-tab-as' + (activeTab === 'agent-s' ? ' active' : '')" (click)="activeTab = 'agent-s'">
-      Agent-S
+      ProVigil Scout
       <span class="engine-tab-count">{{ agentSRules.length }}</span>
     </button>
   </div>
@@ -415,7 +415,7 @@
               {{ rule.status }}
             </span>
           </div>
-          <!-- Agent-S rules are managed by the sensor — no edit/delete actions -->
+          <!-- ProVigil Scout rules are managed by the sensor — no edit/delete actions -->
           <div class="rule-btns" *ngIf="rule.editable">
             <button (click)="openEditForm(rule)" title="Edit rule" class="icon-btn" type="button">
               <lucide-icon [name]="EditIcon" class="w-4 h-4"></lucide-icon>
@@ -459,7 +459,7 @@
         </ng-template>
       </div>
 
-      <!-- Load more (Agent-Z / SIGMA rules — paginated) -->
+      <!-- Load more (ProVigil Sentry / SIGMA rules — paginated) -->
       <button
         *ngIf="hasMoreRules && !dbSearchActive && activeTab !== 'agent-s' && !categoryFilter && !severityFilter && !searchTerm"
         class="rules-load-more"

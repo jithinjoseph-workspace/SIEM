@@ -1,4 +1,4 @@
-use anyhow::Context;
+﻿use anyhow::Context;
 use sha2::{Sha256, Digest};
 use zip::{ZipWriter, write::FileOptions};
 use serde_json::{json, Value};
@@ -87,8 +87,8 @@ async fn fill_rule_names(
             if row["rule_name"].as_str().map(|s| s.is_empty()).unwrap_or(true) {
                 let fallback = recovered_sig.clone().unwrap_or_else(|| {
                     match row["correlation_status"].as_str().unwrap_or("") {
-                        "agent_s_only" => "Agent-S Alert (signature unavailable)".to_string(),
-                        "agent_z_only" | "zeek_only" => "Agent-Z Sigma Match (rule name unavailable)".to_string(),
+                        "agent_s_only" => "ProVigil Scout Alert (signature unavailable)".to_string(),
+                        "agent_z_only" | "zeek_only" => "ProVigil Sentry Sigma Match (rule name unavailable)".to_string(),
                         other if !other.is_empty() => format!("NDR Correlation Alert ({})", other),
                         _ => "NDR Correlation Alert".to_string(),
                     }
@@ -254,7 +254,7 @@ fn build_attack_summary(
 
     if zeek_anomalies > 0 {
         narrative.push_str(&format!(
-            " Agent-Z detected {} protocol anomaly/anomalies — see agent_z_weird.json.", zeek_anomalies
+            " ProVigil Sentry detected {} protocol anomaly/anomalies — see agent_z_weird.json.", zeek_anomalies
         ));
     }
 

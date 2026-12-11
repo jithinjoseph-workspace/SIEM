@@ -18,7 +18,9 @@ use crate::tenancy::AuthCtx;
 use crate::AppState;
 
 pub const DDL: &str = "CREATE TABLE IF NOT EXISTS siem_dashboards (id String, doc String, version UInt64) ENGINE = ReplacingMergeTree(version) ORDER BY id";
+pub const OVERVIEW_DDL: &str = "CREATE TABLE IF NOT EXISTS siem_overview_layouts (id String, doc String, version UInt64) ENGINE = ReplacingMergeTree(version) ORDER BY id";
 const MAX_WIDGETS: usize = 40;
+const MAX_OVERVIEW_LAYOUT_BYTES: usize = 256 * 1024;
 const MAX_DASHBOARDS: u32 = 500;
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -233,6 +235,64 @@ pub async fn widget_data(State(state): State<AppState>, Extension(ctx): Extensio
         }
     }
     Json(json!({ "status": "ok", "points": points, "previous": previous })).into_response()
+}
+
+/// `GET /api/v1/overview-layout`: returns the current user's saved Overview CMS layout, or `null`.
+pub async fn get_overview_layout(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Response {
+    let tenant = ctx.scope();
+    let doc: Option<String> = state.db.tenant_client(&tenant)
+        .query("SELECT doc FROM siem_overview_layouts FINAL WHERE id = ? LIMIT 1")
+        .bind(&ctx.username)
+        .fetch_optional()
+        .await
+        .ok()
+        .flatten();
+    let layout: Value = doc
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .unwrap_or(Value::Null);
+    Json(json!({ "status": "ok", "layout": layout })).into_response()
+}
+
+/// `PUT /api/v1/overview-layout`: persists the current user's Overview CMS layout in ClickHouse.
+pub async fn put_overview_layout(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let layout = payload.get("layout").cloned().unwrap_or(payload);
+    if !layout.is_object() {
+        return err(StatusCode::BAD_REQUEST, "layout must be a JSON object");
+    }
+    let serialized = serde_json::to_string(&layout).unwrap_or_default();
+    if serialized.len() > MAX_OVERVIEW_LAYOUT_BYTES {
+        return err(StatusCode::PAYLOAD_TOO_LARGE, "overview layout exceeds size limit");
+    }
+    let tenant = ctx.scope();
+    let r = state.db.tenant_client(&tenant)
+        .query("INSERT INTO siem_overview_layouts (id, doc, version) VALUES (?, ?, ?)")
+        .bind(&ctx.username)
+        .bind(&serialized)
+        .bind(chrono::Utc::now().timestamp_micros().max(0) as u64)
+        .execute()
+        .await;
+    match r {
+        Ok(()) => Json(json!({ "status": "ok", "layout": layout })).into_response(),
+        Err(e) => err(StatusCode::SERVICE_UNAVAILABLE, e.to_string()),
+    }
+}
+
+/// `DELETE /api/v1/overview-layout`: removes the user's custom Overview layout to revert to default.
+pub async fn delete_overview_layout(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Response {
+    let tenant = ctx.scope();
+    let r = state.db.tenant_client(&tenant)
+        .query("ALTER TABLE siem_overview_layouts DELETE WHERE id = ? SETTINGS mutations_sync = 1")
+        .bind(&ctx.username)
+        .execute()
+        .await;
+    match r {
+        Ok(()) => Json(json!({ "status": "ok" })).into_response(),
+        Err(e) => err(StatusCode::SERVICE_UNAVAILABLE, e.to_string()),
+    }
 }
 
 #[cfg(test)]

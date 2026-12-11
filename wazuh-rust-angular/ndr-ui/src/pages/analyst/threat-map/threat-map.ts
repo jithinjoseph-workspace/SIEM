@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ElementRef, ViewChild, HostListener, NgZone, ChangeDetectorRef, Input } from '@angular/core';
+﻿import { Component, OnInit, OnDestroy, ElementRef, ViewChild, HostListener, NgZone, ChangeDetectorRef, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 
@@ -114,7 +114,7 @@ export class ThreatMap implements OnInit, OnDestroy {
       'dns-beaconing':        'DNS Beaconing',
       'dns-tunneling':        'DNS Tunneling',
       'threat-intel':         'Known Malicious',
-      'ids-alert':            'Agent-S Alert',
+      'ids-alert':            'ProVigil Scout Alert',
       'volume-anomaly':       'Volume Anomaly',
       'lateral-movement':     'Lateral Movement',
       'credential-stuffing':  'Credential Stuffing',
@@ -141,8 +141,8 @@ export class ThreatMap implements OnInit, OnDestroy {
     // Sigma / Suricata rule names — strip ET category prefix, replace vendor names
     const clean = tag
       .replace(/^ET\s+(INFO|SCAN|POLICY|ATTACK|MALWARE|TROJAN|EXPLOIT|WEB_SERVER)\s+/i, '')
-      .replace(/suricata/gi, 'Agent-S')
-      .replace(/zeek/gi, 'Agent-Z');
+      .replace(/suricata/gi, 'ProVigil Scout')
+      .replace(/zeek/gi, 'ProVigil Sentry');
     return clean.length > 28 ? clean.substring(0, 26) + '…' : clean;
   }
 

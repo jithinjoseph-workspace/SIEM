@@ -1,4 +1,4 @@
-use clickhouse::Client;
+﻿use clickhouse::Client;
 
 /// Runs one schema statement on this deployment's ClickHouse (`provigil_common::ddl`, specs/
 /// provigil-nodes.md N4): unchanged on a single server, on the whole cluster with copied tables, and
@@ -8295,7 +8295,7 @@ pub async fn get_ioc_hits(
     }
 
     /// Returns distinct rule names that have actually fired, with hit counts and top severity.
-    /// Covers both Agent-S (Suricata) alert strings and Sigma rule UUIDs stored in sigma_hits.
+    /// Covers both ProVigil Scout (Suricata) alert strings and Sigma rule UUIDs stored in sigma_hits.
     pub async fn get_fired_rules(
         &self,
         tenant_id: &str,

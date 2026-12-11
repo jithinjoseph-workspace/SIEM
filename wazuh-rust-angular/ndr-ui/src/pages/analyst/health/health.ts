@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+﻿import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Api, SensorKey } from '../../../services/api/api';
 import { ArkimeService } from '../../../services/arkime/arkime';
@@ -24,8 +24,8 @@ export class Health implements OnInit, OnDestroy {
   lastSensorSeen = '';
 
   services: any[] = [
-    { name: 'Agent-Z IDS',        status: 'unknown', type: 'agent-z',       label: 'Tenant Sensor'     },
-    { name: 'Agent-S EVE',    status: 'unknown', type: 'agent-s',   label: 'Tenant Sensor'     },
+    { name: 'ProVigil Sentry IDS',        status: 'unknown', type: 'agent-z',       label: 'Tenant Sensor'     },
+    { name: 'ProVigil Scout EVE',    status: 'unknown', type: 'agent-s',   label: 'Tenant Sensor'     },
     { name: 'Telemetry Pipeline', status: 'unknown', type: 'vector',     label: 'Tenant Sensor'     },
     { name: 'PCAP Engine',     status: 'unknown', type: 'arkime',     label: 'Tenant Sensor'     },
     { name: 'Kafka Broker',    status: 'unknown', type: 'kafka',      label: 'Platform Service'  },

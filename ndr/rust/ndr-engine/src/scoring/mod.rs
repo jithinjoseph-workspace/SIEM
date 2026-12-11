@@ -1,4 +1,4 @@
-// NDR Engine — Risk Scoring Engine
+﻿// NDR Engine — Risk Scoring Engine
 // Scoring rules inspired by Malcolm's 23_severity.conf (public domain, CC0).
 // All weights and logic freshly designed — zero code copied. License: Apache-2.0
 
@@ -138,7 +138,7 @@ impl RiskScorer {
                 // quirks) — not real threat detections. Tag but do not boost score.
                 tags.push("agent-s-internal".into());
                 if let Some(alert) = &suricata.alert {
-                    reasons.push(format!("Agent-S internal diagnostic: {}", alert.signature));
+                    reasons.push(format!("ProVigil Scout internal diagnostic: {}", alert.signature));
                 }
             } else {
                 tags.push("ids-alert".into());
@@ -148,8 +148,8 @@ impl RiskScorer {
                     // Sev-3 gets 20pts — needs a second signal (sensitive country, threat intel,
                     // sigma) to reach hit threshold; prevents sev-3-only CDN noise from flooding
                     match alert.severity {
-                        1 => { score += 90.0; reasons.push("Agent-S HIGH severity alert".into()); tags.push("alert-sev-high".into()); }
-                        2 => { score += 75.0; reasons.push("Agent-S MEDIUM severity alert".into()); tags.push("alert-sev-medium".into()); }
+                        1 => { score += 90.0; reasons.push("ProVigil Scout HIGH severity alert".into()); tags.push("alert-sev-high".into()); }
+                        2 => { score += 75.0; reasons.push("ProVigil Scout MEDIUM severity alert".into()); tags.push("alert-sev-medium".into()); }
                         _ => { score += 20.0; tags.push("alert-sev-low".into()); }
                     }
                     if !alert.signature.is_empty() {

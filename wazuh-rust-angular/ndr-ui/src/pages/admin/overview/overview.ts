@@ -1,4 +1,4 @@
-import {
+﻿import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef,
   NgZone, OnDestroy, OnInit, ViewChild, ViewEncapsulation,
 } from '@angular/core';
@@ -452,7 +452,7 @@ export class Overview implements OnInit, AfterViewInit, OnDestroy {
     if (this.socLogFilter === 'ALL') return this.socEventLogs;
     if (this.socLogFilter === 'CRITICAL') return this.socEventLogs.filter(l => l.level === 'WARN' || l.level === 'SECURITY');
     if (this.socLogFilter === 'ENGINES') return this.socEventLogs.filter(l => l.source === 'ENGINE' || l.level === 'RAFT' || l.source === 'RAFT');
-    if (this.socLogFilter === 'INGEST') return this.socEventLogs.filter(l => l.level === 'INGEST' || l.source === 'CLICKHOUSE' || l.source === 'KAFKA' || l.source === 'PROBES' || l.source === 'AGENT-Z');
+    if (this.socLogFilter === 'INGEST') return this.socEventLogs.filter(l => l.level === 'INGEST' || l.source === 'CLICKHOUSE' || l.source === 'KAFKA' || l.source === 'PROBES' || l.source === 'PROVIGIL SENTRY');
     return this.socEventLogs;
   }
 
@@ -897,7 +897,7 @@ export class Overview implements OnInit, AfterViewInit, OnDestroy {
     this.pushSocLog('RAFT', 'RAFT', `Distributed consensus quorum achieved. Current leader: ${leader}.`);
     this.pushSocLog('INGEST', 'CLICKHOUSE', `ReplacingMergeTree active. Vectorized SIMD storage online.`);
     this.pushSocLog('OK', 'KAFKA', `Topic 'ndr-events' ${this.totalPartitions} partitions synchronized with ${this.kafkaData?.replication_factor || 1}x replication factor.`);
-    this.pushSocLog('SECURITY', 'AGENT-S', `Agent-S signature inspection active across all tenant ingress ports.`);
+    this.pushSocLog('SECURITY', 'PROVIGIL SCOUT', `ProVigil Scout signature inspection active across all tenant ingress ports.`);
   }
 
   startSocLogTicker() {
@@ -926,7 +926,7 @@ export class Overview implements OnInit, AfterViewInit, OnDestroy {
           this.pushSocLog('SECURITY', 'THREAT-INTEL', `${this.totalThreatIps} active malicious IOC endpoints synchronized in cache`);
           break;
         case 4:
-          this.pushSocLog('INGEST', 'AGENT-Z', `Agent-Z network flow analyzer active: ${(this.statsData.agent_z_events || 0).toLocaleString()} flows indexed`);
+          this.pushSocLog('INGEST', 'PROVIGIL SENTRY', `ProVigil Sentry network flow analyzer active: ${(this.statsData.agent_z_events || 0).toLocaleString()} flows indexed`);
           break;
         case 5:
           this.pushSocLog(

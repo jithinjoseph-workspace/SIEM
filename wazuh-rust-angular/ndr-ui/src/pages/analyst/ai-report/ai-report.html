@@ -1,4 +1,4 @@
-<div class="ar-page" id="ai-report-page">
+﻿<div class="ar-page" id="ai-report-page">
 
   <!-- ══ SCREEN: Top Action Bar ════════════════════════════════════════════ -->
   <div class="ar-topbar no-print">
@@ -373,13 +373,13 @@
 
         <div class="ar-kpi-card">
           <div class="ar-kpi-top">
-            <span class="ar-kpi-label">Agent-Z / Agent-S Split</span>
-            <span class="ar-kpi-info" title="Event volume contribution from Agent-Z vs Agent-S sensors">ⓘ</span>
+            <span class="ar-kpi-label">ProVigil Sentry / ProVigil Scout Split</span>
+            <span class="ar-kpi-info" title="Event volume contribution from ProVigil Sentry vs ProVigil Scout sensors">ⓘ</span>
           </div>
           <div class="ar-kpi-value" [class.kpi-na]="!kpiAgentZRatio()">
             {{ kpiAgentZRatio() ?? 'N/A' }}
           </div>
-          <div class="ar-kpi-formula">Agent-Z events / Agent-S events</div>
+          <div class="ar-kpi-formula">ProVigil Sentry events / ProVigil Scout events</div>
           <div class="ar-kpi-data">{{ stats()?.agent_z_events?.toLocaleString() ?? 0 }} / {{ stats()?.agent_s_events?.toLocaleString() ?? 0 }}</div>
         </div>
 

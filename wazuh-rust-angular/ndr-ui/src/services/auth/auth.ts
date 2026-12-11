@@ -247,10 +247,13 @@ export class AuthService implements OnDestroy {
     return this.analystHomeRoute();
   }
 
-  /** Where an analyst starts: the combined dashboard (NDR and SIEM tabs) when the client has NDR,
-   *  else the first SIEM page they may open. */
+  /** Where an analyst starts: the unified CMS Overview when NDR, SIEM, or EDR is licensed,
+   *  else the first SIEM/EDR page they may open. */
   analystHomeRoute(): string {
-    if (this.hasFeature('ndr') && this.hasPermission('dashboard')) return '/analyst/dashboard';
+    const canNdr  = this.hasFeature('ndr')  && this.hasPermission('dashboard');
+    const canSiem = this.hasFeature('siem') && this.hasPermission('siem-dashboard');
+    const canEdr  = this.hasFeature('edr');
+    if (canNdr || canSiem || canEdr) return '/analyst/dashboard';
     return this.siemHomeRoute();
   }
 

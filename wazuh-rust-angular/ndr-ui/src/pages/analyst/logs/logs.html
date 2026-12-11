@@ -1,4 +1,4 @@
-<div class="network-shell">
+﻿<div class="network-shell">
 
   <!-- ── Tabs ─────────────────────────── -->
   <div class="network-tabs-container">
@@ -22,7 +22,7 @@
       <div class="logs-header-left">
         <div class="eyebrow">Network Telemetry</div>
         <h2 class="logs-title">Network Logs</h2>
-        <p class="logs-subtitle">Deep packet inspection — Agent-Z &amp; Agent-S</p>
+        <p class="logs-subtitle">Deep packet inspection — ProVigil Sentry &amp; ProVigil Scout</p>
 
         <div class="logs-status-strip">
           <div class="status-box">
@@ -128,7 +128,7 @@
                [class]="getRowClass(log)">
             <span class="log-time">{{ log.ts }}</span>
             <span [class]="getSourceClass(log.source)">
-              {{ log.source === 'agent-z' ? 'AGENT-Z' : log.source === 'agent-s' ? 'AGENT-S' : (log.source || '-')?.toUpperCase() }}
+              {{ log.source === 'agent-z' ? 'PROVIGIL SENTRY' : log.source === 'agent-s' ? 'PROVIGIL SCOUT' : (log.source || '-')?.toUpperCase() }}
             </span>
             <span class="sensor-assign-pill" style="color: #ffffff; background: rgba(255, 255, 255, 0.15); padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; white-space: nowrap;">
               {{ log.sensor_name }}

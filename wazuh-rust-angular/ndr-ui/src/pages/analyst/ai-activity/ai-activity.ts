@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, OnInit, OnDestroy } from '@angular/core';
+﻿import { Component, computed, inject, signal, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -1327,7 +1327,7 @@ export class AiActivity implements OnInit, OnDestroy {
 
   /** Engines are shown by their product names: Suricata is agent-s, Zeek is agent-z. */
   agent(text: any): string {
-    return typeof text === 'string' ? text.replace(/suricata/gi, 'agent-s').replace(/zeek/gi, 'agent-z') : text;
+    return typeof text === 'string' ? text.replace(/suricata/gi, 'ProVigil Scout').replace(/zeek/gi, 'ProVigil Sentry') : text;
   }
 
   getAnalysisSnippet(rawText: string): string {

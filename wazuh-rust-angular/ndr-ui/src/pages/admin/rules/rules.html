@@ -1,10 +1,10 @@
-<div class="admin-panel rules-panel">
+﻿<div class="admin-panel rules-panel">
 
   <!-- Header -->
   <div class="panel-head">
     <div>
       <h3 class="rules-title">Rules Management</h3>
-      <p>SIGMA detection rules applied to Agent-Z and Agent-S events.</p>
+      <p>SIGMA detection rules applied to ProVigil Sentry and ProVigil Scout events.</p>
     </div>
     <div class="panel-actions">
       <button class="secondary-action" (click)="loadRules()">
@@ -94,7 +94,7 @@
     <div class="rules-form-row">
       <div class="form-field" style="flex:2">
         <label><span>Rule Title *</span></label>
-        <input [(ngModel)]="ruleForm.title" placeholder="e.g. Agent-S Alert Detection" />
+        <input [(ngModel)]="ruleForm.title" placeholder="e.g. ProVigil Scout Alert Detection" />
       </div>
       <div class="form-field" style="flex:1">
         <label><span>Severity</span></label>

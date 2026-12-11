@@ -1,4 +1,4 @@
-// NDR Engine — API Routes and Handlers
+﻿// NDR Engine — API Routes and Handlers
 // License: Apache-2.0
 
 use axum::response::IntoResponse;
@@ -1546,7 +1546,7 @@ pub async fn process_correlation_hit(state: &AppState, hit: CorrelationHit) {
                      src_ip       : {src_ip} ({src_scope})\n\
                      dst_ip       : {dst_ip} ({dst_scope})\n\
                      TLS SNI      : {tls_sni_display}\n\
-                     Agent-Z state: {zeek_conn_state}\n\
+                     ProVigil Sentry state: {zeek_conn_state}\n\
                      Risk tags    : [{tags_str}]\n\
                      Threat intel : {threat_intel}\n\
                      Sensitive cty: {sensitive_ctry}\n\
@@ -3908,6 +3908,69 @@ pub async fn update_global_smtp(
     }))
 }
 
+fn overview_layout_key(claims: &AuthClaims) -> String {
+    let user = if claims.sub.is_empty() { "default" } else { claims.sub.as_str() };
+    format!("overview_layout::{}", user)
+}
+
+// GET /api/overview-layout — current user's saved Overview CMS layout
+pub async fn get_overview_layout(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({ "status": "error", "message": "Unauthorized" })));
+    };
+    let key = overview_layout_key(&claims);
+    let settings = state.ch_storage.get_settings_by_tenant(&claims.tenant_id).await.unwrap_or_else(|_| json!({}));
+    let layout = settings
+        .get(&key)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or(Value::Null);
+    (axum::http::StatusCode::OK, Json(json!({ "status": "ok", "layout": layout })))
+}
+
+// PUT /api/overview-layout — save current user's Overview CMS layout
+pub async fn put_overview_layout(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(payload): Json<Value>,
+) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({ "status": "error", "message": "Unauthorized" })));
+    };
+    let layout = payload.get("layout").cloned().unwrap_or(payload);
+    if !layout.is_object() {
+        return (axum::http::StatusCode::BAD_REQUEST, Json(json!({ "status": "error", "message": "layout must be a JSON object" })));
+    }
+    let serialized = serde_json::to_string(&layout).unwrap_or_default();
+    if serialized.len() > 256 * 1024 {
+        return (axum::http::StatusCode::PAYLOAD_TOO_LARGE, Json(json!({ "status": "error", "message": "overview layout exceeds size limit" })));
+    }
+    let key = overview_layout_key(&claims);
+    match state.ch_storage.save_setting_by_tenant(&key, &serialized, &claims.tenant_id).await {
+        Ok(()) => (axum::http::StatusCode::OK, Json(json!({ "status": "ok", "layout": layout }))),
+        Err(e) => (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "status": "error", "message": e.to_string() }))),
+    }
+}
+
+// DELETE /api/overview-layout — clear user's custom Overview CMS layout
+pub async fn delete_overview_layout(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({ "status": "error", "message": "Unauthorized" })));
+    };
+    let key = overview_layout_key(&claims);
+    match state.ch_storage.save_setting_by_tenant(&key, "", &claims.tenant_id).await {
+        Ok(()) => (axum::http::StatusCode::OK, Json(json!({ "status": "ok" }))),
+        Err(e) => (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "status": "error", "message": e.to_string() }))),
+    }
+}
+
 // GET /api/settings/ai — super_admin only
 pub async fn get_ai_config(
     State(state): State<AppState>,
@@ -4131,8 +4194,8 @@ fn build_xlsx_report(
         ("Total Events",      report["summary"]["total_events"].as_u64().unwrap_or(0)),
         ("Total Hits",        scoped_hits_total),
         ("Events Last Hour",  report["summary"]["events_1h"].as_u64().unwrap_or(0)),
-        ("Agent-Z Events",    report["summary"]["agent_z_events"].as_u64().unwrap_or(0)),
-        ("Agent-S Events",    report["summary"]["agent_s_events"].as_u64().unwrap_or(0)),
+        ("ProVigil Sentry Events",    report["summary"]["agent_z_events"].as_u64().unwrap_or(0)),
+        ("ProVigil Scout Events",    report["summary"]["agent_s_events"].as_u64().unwrap_or(0)),
         ("Active Rules",      report["summary"]["active_rules"].as_u64().unwrap_or(0)),
     ];
     for (i, (metric, value)) in summary_rows.iter().enumerate() {
@@ -4158,7 +4221,7 @@ fn build_xlsx_report(
         "Source IP","Source Hostname","Src Country",
         "Dest IP","Dest Hostname","Dest Domain","Dst Country",
         "Severity","Score","Threat Intel","Corroborated","Corr. Status",
-        "Tags","Sigma Rules","Agent-S Rule","Sensor ID",
+        "Tags","Sigma Rules","ProVigil Scout Rule","Sensor ID",
     ];
     for (c, h) in alert_hdrs.iter().enumerate() {
         ws_alerts.write_with_format(0, c as u16, *h, &hdr_fmt).map_err(|e| e.to_string())?;
@@ -4423,8 +4486,8 @@ let rules = state.detection.read().await.get_rules();
             csv.push_str(&format!("Total Events,{}\n",   report["summary"]["total_events"]));
             csv.push_str(&format!("Total Hits,{}\n",     report["summary"]["total_hits"]));
             csv.push_str(&format!("Events Last Hour,{}\n", report["summary"]["events_1h"]));
-            csv.push_str(&format!("Agent-Z Events,{}\n", report["summary"]["agent_z_events"]));
-            csv.push_str(&format!("Agent-S Events,{}\n", report["summary"]["agent_s_events"]));
+            csv.push_str(&format!("ProVigil Sentry Events,{}\n", report["summary"]["agent_z_events"]));
+            csv.push_str(&format!("ProVigil Scout Events,{}\n", report["summary"]["agent_s_events"]));
             csv.push_str(&format!("Active Rules,{}\n\n", report["summary"]["active_rules"]));
 
             csv.push_str("CORRELATION HITS\n");
@@ -4432,7 +4495,7 @@ let rules = state.detection.read().await.get_rules();
                 Source IP,Source Hostname,Source Country,\
                 Dest IP,Dest Hostname,Dest Domain,Dest Country,\
                 Severity,Score,Threat Intel,Corroborated,Correlation Status,\
-                Tags,Sigma Rules,Agent-S Rule,Sensor ID\n");
+                Tags,Sigma Rules,ProVigil Scout Rule,Sensor ID\n");
             if let Some(arr) = report["recent_hits"].as_array() {
                 for h in arr {
                     let ts         = h["timestamp"].as_u64().unwrap_or(0);
@@ -4589,8 +4652,8 @@ tr:nth-child(even){{background:#f9f9f9}}
   <div class="card"><div class="val">{}</div><div class="lbl">Total Events</div></div>
   <div class="card"><div class="val">{}</div><div class="lbl">Hits</div></div>
   <div class="card"><div class="val">{}</div><div class="lbl">Active Rules</div></div>
-  <div class="card"><div class="val">{}</div><div class="lbl">Agent-Z Events</div></div>
-  <div class="card"><div class="val">{}</div><div class="lbl">Agent-S Events</div></div>
+  <div class="card"><div class="val">{}</div><div class="lbl">ProVigil Sentry Events</div></div>
+  <div class="card"><div class="val">{}</div><div class="lbl">ProVigil Scout Events</div></div>
   <div class="card"><div class="val">{}</div><div class="lbl">Events/Hour</div></div>
 </div>
 <h2>Recent Hits</h2>
@@ -9046,7 +9109,7 @@ pub async fn get_evidence_timeline(
                 }
                 "weird" => {
                     let name = raw["name"].as_str().unwrap_or("unknown anomaly");
-                    format!("Agent-Z anomaly: {}", name)
+                    format!("ProVigil Sentry anomaly: {}", name)
                 }
                 "quic" => {
                     let ver = raw["version"].as_str().unwrap_or("?");
@@ -9072,7 +9135,7 @@ pub async fn get_evidence_timeline(
         vec![]
     };
 
-    // Agent-S events for this CID — no UID, linked by community_id only.
+    // ProVigil Scout events for this CID — no UID, linked by community_id only.
     // Fetched separately and merged so the Connection Story shows Suricata alerts,
     // flow summaries, and DNS events alongside the Zeek UID-linked logs.
     #[derive(clickhouse::Row, serde::Deserialize)]
@@ -9098,7 +9161,7 @@ pub async fn get_evidence_timeline(
                 let sid  = raw["alert"]["signature_id"].as_u64().unwrap_or(0);
                 let sev  = raw["alert"]["severity"].as_u64().unwrap_or(3);
                 let slbl = match sev { 1 => "HIGH", 2 => "MEDIUM", _ => "LOW" };
-                format!("Agent-S alert: {} (SID {} — {})", sig, sid, slbl)
+                format!("ProVigil Scout alert: {} (SID {} — {})", sig, sid, slbl)
             }
             "dns" => {
                 // Suricata DNS raw: dns.type is "request"/"response",
@@ -9113,7 +9176,7 @@ pub async fn get_evidence_timeline(
                 let rcode = raw["dns"]["rcode"].as_str()
                     .or_else(|| raw["rcode_name"].as_str())
                     .unwrap_or("NOERROR");
-                format!("Agent-S DNS {}: {} → {}", qtype, name, rcode)
+                format!("ProVigil Scout DNS {}: {} → {}", qtype, name, rcode)
             }
             "flow" | "netflow" => {
                 let pkts  = raw["pkts_toserver"].as_u64()
@@ -9122,12 +9185,12 @@ pub async fn get_evidence_timeline(
                     .or_else(|| raw["bytes"].as_u64()).unwrap_or(0);
                 let app   = raw["app_proto"].as_str().unwrap_or("");
                 if app.is_empty() || app == "failed" {
-                    format!("Agent-S flow summary: {} pkts, {} bytes", pkts, bytes)
+                    format!("ProVigil Scout flow summary: {} pkts, {} bytes", pkts, bytes)
                 } else {
-                    format!("Agent-S flow summary: {} pkts, {} bytes ({})", pkts, bytes, app)
+                    format!("ProVigil Scout flow summary: {} pkts, {} bytes ({})", pkts, bytes, app)
                 }
             }
-            _ => format!("Agent-S {}", log_type),
+            _ => format!("ProVigil Scout {}", log_type),
         };
         json!({
             "time":        (r.ts as u64) * 1000,
@@ -9138,7 +9201,7 @@ pub async fn get_evidence_timeline(
         })
     }).collect();
 
-    // Merge Agent-Z (UID-linked) + Agent-S (CID-linked), sort by time
+    // Merge ProVigil Sentry (UID-linked) + ProVigil Scout (CID-linked), sort by time
     let mut uid_logs = uid_logs;
     uid_logs.extend(agent_s_logs);
     uid_logs.sort_by_key(|e| e["time"].as_u64().unwrap_or(0));

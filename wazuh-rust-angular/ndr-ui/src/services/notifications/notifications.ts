@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+﻿import { Injectable } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { Websocket } from '../websocket/websocket';
 import { ToastService } from '../toast/toast';
@@ -105,7 +105,7 @@ export class Notifications {
 
   private buildMessage(isThreatIntel: boolean, severity: string, tags: string[], sigmaHits: string[]): string {
     if (isThreatIntel) return 'Threat intelligence match detected';
-    const label = (sigmaHits[0] || tags[0] || '').replace(/suricata/gi, 'Agent-S').replace(/zeek/gi, 'Agent-Z');
+    const label = (sigmaHits[0] || tags[0] || '').replace(/suricata/gi, 'ProVigil Scout').replace(/zeek/gi, 'ProVigil Sentry');
     return label || `${severity} severity alert detected`;
   }
 

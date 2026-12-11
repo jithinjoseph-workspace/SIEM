@@ -1,4 +1,4 @@
-<div class="retro-page">
+﻿<div class="retro-page">
 
   <!-- ── PAGE HEADER ────────────────────────────────────────────────────── -->
   <div class="retro-header">
@@ -8,7 +8,7 @@
         THREAT HUNTING
       </div>
       <h1 class="retro-title">Retrospective Detection</h1>
-      <p class="retro-subtitle">Search historical alerts for any Agent-S or Agent-Z rule that has fired — pick from the list or type a keyword.</p>
+      <p class="retro-subtitle">Search historical alerts for any ProVigil Scout or ProVigil Sentry rule that has fired — pick from the list or type a keyword.</p>
     </div>
     <button class="btn-refresh" (click)="loadScans()" [disabled]="loading" [class.spinning]="loading">
       <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
@@ -74,14 +74,14 @@
                 }
               }
 
-              <!-- Section: All Sigma library (Agent-Z) -->
+              <!-- Section: All Sigma library (ProVigil Sentry) -->
               @if (filteredSigma.length > 0) {
-                <div class="retro-dropdown-section">SIGMA LIBRARY — AGENT-Z</div>
+                <div class="retro-dropdown-section">SIGMA LIBRARY — PROVIGIL SENTRY</div>
                 @for (rule of filteredSigma; track rule.id) {
                   <div class="retro-dropdown-item" (click)="selectRule(rule)">
                     <div class="retro-dropdown-row">
                       <span class="retro-dropdown-name">{{ rule.name }}</span>
-                      <span class="retro-engine-badge retro-engine-agentz">Agent-Z</span>
+                      <span class="retro-engine-badge retro-engine-agentz">ProVigil Sentry</span>
                     </div>
                     <span class="retro-dropdown-id">{{ rule.id }}</span>
                   </div>

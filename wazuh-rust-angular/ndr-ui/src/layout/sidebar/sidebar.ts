@@ -81,12 +81,13 @@ export class Sidebar implements OnInit, OnDestroy {
     const hasNdr = this.auth.hasFeature('ndr');
 
     const overviewItems: NavItem[] = [];
-    // Overview: one page, NDR's overview then the SIEM overview (each when licensed); a SIEM-only
-    // client's Overview is the SIEM overview page
+    // Unified CMS Overview supports NDR, SIEM, EDR, and any combination
+    const overviewHasNdr = hasNdr && has('dashboard');
     const overviewHasSiem = this.auth.hasFeature('siem') && has('siem-dashboard');
-    if (hasNdr && (has('dashboard') || overviewHasSiem)) overviewItems.push({ label: 'Overview', route: '/analyst/dashboard', icon: LayoutDashboard, permission: 'dashboard' });
-    else if (overviewHasSiem) overviewItems.push({ label: 'Overview', route: '/analyst/siem-classic/console/overview', icon: LayoutDashboard, permission: 'siem-dashboard' });
-    if (overviewItems.length) overviewItems.push({ label: 'My Dashboards', route: '/analyst/dashboards', icon: LayoutGrid });
+    const overviewHasEdr = this.auth.hasFeature('edr');
+    if (overviewHasNdr || overviewHasSiem || overviewHasEdr) {
+      overviewItems.push({ label: 'Overview', route: '/analyst/dashboard', icon: LayoutDashboard });
+    }
     if (overviewItems.length && has('executive')) overviewItems.push({ label: 'Executive & Access', route: '/analyst/reports-center', icon: FileBarChart, permission: 'executive' });
     if (overviewItems.length) overviewItems.push({ label: 'Integrations', route: '/analyst/integrations', icon: Plug });
 

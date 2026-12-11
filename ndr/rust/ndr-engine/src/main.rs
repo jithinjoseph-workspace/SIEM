@@ -973,6 +973,10 @@ if role.full_platform() {
         .route("/api/sensor/checkin",   post(api::sensor_checkin))
         .route("/api/sensors/assign",   post(api::assign_sensor_to_user).delete(api::remove_sensor_from_user))
         .route("/api/sensors/assignments", get(api::list_sensor_assignments))
+        .route("/api/overview-layout",
+            get(api::get_overview_layout)
+            .put(api::put_overview_layout)
+            .delete(api::delete_overview_layout))
         .route("/api/ingest",           post(api::ingest_events))
         .route("/api/sensor/command",   get(api::get_sensor_command_api))
         .route("/api/sensor/control",   post(api::sensor_control_api))

@@ -109,6 +109,16 @@ logons): Windows' forwarding client stays stuck after its collector was away. De
 - `install-collector.ps1` warns when the collector's address comes from DHCP; the appliance setup
   defaults to a fixed address; `COLLECTOR.md` says fixed address, DNS name, two collectors.
 
+Resolved the same day, in order: (1) the PC had no hosts line and found the collector through the
+router's DHCP names, lost once the collector had a fixed address (Forwarding/Operational 105,
+"verify the computer name"); a hosts line fixed it. (2) The PC had dropped its subscriptions after
+about 12 hours without the collector (103 "unsubscribed") and, signed in again (104), took none up
+until the collector's Windows Event Collector service restarted; then Active at once. (3) The
+collector's agent sent to the ProVigil server's old DHCP address (refused all day, events kept in
+its offline buffer); pointed at the new one, the backlog arrived (504 → 28,392 events). Lessons:
+the ProVigil server needs a fixed address or a DNS name as much as the collector; the forwarding
+check does not cover (2), which needs the collector side: open.
+
 ## 1. Goal
 
 A customer imports one ready-made virtual machine (OVA) at each site, answers a first-boot

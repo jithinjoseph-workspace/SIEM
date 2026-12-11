@@ -3,11 +3,12 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAngularModule,
-  X, LayoutTemplate, Layers, Plus, Lock, Check, Sparkles, RotateCcw, Eye, EyeOff, ArrowUp, ArrowDown, SlidersHorizontal, Database
+  X, LayoutTemplate, Layers, Plus, Lock, Check, Sparkles, RotateCcw, Eye, EyeOff, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, SlidersHorizontal, Database
 } from 'lucide-angular';
 import {
   CustomQueryConfig,
   OVERVIEW_TEMPLATES,
+  OVERVIEW_WIDGET_REGISTRY,
   OverviewLayoutService,
   OverviewTemplateId,
   OverviewTemplateMeta,
@@ -196,7 +197,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
                 </div>
                 <div class="target-row">
                   <label>Target Section:</label>
-                  <select [(ngModel)]="targetSectionId" class="cms-select">
+                  <select [ngModel]="targetSectionId()" (ngModelChange)="targetSectionId.set($event)" class="cms-select">
                     @for (sec of workingLayout().sections; track sec.id) {
                       <option [value]="sec.id">{{ sec.title }}</option>
                     }
@@ -212,14 +213,62 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
                         </div>
                         <p>{{ w.description }}</p>
                       </div>
-                      <button type="button" class="btn-primary sm" (click)="addBuiltInWidget(w.key)">
-                        <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Add
-                      </button>
+                      @if (isWidgetAdded(w.key)) {
+                        <button type="button" class="btn-added sm" (click)="addBuiltInWidget(w.key)" title="Added to this section (click to add another)">
+                          <lucide-icon [name]="CheckIcon" class="w-3.5 h-3.5"></lucide-icon> Added
+                        </button>
+                      } @else {
+                        <button type="button" class="btn-primary sm" (click)="addBuiltInWidget(w.key)">
+                          <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Add
+                        </button>
+                      }
                     </div>
                   }
                 </div>
               </div>
             </div>
+
+            <!-- Live Section Layout Preview -->
+            @if (targetSection(); as previewSec) {
+              <div class="cms-box preview-box">
+                <div class="cms-box-head">
+                  <div>
+                    <h4>Live Section Preview — {{ previewSec.title }}</h4>
+                    <span class="panel-note">Updates immediately as you add, reorder, or remove widgets (12-column grid)</span>
+                  </div>
+                  <span class="sec-count">{{ previewSec.widgets.length }} widgets</span>
+                </div>
+                <div class="live-preview-grid">
+                  @for (pw of previewSec.widgets; track pw.instanceId; let pIdx = $index) {
+                    <div
+                      class="live-preview-item"
+                      [class.just-added]="lastAddedKey() === pw.widgetKey"
+                      [attr.data-svc]="getWidgetService(pw.widgetKey)"
+                      [style.grid-column]="'span ' + pw.colSpan">
+                      <div class="lp-top">
+                        <span class="lp-title" [title]="pw.customQueryConfig?.title || getWidgetTitle(pw.widgetKey)">
+                          {{ pw.customQueryConfig?.title || getWidgetTitle(pw.widgetKey) }}
+                        </span>
+                        <span class="lp-span">{{ pw.colSpan }}c</span>
+                      </div>
+                      <div class="lp-actions">
+                        <button type="button" (click)="layoutService.reorderWidgets(previewSec.id, pIdx, pIdx - 1)" [disabled]="pIdx === 0" title="Move left">
+                          <lucide-icon [name]="LeftIcon" class="w-3 h-3"></lucide-icon>
+                        </button>
+                        <button type="button" (click)="layoutService.reorderWidgets(previewSec.id, pIdx, pIdx + 1)" [disabled]="pIdx === previewSec.widgets.length - 1" title="Move right">
+                          <lucide-icon [name]="RightIcon" class="w-3 h-3"></lucide-icon>
+                        </button>
+                        <button type="button" class="lp-remove" (click)="layoutService.removeWidget(previewSec.id, pw.instanceId)" title="Remove widget">
+                          <lucide-icon [name]="XIcon" class="w-3 h-3"></lucide-icon>
+                        </button>
+                      </div>
+                    </div>
+                  } @empty {
+                    <div class="lp-empty">No widgets in this section yet. Click <strong>+ Add</strong> above to preview them here.</div>
+                  }
+                </div>
+              </div>
+            }
           }
 
           @if (activeTab() === 'custom') {
@@ -235,7 +284,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
                 </label>
                 <label>
                   <span>Target Section</span>
-                  <select [(ngModel)]="targetSectionId" class="cms-select">
+                  <select [ngModel]="targetSectionId()" (ngModelChange)="targetSectionId.set($event)" class="cms-select">
                     @for (sec of workingLayout().sections; track sec.id) {
                       <option [value]="sec.id">{{ sec.title }}</option>
                     }
@@ -458,7 +507,40 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       background: #16a34a; color: #ffffff; border: 1px solid #22c55e;
     }
     .btn-primary:hover:not(:disabled) { background: #15803d; }
-    .btn-primary.sm, .btn-ghost.sm { padding: 6px 10px; font-size: 11px; }
+    .btn-primary.sm, .btn-ghost.sm, .btn-added.sm { padding: 6px 10px; font-size: 11px; }
+    .btn-added {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      border-radius: 8px; font-weight: 700; cursor: pointer;
+      background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45);
+      transition: background 150ms ease;
+    }
+    .btn-added:hover { background: rgba(34, 197, 94, 0.24); }
+    .preview-box { background: rgba(2, 6, 23, 0.72); border-color: rgba(56, 189, 248, 0.22); }
+    .live-preview-grid {
+      display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px;
+      padding: 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.55);
+      border: 1px dashed rgba(148, 163, 184, 0.2);
+    }
+    .live-preview-item {
+      padding: 8px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.28); display: flex; flex-direction: column; gap: 6px; min-width: 0;
+    }
+    .live-preview-item[data-svc='ndr'] { border-color: rgba(34, 197, 94, 0.4); }
+    .live-preview-item[data-svc='siem'] { border-color: rgba(6, 182, 212, 0.4); }
+    .live-preview-item[data-svc='edr'] { border-color: rgba(168, 85, 247, 0.45); }
+    .live-preview-item[data-svc='xdr'] { border-color: rgba(245, 158, 11, 0.45); }
+    .live-preview-item.just-added { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45); }
+    .lp-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .lp-title { font-size: 11px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lp-span { font-family: var(--font-mono); font-size: 10px; color: #7dd3fc; flex-shrink: 0; }
+    .lp-actions { display: flex; align-items: center; gap: 4px; }
+    .lp-actions button {
+      padding: 2px 5px; border-radius: 4px; border: 1px solid rgba(148, 163, 184, 0.22);
+      background: transparent; color: #cbd5e1; cursor: pointer;
+    }
+    .lp-actions button:disabled { opacity: 0.3; cursor: not-allowed; }
+    .lp-actions .lp-remove { margin-left: auto; color: #fda4af; border-color: rgba(244, 63, 94, 0.3); }
+    .lp-empty { grid-column: 1 / -1; text-align: center; font-size: 12px; color: #64748b; padding: 14px; }
     .btn-ghost {
       background: rgba(15, 23, 42, 0.8); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);
     }
@@ -487,11 +569,15 @@ export class OverviewSettingsModalComponent {
   EyeOffIcon = EyeOff;
   UpIcon = ArrowUp;
   DownIcon = ArrowDown;
+  LeftIcon = ArrowLeft;
+  RightIcon = ArrowRight;
 
   activeTab = signal<'templates' | 'widgets' | 'custom'>('templates');
   widgetFilter = signal<'all' | 'ndr' | 'siem' | 'edr'>('all');
   newSectionTitle = '';
-  targetSectionId = '';
+  targetSectionId = signal('');
+  lastAddedKey = signal<OverviewWidgetKey | null>(null);
+  private addedTimer?: ReturnType<typeof setTimeout>;
 
   customDraft: CustomQueryConfig = {
     title: '',
@@ -511,6 +597,17 @@ export class OverviewSettingsModalComponent {
   readonly workingLayout = computed(() => this.layoutService.activeLayout());
   readonly activeTemplateId = computed(() => this.workingLayout().templateId);
 
+  readonly targetSection = computed(() => {
+    const id = this.targetSectionId();
+    const secs = this.workingLayout().sections;
+    return secs.find((s) => s.id === id) ?? secs[0] ?? null;
+  });
+
+  readonly targetWidgetKeys = computed(() => {
+    const sec = this.targetSection();
+    return new Set<OverviewWidgetKey>(sec ? sec.widgets.map((w) => w.widgetKey) : []);
+  });
+
   readonly filteredCatalog = computed(() => {
     const f = this.widgetFilter();
     return this.layoutService.availableWidgets().filter((w) => {
@@ -523,7 +620,19 @@ export class OverviewSettingsModalComponent {
     this.activeTab.set(this.initialTab());
     this.layoutService.enterEditMode();
     const firstSec = this.workingLayout().sections[0];
-    if (firstSec) this.targetSectionId = firstSec.id;
+    if (firstSec) this.targetSectionId.set(firstSec.id);
+  }
+
+  isWidgetAdded(key: OverviewWidgetKey): boolean {
+    return this.lastAddedKey() === key || this.targetWidgetKeys().has(key);
+  }
+
+  getWidgetTitle(key: OverviewWidgetKey): string {
+    return OVERVIEW_WIDGET_REGISTRY[key]?.title || key;
+  }
+
+  getWidgetService(key: OverviewWidgetKey): string {
+    return OVERVIEW_WIDGET_REGISTRY[key]?.service || 'xdr';
   }
 
   fieldsForSource(): string[] {
@@ -540,7 +649,7 @@ export class OverviewSettingsModalComponent {
   applyAndCustomize(tpl: OverviewTemplateMeta): void {
     this.layoutService.applyTemplate(tpl.id, false);
     const firstSec = this.workingLayout().sections[0];
-    if (firstSec) this.targetSectionId = firstSec.id;
+    if (firstSec) this.targetSectionId.set(firstSec.id);
     this.startVisualEdit.emit();
   }
 
@@ -552,18 +661,21 @@ export class OverviewSettingsModalComponent {
   createSection(): void {
     if (!this.newSectionTitle.trim()) return;
     const id = this.layoutService.addSection(this.newSectionTitle.trim(), 'xdr');
-    this.targetSectionId = id;
+    this.targetSectionId.set(id);
     this.newSectionTitle = '';
   }
 
   addBuiltInWidget(key: OverviewWidgetKey): void {
-    const secId = this.targetSectionId || this.workingLayout().sections[0]?.id;
+    const secId = this.targetSectionId() || this.workingLayout().sections[0]?.id;
     if (!secId) return;
     this.layoutService.addWidget(secId, key);
+    this.lastAddedKey.set(key);
+    if (this.addedTimer) clearTimeout(this.addedTimer);
+    this.addedTimer = setTimeout(() => this.lastAddedKey.set(null), 2000);
   }
 
   addCustomQueryWidget(): void {
-    const secId = this.targetSectionId || this.workingLayout().sections[0]?.id;
+    const secId = this.targetSectionId() || this.workingLayout().sections[0]?.id;
     if (!secId) return;
     const title = this.customDraft.title.trim() || `${this.customDraft.source.toUpperCase()} ${this.customDraft.kind}`;
     this.layoutService.addWidget(secId, 'custom.query', { ...this.customDraft, title });
@@ -574,7 +686,7 @@ export class OverviewSettingsModalComponent {
   resetDefault(): void {
     this.layoutService.resetToRecommendedDefault();
     const firstSec = this.workingLayout().sections[0];
-    if (firstSec) this.targetSectionId = firstSec.id;
+    if (firstSec) this.targetSectionId.set(firstSec.id);
   }
 
   enterVisualEditor(): void {

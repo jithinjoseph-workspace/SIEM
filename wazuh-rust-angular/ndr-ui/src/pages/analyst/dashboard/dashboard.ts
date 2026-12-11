@@ -1,6 +1,5 @@
 import { Component, OnInit, OnDestroy, ElementRef, HostListener, signal, computed, effect, untracked, viewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { Api } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
 import { ConfigService } from '../../../services/config/config.service';
@@ -18,7 +17,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import {
   LucideAngularModule,
   TrendingUp, TriangleAlert, Shield, Activity, ArrowUpRight, RefreshCw, Bot, X, ChevronRight, Zap, Map, Network,
-  Settings, SlidersHorizontal, GripVertical, Plus, Trash2, ArrowUp, ArrowDown, Check, RotateCcw, LayoutTemplate
+  Settings, SlidersHorizontal, GripVertical, Plus, Trash2, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Check, RotateCcw, LayoutTemplate
 } from 'lucide-angular';
 import { Router } from '@angular/router';
 import * as d3 from 'd3';
@@ -34,7 +33,6 @@ import { reportRxjsError } from '../../../services/error-reporter/error-reporter
   standalone: true,
   imports: [
     CommonModule,
-    DragDropModule,
     LucideAngularModule,
     ThreatMap,
     SiemWidgetComponent,
@@ -95,6 +93,8 @@ export class Dashboard implements OnInit, OnDestroy {
   TrashIcon = Trash2;
   UpIcon = ArrowUp;
   DownIcon = ArrowDown;
+  LeftIcon = ArrowLeft;
+  RightIcon = ArrowRight;
   CheckIcon = Check;
   ResetIcon = RotateCcw;
   TemplateIcon = LayoutTemplate;
@@ -104,6 +104,8 @@ export class Dashboard implements OnInit, OnDestroy {
   settingsModalTab = signal<'templates' | 'widgets' | 'custom'>('templates');
   cmsNotice = signal<string | null>(null);
   resizingId = signal<string | null>(null);
+  dragState = signal<{ sectionId: string; index: number; instanceId: string } | null>(null);
+  dropTarget = signal<{ sectionId: string; index: number } | null>(null);
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private chartResizeObserver?: ResizeObserver;
 
@@ -1037,13 +1039,67 @@ export class Dashboard implements OnInit, OnDestroy {
     this.noticeTimer = setTimeout(() => this.cmsNotice.set(null), 3500);
   }
 
-  onWidgetDrop(targetSectionId: string, event: CdkDragDrop<OverviewWidgetInstance[]>): void {
-    if (event.previousContainer === event.container) {
-      this.layoutService.reorderWidgets(targetSectionId, event.previousIndex, event.currentIndex);
-    } else {
-      const fromSectionId = event.previousContainer.id;
-      this.layoutService.moveWidgetBetweenSections(fromSectionId, targetSectionId, event.previousIndex, event.currentIndex);
+  onWidgetDragStart(event: DragEvent, sectionId: string, index: number, instanceId: string): void {
+    if (!this.layoutService.isEditMode() || this.resizingId()) {
+      event.preventDefault();
+      return;
     }
+    this.dragState.set({ sectionId, index, instanceId });
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', instanceId);
+    }
+  }
+
+  onWidgetDragOver(event: DragEvent, targetSectionId: string, targetIndex: number): void {
+    if (!this.dragState()) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+    const cur = this.dropTarget();
+    if (!cur || cur.sectionId !== targetSectionId || cur.index !== targetIndex) {
+      this.dropTarget.set({ sectionId: targetSectionId, index: targetIndex });
+    }
+  }
+
+  onWidgetDropOnItem(event: DragEvent, targetSectionId: string, targetIndex: number): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const dragged = this.dragState();
+    this.dragState.set(null);
+    this.dropTarget.set(null);
+    if (!dragged) return;
+
+    if (dragged.sectionId === targetSectionId) {
+      this.layoutService.reorderWidgets(targetSectionId, dragged.index, targetIndex);
+    } else {
+      this.layoutService.moveWidgetBetweenSections(dragged.sectionId, targetSectionId, dragged.index, targetIndex);
+    }
+  }
+
+  onSectionDrop(event: DragEvent, targetSectionId: string, fallbackIndex: number): void {
+    event.preventDefault();
+    const dragged = this.dragState();
+    this.dragState.set(null);
+    this.dropTarget.set(null);
+    if (!dragged) return;
+
+    if (dragged.sectionId === targetSectionId) {
+      const targetIdx = Math.max(0, fallbackIndex - 1);
+      this.layoutService.reorderWidgets(targetSectionId, dragged.index, targetIdx);
+    } else {
+      this.layoutService.moveWidgetBetweenSections(dragged.sectionId, targetSectionId, dragged.index, fallbackIndex);
+    }
+  }
+
+  onWidgetDragEnd(): void {
+    this.dragState.set(null);
+    this.dropTarget.set(null);
+  }
+
+  moveWidgetStep(sectionId: string, index: number, delta: -1 | 1): void {
+    this.layoutService.reorderWidgets(sectionId, index, index + delta);
   }
 
   startResize(event: PointerEvent, sectionId: string, widget: OverviewWidgetInstance, gridEl: HTMLElement): void {

@@ -125,4 +125,23 @@ describe('Dashboard (Unified CMS Overview)', () => {
     expect(savedKpi.colSpan).toBe(6);
     expect(component.cmsNotice()).toContain('saved');
   });
+
+  it('reorders widgets via drag-and-drop and step buttons', () => {
+    component.layoutService.enterEditMode();
+    const sec = component.layoutService.activeLayout().sections[0];
+    const firstId = sec.widgets[0].instanceId;
+    const secondId = sec.widgets[1].instanceId;
+
+    const dragEv = { preventDefault: () => {}, stopPropagation: () => {}, dataTransfer: { effectAllowed: '', setData: () => {} } } as unknown as DragEvent;
+    component.onWidgetDragStart(dragEv, sec.id, 0, firstId);
+    component.onWidgetDropOnItem(dragEv, sec.id, 1);
+
+    const afterDrop = component.layoutService.activeLayout().sections[0].widgets;
+    expect(afterDrop[0].instanceId).toBe(secondId);
+    expect(afterDrop[1].instanceId).toBe(firstId);
+
+    component.moveWidgetStep(sec.id, 1, -1);
+    const afterStep = component.layoutService.activeLayout().sections[0].widgets;
+    expect(afterStep[0].instanceId).toBe(firstId);
+  });
 });

@@ -130,7 +130,7 @@
   }
 
   <!-- CMS Sections & 12-Column Drag/Resize Grid -->
-  <div class="cms-sections-stack" cdkDropListGroup>
+  <div class="cms-sections-stack">
     @for (sec of layoutService.activeLayout().sections; track sec.id; let secIdx = $index) {
       @if (sec.visible) {
         <div class="cms-section" [class.editing]="layoutService.isEditMode()">
@@ -157,19 +157,21 @@
           <div
             #gridEl
             class="cms-widgets-grid"
-            cdkDropList
             [id]="sec.id"
-            cdkDropListOrientation="mixed"
-            [cdkDropListData]="sec.widgets"
-            [cdkDropListDisabled]="!layoutService.isEditMode()"
-            (cdkDropListDropped)="onWidgetDrop(sec.id, $event)">
+            (dragover)="layoutService.isEditMode() && $event.preventDefault()"
+            (drop)="onSectionDrop($event, sec.id, sec.widgets.length)">
 
-            @for (w of sec.widgets; track w.instanceId) {
+            @for (w of sec.widgets; track w.instanceId; let wIdx = $index) {
               <div
                 class="cms-widget-slot"
-                cdkDrag
-                [cdkDragDisabled]="!layoutService.isEditMode()"
+                [attr.draggable]="layoutService.isEditMode() && !resizingId()"
+                (dragstart)="onWidgetDragStart($event, sec.id, wIdx, w.instanceId)"
+                (dragover)="onWidgetDragOver($event, sec.id, wIdx)"
+                (drop)="onWidgetDropOnItem($event, sec.id, wIdx)"
+                (dragend)="onWidgetDragEnd()"
                 [class.editing]="layoutService.isEditMode()"
+                [class.is-dragging]="dragState()?.instanceId === w.instanceId"
+                [class.is-drop-target]="dropTarget()?.sectionId === sec.id && dropTarget()?.index === wIdx && dragState()?.instanceId !== w.instanceId"
                 [class.resizing]="resizingId() === w.instanceId"
                 [style.--col-span]="w.colSpan"
                 [attr.data-row-span]="w.rowSpan">
@@ -177,10 +179,18 @@
                 <!-- Edit Mode Overlay Header -->
                 @if (layoutService.isEditMode()) {
                   <div class="cms-widget-toolbar">
-                    <span class="cms-drag-handle" cdkDragHandle title="Drag to reorder">
+                    <span class="cms-drag-handle" title="Drag card to reorder">
                       <lucide-icon [name]="GripIcon" class="w-3.5 h-3.5"></lucide-icon>
                     </span>
                     <span class="cms-widget-label">{{ w.customQueryConfig?.title || getWidgetTitle(w.widgetKey) }}</span>
+                    <div class="cms-move-btns">
+                      <button type="button" (click)="moveWidgetStep(sec.id, wIdx, -1)" [disabled]="wIdx === 0" title="Move earlier">
+                        <lucide-icon [name]="LeftIcon" class="w-3 h-3"></lucide-icon>
+                      </button>
+                      <button type="button" (click)="moveWidgetStep(sec.id, wIdx, 1)" [disabled]="wIdx === sec.widgets.length - 1" title="Move later">
+                        <lucide-icon [name]="RightIcon" class="w-3 h-3"></lucide-icon>
+                      </button>
+                    </div>
                     <div class="cms-size-pills">
                       @if (getWidgetMinCol(w.widgetKey) <= 3) {
                         <button type="button" [class.active]="w.colSpan === 3" (click)="setQuickSize(sec.id, w, 3)">S</button>

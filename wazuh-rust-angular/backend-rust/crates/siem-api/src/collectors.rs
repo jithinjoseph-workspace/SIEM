@@ -29,17 +29,54 @@ pub fn split(id: &str) -> Option<(&str, &str)> {
     id.strip_prefix(COLLECTED_PREFIX)?.split_once('-')
 }
 
-/// Collectors and their sources from the client's entries, at `now_ms`.
-// shortcut: a collector shows once its first computer has sent through it, and without its own
-// events per second or backlog (the agent does not report them yet); add them to its keepalive
-// when the page needs them
-pub fn build(rows: &[Row], now_ms: i64) -> Value {
+/// A Windows collector's last forwarding state: when it came (ms) and its rows (provigil-agent
+/// `wef_status.rs`: subscription, computer, state, last_error, message, heartbeat).
+pub type WefStatus = (i64, Vec<Value>);
+
+/// Collector agent id (without leading zeros) -> its last forwarding state.
+// shortcut: kept in memory; after a restart the page has it again within 5 minutes (the agent's
+// interval); store it in ClickHouse if its history is wanted
+fn wef() -> &'static std::sync::Mutex<std::collections::HashMap<String, WefStatus>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, WefStatus>>> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+fn id_key(id: &str) -> String {
+    id.parse::<u32>().map(|n| n.to_string()).unwrap_or_else(|_| id.to_string())
+}
+
+/// A collector's `wef_status` event (`gateway_api.rs`), at most 20,000 rows kept.
+pub fn record_wef_status(collector: &str, ev: &Value) {
+    let rows: Vec<Value> = ev["sources"].as_array().map(|a| a.iter().take(20_000).cloned().collect()).unwrap_or_default();
+    wef().lock().unwrap().insert(id_key(collector), (chrono::Utc::now().timestamp_millis(), rows));
+}
+
+/// The forwarding state of `name` in `rows`: the worst of its subscriptions (an error first). A
+/// name matches in full or by its first label (`pc-1` and `pc-1.corp.local`), case ignored.
+fn forwarding_of<'a>(rows: &'a [Value], name: &str) -> Option<&'a Value> {
+    let short = |s: &str| s.split('.').next().unwrap_or(s).to_ascii_lowercase();
+    let (full, first) = (name.to_ascii_lowercase(), short(name));
+    rows.iter()
+        .filter(|r| r["computer"].as_str().is_some_and(|c| c.eq_ignore_ascii_case(&full) || short(c) == first))
+        .max_by_key(|r| (r["last_error"].as_i64().unwrap_or(0) != 0, r["state"] != "Active"))
+}
+
+/// Collectors and their sources from the client's entries, at `now_ms`; `wef` per collector id
+/// (as `id_key` gives it) adds each computer's forwarding state and lists computers that reach
+/// the collector but send nothing.
+// shortcut: no events per second or backlog of the collector itself (the agent does not report
+// them yet); add them to its keepalive when the page needs them
+pub fn build(rows: &[Row], now_ms: i64, wef: &std::collections::HashMap<String, WefStatus>) -> Value {
     let by_id: BTreeMap<&str, &Row> = rows.iter().map(|r| (r.0.as_str(), r)).collect();
     let mut sources: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
     for r in rows {
         if let Some((collector, _)) = split(&r.0) {
             sources.entry(collector).or_default().push(r);
         }
+    }
+    // a Windows collector whose computers all fail has no collected entry yet, only its state
+    for r in rows.iter().filter(|r| !r.0.starts_with(COLLECTED_PREFIX) && wef.get(&id_key(&r.0)).is_some_and(|w| !w.1.is_empty())) {
+        sources.entry(r.0.as_str()).or_default();
     }
     let age = |ms: i64| (now_ms - ms).max(0) / 1000;
     let collectors: Vec<Value> = sources
@@ -49,7 +86,27 @@ pub fn build(rows: &[Row], now_ms: i64) -> Value {
             let own = by_id.get(cid);
             let silent = list.iter().filter(|r| age(r.5) > SILENT_SOURCE_SECS).count();
             let active_hour = list.iter().filter(|r| age(r.5) <= 3600).count();
+            let state = wef.get(&id_key(cid));
+            let st_rows = state.map(|s| s.1.as_slice()).unwrap_or_default();
+            // computers that reach the collector but have no entry: nothing of theirs arrived
+            let mut waiting: BTreeMap<String, &Value> = BTreeMap::new();
+            for r in st_rows {
+                let c = r["computer"].as_str().unwrap_or_default();
+                if !c.is_empty() && !list.iter().any(|l| forwarding_of(std::slice::from_ref(r), &l.1).is_some()) {
+                    let e = waiting.entry(c.to_ascii_lowercase()).or_insert(r);
+                    if r["last_error"].as_i64().unwrap_or(0) != 0 {
+                        *e = r;
+                    }
+                }
+            }
+            let failing = list.iter().filter(|l| forwarding_of(st_rows, &l.1).is_some_and(|f| f["last_error"].as_i64().unwrap_or(0) != 0)).count()
+                + waiting.values().filter(|r| r["last_error"].as_i64().unwrap_or(0) != 0).count();
             json!({
+                "forwarding_read_ms": state.map(|s| s.0),
+                "failing": failing,
+                "waiting": waiting.values().map(|r| json!({
+                    "computer": r["computer"], "state": r["state"], "last_error": r["last_error"], "message": r["message"],
+                })).collect::<Vec<_>>(),
                 "id": cid,
                 "name": own.map(|r| r.1.as_str()).unwrap_or(cid),
                 "ip": own.map(|r| r.2.as_str()).unwrap_or(""),
@@ -60,10 +117,11 @@ pub fn build(rows: &[Row], now_ms: i64) -> Value {
                 "sources": list.len(),
                 "active_last_hour": active_hour,
                 "silent": silent,
-                "kind": if list.iter().any(|r| r.3.starts_with("Windows")) { "windows" } else { "linux" },
+                "kind": if !st_rows.is_empty() || list.iter().any(|r| r.3.starts_with("Windows")) { "windows" } else { "linux" },
                 "items": list.iter().map(|r| json!({
                     "id": r.0, "name": r.1, "ip": r.2, "os": r.3, "last_event_ms": r.5,
                     "silent": age(r.5) > SILENT_SOURCE_SECS,
+                    "forwarding": forwarding_of(st_rows, &r.1).map(|f| json!({ "state": f["state"], "last_error": f["last_error"], "message": f["message"], "heartbeat": f["heartbeat"] })),
                 })).collect::<Vec<_>>(),
             })
         })
@@ -92,7 +150,8 @@ pub async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthC
         }
     }
     let rows: Vec<Row> = rows.into_values().collect();
-    let mut v = build(&rows, chrono::Utc::now().timestamp_millis());
+    let states = wef().lock().unwrap().clone();
+    let mut v = build(&rows, chrono::Utc::now().timestamp_millis(), &states);
     // the Linux collector's first-boot screen pins the CA after the admin compares this
     v["ca_sha256"] = json!(crate::agent_tls::ca_pem().and_then(ca_fingerprint));
     Json(v).into_response()
@@ -127,7 +186,7 @@ mod tests {
             row("fwd-077-fw-01", "fw-01", "Network Appliance (Syslog)", now - 1000),
             row("001", "laptop", "Windows 11", now),
         ];
-        let v = build(&rows, now);
+        let v = build(&rows, now, &Default::default());
         let c = v["collectors"].as_array().unwrap();
         assert_eq!(c.len(), 2, "an agent without collected entries is not a collector");
         assert_eq!((c[0]["name"].as_str(), c[0]["sources"].as_u64(), c[0]["silent"].as_u64(), c[0]["online"].as_bool()), (Some("wec01"), Some(2), Some(1), Some(true)));
@@ -137,6 +196,31 @@ mod tests {
         assert_eq!((c[1]["kind"].as_str(), c[1]["online"].as_bool()), (Some("linux"), Some(false)));
         assert_eq!(split("fwd-042-pc-1.corp.local"), Some(("042", "pc-1.corp.local")));
         assert_eq!(split("042"), None);
+    }
+
+    #[test]
+    fn forwarding_state_per_computer_and_waiting_ones() {
+        let now = 100 * 86_400_000;
+        let rows = vec![
+            row("042", "wec01", "Windows Server 2022", now),
+            row("fwd-042-pc-1.corp.local", "PC-1.corp.local", "Windows (collected)", now),
+            row("043", "wec02", "Windows Server 2022", now),
+            row("001", "laptop", "Windows 11", now),
+        ];
+        let st = |c: &str, state: &str, err: i64| json!({ "subscription": "ProVigil-Security", "computer": c, "state": state, "last_error": err, "message": if err != 0 { "Access is denied." } else { "" }, "heartbeat": "" });
+        let mut wef = std::collections::HashMap::new();
+        // the short name in the state, the full name in the entry: one computer; pc-9 never sent
+        wef.insert("42".to_string(), (now, vec![st("PC-1", "Active", 0), st("pc-9", "Inactive", 5)]));
+        // every computer of wec02 fails: wec02 shows all the same
+        wef.insert("43".to_string(), (now, vec![st("pc-20", "Trying", 5)]));
+        // another client's collector id is never looked at: only this client's rows are
+        wef.insert("99".to_string(), (now, vec![st("x", "Active", 0)]));
+        let v = build(&rows, now, &wef);
+        let c = v["collectors"].as_array().unwrap();
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0]["items"][0]["forwarding"]["state"], "Active");
+        assert_eq!((c[0]["waiting"][0]["computer"].as_str(), c[0]["failing"].as_u64()), (Some("pc-9"), Some(1)));
+        assert_eq!((c[1]["name"].as_str(), c[1]["sources"].as_u64(), c[1]["failing"].as_u64(), c[1]["kind"].as_str()), (Some("wec02"), Some(0), Some(1), Some("windows")));
     }
 
     #[test]

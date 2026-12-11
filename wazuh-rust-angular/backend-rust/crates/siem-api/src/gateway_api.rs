@@ -65,9 +65,17 @@ async fn events(State(state): State<AppState>, Json(v): Json<Value>) -> Response
     let Some(key) = key.and_then(|k| HeaderValue::from_str(&format!("Bearer {k}")).ok()) else {
         return refused(StatusCode::NOT_FOUND, "agent not enrolled here");
     };
+    // a Windows collector's forwarding state per computer: for the Collectors page, not a log
+    let (status, events): (Vec<Value>, Vec<Value>) = v["events"].as_array().cloned().unwrap_or_default().into_iter().partition(|e| e["event_type"] == "wef_status");
+    if let Some(last) = status.last() {
+        crate::collectors::record_wef_status(&agent, last);
+    }
+    if events.is_empty() {
+        return Json(json!({ "status": "ok" })).into_response();
+    }
     let mut headers = HeaderMap::new();
     headers.insert("authorization", key);
-    match crate::ingest_batch(&state, &headers, json!({ "agent_id": agent, "events": v["events"] })).await {
+    match crate::ingest_batch(&state, &headers, json!({ "agent_id": agent, "events": events })).await {
         Ok(_) => Json(json!({ "status": "ok" })).into_response(),
         Err(code) => refused(code, "events refused"),
     }

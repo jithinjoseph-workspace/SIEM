@@ -73,6 +73,7 @@ pub fn spawn(c: &CollectorConfig, reconnect: Duration, bookmark_dir: &Path, buff
     let mut threads = Vec::new();
     if c.forwarded_events {
         threads.extend(crate::wevt::spawn_forwarded(reconnect, bookmark_dir, buffer.clone(), agent.clone(), running));
+        threads.extend(crate::wef_status::spawn(buffer.clone(), agent.clone(), running));
     }
     let ctx = Arc::new(Ctx { buffer, agent, allow: c.syslog_allow.clone(), limits: Limits::new(c.syslog_max_eps_per_sender) });
     if c.syslog_udp_port != 0 {

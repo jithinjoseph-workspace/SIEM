@@ -34,4 +34,17 @@ export class SiemCollectors implements OnInit {
   }
 
   toggle(id: string) { this.open.set(this.open() === id ? '' : id); }
+
+  /** A computer's Windows Event Forwarding state, as the collector last read it (wecutil gr). */
+  forwardingText(f: any): string {
+    if (!f) return '';
+    const code = Number(f.last_error) || 0;
+    if (!code) return f.state === 'Active' ? 'Forwarding' : (f.state || '');
+    if (code === 5) return 'Access denied: certificate or subscription permissions';
+    if (code === 12002) return 'Timed out reaching the collector';
+    return `${f.state || 'Error'} (error ${code})`;
+  }
+
+  /** The error text without its XML, for a tooltip. */
+  plain(m: string): string { return (m || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
 }

@@ -33,6 +33,7 @@ pub mod service;
 pub mod syscollector;
 pub mod transport;
 pub mod upgrade;
+pub mod wef_status;
 pub mod wevt;
 pub mod whodata;
 

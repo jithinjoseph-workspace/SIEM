@@ -8,8 +8,11 @@ apt-get update
 apt-get -y upgrade
 apt-get -y install --no-install-recommends nftables keepalived chrony unattended-upgrades whiptail \
   openssl ca-certificates curl auditd rsyslog qemu-guest-agent open-vm-tools
-# no compilers or debuggers on the appliance
+# no compilers or debuggers on the appliance; no snaps or crash reporter either (seen running on
+# the first boot test, 2026-12-11)
 apt-get -y purge gcc g++ make gdb 2>/dev/null || true
+apt-get -y purge snapd apport 2>/dev/null || true
+rm -rf /snap /var/snap /var/lib/snapd
 apt-get -y autoremove --purge
 apt-get clean
 
@@ -38,6 +41,12 @@ systemctl mask ssh.socket
 systemctl disable keepalived.service
 systemctl enable chrony.service auditd.service unattended-upgrades.service
 install -m 0644 $F/issue /etc/issue
+
+# the first-boot setup screen owns tty1: no boot status or kernel lines printed over it
+install -d -m 0755 /etc/systemd/system.conf.d /etc/default/grub.d
+printf '[Manager]\nShowStatus=no\n' > /etc/systemd/system.conf.d/10-provigil-quiet.conf
+echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT quiet loglevel=3"' > /etc/default/grub.d/99-provigil-quiet.cfg
+update-grub
 
 # CIS Level 1 extras: no core dumps, unused filesystems off, root locked, strict umask
 echo '* hard core 0' > /etc/security/limits.d/99-provigil.conf

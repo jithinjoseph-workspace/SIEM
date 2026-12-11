@@ -1,27 +1,47 @@
-import { Component, OnInit, OnDestroy, ViewChild, ElementRef, HostListener, signal, computed, effect, untracked, viewChild } from '@angular/core';
+import { Component, OnInit, OnDestroy, ElementRef, HostListener, signal, computed, effect, untracked, viewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { Api } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
 import { ConfigService } from '../../../services/config/config.service';
 import { Websocket } from '../../../services/websocket/websocket';
 import { ChartDataService } from '../../../services/chart-data/chart-data';
+import {
+  OVERVIEW_WIDGET_REGISTRY,
+  OverviewLayoutService,
+  OverviewWidgetInstance,
+  OverviewWidgetKey,
+} from '../../../services/overview-layout/overview-layout.service';
 import { Subscription, interval } from 'rxjs';
 import { startWith, switchMap } from 'rxjs/operators';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   LucideAngularModule,
-  TrendingUp, TriangleAlert, Shield, Activity, ArrowUpRight, RefreshCw, Bot, X, ChevronRight, Zap, Map, Network
+  TrendingUp, TriangleAlert, Shield, Activity, ArrowUpRight, RefreshCw, Bot, X, ChevronRight, Zap, Map, Network,
+  Settings, SlidersHorizontal, GripVertical, Plus, Trash2, ArrowUp, ArrowDown, Check, RotateCcw, LayoutTemplate
 } from 'lucide-angular';
 import { Router } from '@angular/router';
 import * as d3 from 'd3';
-import { SiemConsole } from '../../siem-classic/siem-console';
 import { ThreatMap } from '../threat-map/threat-map';
+import { SiemWidgetComponent } from './widgets/siem-widget';
+import { EdrWidgetComponent } from './widgets/edr-widget';
+import { CustomQueryWidgetComponent } from './widgets/custom-query-widget';
+import { OverviewSettingsModalComponent } from './overview-settings-modal';
 
 import { reportRxjsError } from '../../../services/error-reporter/error-reporter';
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule, SiemConsole, ThreatMap],
+  imports: [
+    CommonModule,
+    DragDropModule,
+    LucideAngularModule,
+    ThreatMap,
+    SiemWidgetComponent,
+    EdrWidgetComponent,
+    CustomQueryWidgetComponent,
+    OverviewSettingsModalComponent,
+  ],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
 })
@@ -68,10 +88,28 @@ export class Dashboard implements OnInit, OnDestroy {
   ZapIcon = Zap;
   MapIcon = Map;
   NetworkIcon = Network;
+  SettingsIcon = Settings;
+  SlidersIcon = SlidersHorizontal;
+  GripIcon = GripVertical;
+  PlusIcon = Plus;
+  TrashIcon = Trash2;
+  UpIcon = ArrowUp;
+  DownIcon = ArrowDown;
+  CheckIcon = Check;
+  ResetIcon = RotateCcw;
+  TemplateIcon = LayoutTemplate;
+
+  readonly layoutService = inject(OverviewLayoutService);
+  showSettingsModal = signal(false);
+  settingsModalTab = signal<'templates' | 'widgets' | 'custom'>('templates');
+  cmsNotice = signal<string | null>(null);
+  resizingId = signal<string | null>(null);
+  private noticeTimer?: ReturnType<typeof setTimeout>;
+  private chartResizeObserver?: ResizeObserver;
 
   liveEventStreamRef = viewChild<ElementRef>('liveEventStream');
-  @ViewChild('severityDonutChart') severityDonutChartRef!: ElementRef;
-  @ViewChild('topDstIpsChart') topDstIpsChartRef!: ElementRef;
+  severityDonutChartRef = viewChild<ElementRef>('severityDonutChart');
+  topDstIpsChartRef = viewChild<ElementRef>('topDstIpsChart');
   protocolPieChartRef = viewChild<ElementRef>('protocolPieChart');
 
   chartDataSnapshot = signal<{ labels: string[], data: number[], critical: number[], high: number[], medium: number[], low: number[] }>({ labels: [], data: [], critical: [], high: [], medium: [], low: [] });
@@ -89,6 +127,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
   hasNdr  = false;
   hasSiem = false;
+  hasEdr  = false;
 
   constructor(
     private api: Api,
@@ -101,26 +140,52 @@ export class Dashboard implements OnInit, OnDestroy {
     // ── Effects for D3 re-rendering ───────────────────────────────────────
     effect(() => {
       const snap = this.chartDataSnapshot();
-      const el = this.liveEventStreamRef(); // Safely wait for the DOM element
+      const el = this.liveEventStreamRef();
       if (snap.labels.length > 0 && el) {
         untracked(() => this.drawLiveEventStream());
       }
     });
 
     effect(() => {
-      // Re-run donut draw when any severity changes
       this.critical(); this.high(); this.medium(); this.low();
-      untracked(() => this.drawSeverityDonut());
+      const el = this.severityDonutChartRef();
+      if (el) {
+        untracked(() => this.drawSeverityDonut());
+      }
     });
 
     effect(() => {
       this.topDstIps();
-      untracked(() => this.drawTopDstIpsChart());
+      const el = this.topDstIpsChartRef();
+      if (el) {
+        untracked(() => this.drawTopDstIpsChart());
+      }
     });
 
     effect(() => {
       this.protocols();
-      untracked(() => this.drawProtocolPie());
+      const el = this.protocolPieChartRef();
+      if (el) {
+        untracked(() => this.drawProtocolPie());
+      }
+    });
+
+    // Observe chart container resizes when CMS widgets are resized
+    effect(() => {
+      const refs = [
+        this.liveEventStreamRef(),
+        this.severityDonutChartRef(),
+        this.topDstIpsChartRef(),
+        this.protocolPieChartRef(),
+      ];
+      if (typeof ResizeObserver === 'undefined') return;
+      this.chartResizeObserver?.disconnect();
+      this.chartResizeObserver = new ResizeObserver(() => {
+        this.onResize();
+      });
+      for (const r of refs) {
+        if (r?.nativeElement) this.chartResizeObserver.observe(r.nativeElement);
+      }
     });
   }
 
@@ -128,6 +193,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // Tab visible only when tenant has the feature AND analyst has the page permission
     this.hasNdr  = this.auth.hasFeature('ndr')  && this.auth.hasPermission('dashboard');
     this.hasSiem = this.auth.hasFeature('siem') && this.auth.hasPermission('siem-dashboard');
+    this.hasEdr  = this.auth.hasFeature('edr');
     this.sensorIds = this.auth.getSensorIds();
 
     // Everything below feeds the NDR tab, from the NDR engine; a SIEM-only client has no NDR tab
@@ -607,8 +673,9 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   private drawSeverityDonutRaw() {
-    if (!this.severityDonutChartRef) return;
-    const el = this.severityDonutChartRef.nativeElement;
+    const sevEl = this.severityDonutChartRef();
+    if (!sevEl) return;
+    const el = sevEl.nativeElement;
     d3.select(el).selectAll('*').remove();
 
     const width = el.clientWidth || 300;
@@ -813,8 +880,9 @@ export class Dashboard implements OnInit, OnDestroy {
 
   private drawTopDstIpsChartRaw() {
     const topIps = this.topDstIps();
-    if (!this.topDstIpsChartRef || !topIps.length) return;
-    const el = this.topDstIpsChartRef.nativeElement;
+    const dstEl = this.topDstIpsChartRef();
+    if (!dstEl || !topIps.length) return;
+    const el = dstEl.nativeElement;
     d3.select(el).selectAll('*').remove();
 
     const width = el.clientWidth || 300;
@@ -937,7 +1005,107 @@ export class Dashboard implements OnInit, OnDestroy {
       .style("opacity", 1);
   }
 
+  // ── CMS Overview Customization Helpers ──────────────────────────────────
+
+  openSettings(tab: 'templates' | 'widgets' | 'custom' = 'templates'): void {
+    this.settingsModalTab.set(tab);
+    this.showSettingsModal.set(true);
+  }
+
+  closeSettings(): void {
+    this.showSettingsModal.set(false);
+  }
+
+  onSettingsSaved(message: string): void {
+    this.showSettingsModal.set(false);
+    this.showNotice(message);
+  }
+
+  saveLayoutChanges(): void {
+    this.layoutService.saveDraft();
+    this.showNotice('Overview layout saved and applied');
+  }
+
+  discardLayoutChanges(): void {
+    this.layoutService.discardDraft();
+    this.showNotice('Unsaved layout changes discarded');
+  }
+
+  private showNotice(message: string): void {
+    this.cmsNotice.set(message);
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => this.cmsNotice.set(null), 3500);
+  }
+
+  onWidgetDrop(targetSectionId: string, event: CdkDragDrop<OverviewWidgetInstance[]>): void {
+    if (event.previousContainer === event.container) {
+      this.layoutService.reorderWidgets(targetSectionId, event.previousIndex, event.currentIndex);
+    } else {
+      const fromSectionId = event.previousContainer.id;
+      this.layoutService.moveWidgetBetweenSections(fromSectionId, targetSectionId, event.previousIndex, event.currentIndex);
+    }
+  }
+
+  startResize(event: PointerEvent, sectionId: string, widget: OverviewWidgetInstance, gridEl: HTMLElement): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const gridRect = gridEl.getBoundingClientRect();
+    if (!gridRect.width) return;
+
+    const colWidth = gridRect.width / 12;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startCols = widget.colSpan;
+    const startRows = widget.rowSpan;
+    this.resizingId.set(widget.instanceId);
+
+    const onMove = (e: PointerEvent) => {
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const deltaCols = Math.round(dx / colWidth);
+      const deltaRows = Math.round(dy / 140);
+      this.layoutService.resizeWidget(
+        sectionId,
+        widget.instanceId,
+        startCols + deltaCols,
+        Math.max(1, Math.min(3, startRows + deltaRows)) as 1 | 2 | 3
+      );
+    };
+
+    const onUp = () => {
+      this.resizingId.set(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  setQuickSize(sectionId: string, widget: OverviewWidgetInstance, colSpan: number): void {
+    this.layoutService.resizeWidget(sectionId, widget.instanceId, colSpan, widget.rowSpan);
+  }
+
+  cycleRowSpan(sectionId: string, widget: OverviewWidgetInstance): void {
+    const next = widget.rowSpan === 1 ? 2 : widget.rowSpan === 2 ? 3 : 1;
+    this.layoutService.resizeWidget(sectionId, widget.instanceId, widget.colSpan, next);
+  }
+
+  getWidgetTitle(key: OverviewWidgetKey): string {
+    return OVERVIEW_WIDGET_REGISTRY[key]?.title || key;
+  }
+
+  getWidgetMinCol(key: OverviewWidgetKey): number {
+    return OVERVIEW_WIDGET_REGISTRY[key]?.minColSpan ?? 3;
+  }
+
+  getWidgetMaxCol(key: OverviewWidgetKey): number {
+    return OVERVIEW_WIDGET_REGISTRY[key]?.maxColSpan ?? 12;
+  }
+
   ngOnDestroy() {
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.chartResizeObserver?.disconnect();
     this.subs.forEach(s => s.unsubscribe());
     d3.select("body").selectAll(".chart-tooltip").remove();
   }

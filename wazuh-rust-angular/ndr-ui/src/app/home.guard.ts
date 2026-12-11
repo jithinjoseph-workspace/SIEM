@@ -32,10 +32,10 @@ export const xdrGuard: CanActivateFn = () => {
   return router.createUrlTree([auth.analystHomeRoute()]);
 };
 
-/** The combined dashboard is for clients with NDR (licence feature); SIEM-only clients go to their SIEM home. */
+/** The unified CMS Overview is available whenever NDR, SIEM, or EDR is licensed. */
 export const siemHomeRedirect: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  if (auth.hasFeature('ndr')) return true;
+  if (auth.hasFeature('ndr') || auth.hasFeature('siem') || auth.hasFeature('edr')) return true;
   return router.createUrlTree([auth.siemHomeRoute()]);
 };

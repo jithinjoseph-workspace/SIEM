@@ -1,23 +1,128 @@
+import { Component, input, output } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-
+import { provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { of, EMPTY } from 'rxjs';
 import { Dashboard } from './dashboard';
+import { SiemWidgetComponent } from './widgets/siem-widget';
+import { CyberThreatGlobeComponent } from '../../siem-classic/components/cyber-threat-globe/cyber-threat-globe.component';
+import { Api } from '../../../services/api/api';
+import { AuthService } from '../../../services/auth/auth';
+import { ConfigService } from '../../../services/config/config.service';
+import { Websocket } from '../../../services/websocket/websocket';
+import { ChartDataService } from '../../../services/chart-data/chart-data';
 
-describe('Dashboard', () => {
+@Component({
+  selector: 'app-cyber-threat-globe',
+  standalone: true,
+  template: '<div class="mock-globe"></div>',
+})
+class MockCyberThreatGlobeComponent {
+  agents = input<any[]>([]);
+  alerts = input<any[]>([]);
+  inspectAgent = output<any>();
+}
+
+describe('Dashboard (Unified CMS Overview)', () => {
   let component: Dashboard;
   let fixture: ComponentFixture<Dashboard>;
 
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
-      imports: [Dashboard]
+      imports: [Dashboard],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: Api,
+          useValue: {
+            getDashboardStats: () => of({}),
+            getNdrSeverity: () => of({ critical: 0, high: 0, medium: 0, low: 0 }),
+            getNdrTopIps: () => of({ top_src_ips: [], top_dst_ips: [] }),
+            getProtocols: () => of({ protocols: [] }),
+            getThreatPredictions: () => of([]),
+            getPredictionHistory: () => of([]),
+            exportReport: () => {},
+          },
+        },
+        {
+          provide: AuthService,
+          useValue: {
+            hasFeature: (f: string) => f === 'ndr' || f === 'siem' || f === 'edr',
+            hasPermission: () => true,
+            getSensorIds: () => [],
+            getUser: () => ({ username: 'analyst', tenant_id: 'default' }),
+          },
+        },
+        {
+          provide: ConfigService,
+          useValue: {
+            hasNdr: () => true,
+            hasSiem: () => true,
+            isLoaded: () => true,
+          },
+        },
+        {
+          provide: Websocket,
+          useValue: {
+            messages$: EMPTY,
+            incidents$: EMPTY,
+            alerts$: EMPTY,
+            events$: EMPTY,
+            telemetry$: EMPTY,
+            hits$: EMPTY,
+          },
+        },
+        {
+          provide: ChartDataService,
+          useValue: {
+            start: () => {},
+            isLoading$: of(false),
+            hasError$: of(false),
+            chart$: of({ labels: [], data: [], critical: [], high: [], medium: [], low: [] }),
+            stats$: EMPTY,
+            refresh: () => {},
+          },
+        },
+      ],
+    })
+    .overrideComponent(SiemWidgetComponent, {
+      remove: { imports: [CyberThreatGlobeComponent] },
+      add: { imports: [MockCyberThreatGlobeComponent] },
     })
     .compileComponents();
 
     fixture = TestBed.createComponent(Dashboard);
     component = fixture.componentInstance;
-    await fixture.whenStable();
+    fixture.detectChanges();
   });
 
-  it('should create', () => {
+  it('should create and render CMS Settings button', () => {
     expect(component).toBeTruthy();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('.cms-settings-trigger')).toBeTruthy();
+  });
+
+  it('opens settings modal and enters edit mode', () => {
+    component.openSettings('templates');
+    fixture.detectChanges();
+    expect(component.showSettingsModal()).toBe(true);
+    expect(component.layoutService.isEditMode()).toBe(true);
+  });
+
+  it('resizes widgets and commits changes immediately on saveLayoutChanges()', () => {
+    component.layoutService.enterEditMode();
+    const sec = component.layoutService.activeLayout().sections[0];
+    const kpi = sec.widgets.find((w) => w.widgetKey === 'ndr.kpi-total-events')!;
+    component.setQuickSize(sec.id, kpi, 6);
+    component.saveLayoutChanges();
+
+    expect(component.layoutService.isEditMode()).toBe(false);
+    const savedKpi = component.layoutService.layout().sections[0].widgets.find((w) => w.instanceId === kpi.instanceId)!;
+    expect(savedKpi.colSpan).toBe(6);
+    expect(component.cmsNotice()).toContain('saved');
   });
 });

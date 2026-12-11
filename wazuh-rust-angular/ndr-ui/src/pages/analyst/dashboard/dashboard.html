@@ -1,464 +1,594 @@
-<!-- Overview: one page, NDR's overview then the SIEM overview page itself (each when licensed) -->
-<section class="dashboard-shell" *ngIf="hasNdr || hasSiem">
+<!-- Overview: CMS-customizable unified dashboard across NDR, SIEM, and EDR -->
+<section class="dashboard-shell" *ngIf="hasNdr || hasSiem || hasEdr">
   <div class="dashboard-header">
     <div>
       <div class="eyebrow">Security Operations Center</div>
       <h2>Overview</h2>
-      <p>{{ hasNdr && hasSiem ? 'Network (NDR) and endpoints and logs (SIEM).' : hasNdr ? 'Network telemetry, detections and source activity.' : 'Endpoint and log telemetry, alerts and agents.' }}</p>
+      <p>
+        {{
+          hasNdr && hasSiem && hasEdr
+            ? 'Unified Network (NDR), Logs (SIEM), and Endpoint (EDR) telemetry.'
+            : hasNdr && hasSiem
+            ? 'Network (NDR) and endpoints and logs (SIEM).'
+            : hasNdr && hasEdr
+            ? 'Network (NDR) and endpoint protection (EDR).'
+            : hasSiem && hasEdr
+            ? 'Logs & rules (SIEM) and endpoint protection (EDR).'
+            : hasNdr
+            ? 'Network telemetry, detections and source activity.'
+            : hasSiem
+            ? 'Endpoint and log telemetry, alerts and agents.'
+            : 'Endpoint fleet, vulnerabilities, file integrity and containment.'
+        }}
+      </p>
     </div>
 
-    <div class="dashboard-actions" *ngIf="hasNdr">
-      <div class="export-menu">
-        <button class="export-trigger">
-          <svg class="export-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 1v9M5 7l3 3 3-3M2 11v2a1 1 0 001 1h10a1 1 0 001-1v-2"/>
-          </svg>
-          Export Report
-          <svg class="export-chevron" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M1 1l4 4 4-4"/>
-          </svg>
+    <div class="dashboard-actions">
+      <ng-container *ngIf="hasNdr">
+        <div class="export-menu">
+          <button class="export-trigger">
+            <svg class="export-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 1v9M5 7l3 3 3-3M2 11v2a1 1 0 001 1h10a1 1 0 001-1v-2"/>
+            </svg>
+            Export Report
+            <svg class="export-chevron" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 1l4 4 4-4"/>
+            </svg>
+          </button>
+
+          <div class="export-dropdown">
+            <div class="export-dropdown-header">Download as</div>
+            <button class="export-item" (click)="exportReport('xlsx')">
+              <span class="export-item-icon export-icon-xlsx">XLS</span>
+              <span class="export-item-text">
+                <span class="export-item-name">Excel Workbook</span>
+                <span class="export-item-desc">Multi-sheet .xlsx</span>
+              </span>
+            </button>
+            <button class="export-item" (click)="exportReport('pdf')">
+              <span class="export-item-icon export-icon-pdf">PDF</span>
+              <span class="export-item-text">
+                <span class="export-item-name">PDF Report</span>
+                <span class="export-item-desc">Printable summary</span>
+              </span>
+            </button>
+            <div class="export-divider"></div>
+            <button class="export-item" (click)="exportReport('csv')">
+              <span class="export-item-icon export-icon-csv">CSV</span>
+              <span class="export-item-text">
+                <span class="export-item-name">CSV Export</span>
+                <span class="export-item-desc">Raw data, comma-separated</span>
+              </span>
+            </button>
+            <button class="export-item" (click)="exportReport('json')">
+              <span class="export-item-icon export-icon-json">&#123;&#125;</span>
+              <span class="export-item-text">
+                <span class="export-item-name">JSON Export</span>
+                <span class="export-item-desc">Structured event data</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <button class="ai-report-action" (click)="openAiReport()" title="Generate AI-powered threat intelligence report">
+          <lucide-icon [name]="BotIcon" class="w-4 h-4"></lucide-icon>
+          AI Report
         </button>
+      </ng-container>
 
-        <div class="export-dropdown">
-          <div class="export-dropdown-header">Download as</div>
-          <button class="export-item" (click)="exportReport('xlsx')">
-            <span class="export-item-icon export-icon-xlsx">XLS</span>
-            <span class="export-item-text">
-              <span class="export-item-name">Excel Workbook</span>
-              <span class="export-item-desc">Multi-sheet .xlsx</span>
-            </span>
-          </button>
-          <button class="export-item" (click)="exportReport('pdf')">
-            <span class="export-item-icon export-icon-pdf">PDF</span>
-            <span class="export-item-text">
-              <span class="export-item-name">PDF Report</span>
-              <span class="export-item-desc">Printable summary</span>
-            </span>
-          </button>
-          <div class="export-divider"></div>
-          <button class="export-item" (click)="exportReport('csv')">
-            <span class="export-item-icon export-icon-csv">CSV</span>
-            <span class="export-item-text">
-              <span class="export-item-name">CSV Export</span>
-              <span class="export-item-desc">Raw data, comma-separated</span>
-            </span>
-          </button>
-          <button class="export-item" (click)="exportReport('json')">
-            <span class="export-item-icon export-icon-json">&#123;&#125;</span>
-            <span class="export-item-text">
-              <span class="export-item-name">JSON Export</span>
-              <span class="export-item-desc">Structured event data</span>
-            </span>
-          </button>
-        </div>
-      </div>
-
-
-      <button class="ai-report-action" (click)="openAiReport()" title="Generate AI-powered threat intelligence report">
-        <lucide-icon [name]="BotIcon" class="w-4 h-4"></lucide-icon>
-        AI Report
-      </button>
-    </div>
-  </div>
-  <div class="module-heading" *ngIf="hasNdr && hasSiem">NDR · Network</div>
-  <div class="status-strip" *ngIf="hasNdr">
-    <div>
-      <span class="status-dot"></span>
-      WebSocket telemetry active
-    </div>
-    <div>Refresh interval: 30s</div>
-    <div>{{ eventsLastHour() }} events in the last hour</div>
-  </div>
-
-  <!-- NDR content — hidden when SIEM tab active -->
-  <ng-container *ngIf="hasNdr">
-
-  <!-- Threat Prediction Banner -->
-  <div *ngIf="activePredictions().length > 0" class="threat-prediction-banner" (click)="openPredictionModal(activePredictions()[0])">
-    <div class="banner-glow"></div>
-    <div class="banner-content">
-      <div class="banner-icon-ring">
-        <lucide-icon [name]="ZapIcon" class="w-5 h-5 banner-icon"></lucide-icon>
-      </div>
-      <div class="banner-text">
-        <span class="banner-title">AI Threat Prediction</span>
-        <span class="banner-desc">ARIA has identified an emerging <strong class="attack-type-hl">{{ activePredictions()[0].attack_type }}</strong> pattern with {{ activePredictions()[0].probability * 100 | number:'1.0-0' }}% probability.</span>
-      </div>
-      <button class="banner-btn">
-        View Forecast <lucide-icon [name]="ChevronRightIcon" class="w-4 h-4"></lucide-icon>
+      <button
+        type="button"
+        class="cms-settings-trigger"
+        [class.active]="layoutService.isEditMode()"
+        (click)="openSettings('templates')"
+        title="Customize Overview templates, sections, and widgets">
+        <lucide-icon [name]="SettingsIcon" class="w-4 h-4"></lucide-icon>
+        <span>Settings</span>
       </button>
     </div>
   </div>
 
-  <div class="metrics-grid">
-    <article class="metric-card metric-primary">
-      <div class="metric-topline">
-        <div class="metric-icon">
-          <lucide-icon [name]="ActivityIcon" class="w-5 h-5"></lucide-icon>
-        </div>
-        <span class="metric-badge">+{{ eventsLastHour() }} /hr</span>
-      </div>
-      <div>
-        <h3>Total Events</h3>
-        <p class="metric-value">{{ totalEvents().toLocaleString() }}</p>
-        <p class="metric-detail">Agent-Z {{ zeekEvents() }} / Agent-S {{ suricataEvents() }}</p>
-      </div>
-      
-      <div class="metric-wave">
-        <svg viewBox="0 0 2400 120" preserveAspectRatio="none">
-          <path class="wave-back" d="M0,60 C150,120 450,0 600,60 C750,120 1050,0 1200,60 L1200,120 L0,120 Z"></path>
-          <path class="wave-back" transform="translate(1200, 0)" d="M0,60 C150,120 450,0 600,60 C750,120 1050,0 1200,60 L1200,120 L0,120 Z"></path>
-        </svg>
-        <svg viewBox="0 0 2400 120" preserveAspectRatio="none">
-          <path class="wave-front" d="M0,80 C150,140 450,20 600,80 C750,140 1050,20 1200,80 L1200,120 L0,120 Z"></path>
-          <path class="wave-front" transform="translate(1200, 0)" d="M0,80 C150,140 450,20 600,80 C750,140 1050,20 1200,80 L1200,120 L0,120 Z"></path>
-        </svg>
-      </div>
-    </article>
-
-    <article
-      class="metric-card metric-secondary clickable-card"
-      role="button"
-      tabindex="0"
-      (click)="openAlerts()"
-      (keydown.enter)="openAlerts()"
-      (keydown.space)="openAlerts()">
-      <div class="metric-topline">
-        <div class="metric-icon">
-          <lucide-icon [name]="ShieldIcon" class="w-5 h-5"></lucide-icon>
-        </div>
-        <lucide-icon [name]="ArrowIcon" class="w-4 h-4 metric-trend"></lucide-icon>
-      </div>
-      <div>
-        <h3>Correlation Hits</h3>
-        <p class="metric-value">{{ totalHits() }}</p>
-        <p class="metric-detail">{{ hitsLastHour() }} new hits in the last hour</p>
-      </div>
-      
-      <div class="metric-bars">
-        <i class="bar" style="--h: 40%"></i>
-        <i class="bar" style="--h: 80%"></i>
-        <i class="bar" style="--h: 60%"></i>
-        <i class="bar" style="--h: 100%"></i>
-        <i class="bar" style="--h: 30%"></i>
-        <i class="bar" style="--h: 70%"></i>
-        <i class="bar" style="--h: 90%"></i>
-        <i class="bar" style="--h: 50%"></i>
-        <i class="bar" style="--h: 20%"></i>
-        <i class="bar" style="--h: 85%"></i>
-        <i class="bar" style="--h: 45%"></i>
-        <i class="bar" style="--h: 65%"></i>
-        <i class="bar" style="--h: 75%"></i>
-        <i class="bar" style="--h: 35%"></i>
-        <i class="bar" style="--h: 95%"></i>
-        <i class="bar" style="--h: 60%"></i>
-        <i class="bar" style="--h: 80%"></i>
-      </div>
-    </article>
-
-    <article
-      class="metric-card metric-danger clickable-card"
-      role="button"
-      tabindex="0"
-      [class.has-alerts]="critical() > 0"
-      (click)="openAlerts({ severity: 'CRITICAL' })"
-      (keydown.enter)="openAlerts({ severity: 'CRITICAL' })"
-      (keydown.space)="openAlerts({ severity: 'CRITICAL' })">
-      <div class="metric-topline">
-        <div class="metric-icon">
-          <lucide-icon [name]="AlertIcon" class="w-5 h-5"></lucide-icon>
-        </div>
-        <span class="metric-badge danger">{{ critical() > 0 ? 'Action Needed' : 'Clear' }}</span>
-      </div>
-      <div>
-        <h3>Critical Alerts</h3>
-        <p class="metric-value">{{ critical() }}</p>
-        <p class="metric-detail">High {{ high() }} / Medium {{ medium() }}</p>
-      </div>
-
-    </article>
-
-    <article
-      class="metric-card severity-card clickable-card"
-      role="button"
-      tabindex="0"
-      (click)="openAlerts({ priority: 'true' })"
-      (keydown.enter)="openAlerts({ priority: 'true' })"
-      (keydown.space)="openAlerts({ priority: 'true' })">
-      <div class="metric-topline">
-        <div class="metric-icon neutral">
-          <lucide-icon [name]="TrendingUpIcon" class="w-5 h-5"></lucide-icon>
-        </div>
-        <span class="metric-badge muted">Severity</span>
-      </div>
-      <div class="severity-bars">
-        <div class="severity-row critical">
-          <span>Critical</span>
-          <div><i [style.width.%]="(critical() / totalSeverityCount()) * 100"></i></div>
-          <strong>{{ critical() }}</strong>
-        </div>
-        <div class="severity-row high">
-          <span>High</span>
-          <div><i [style.width.%]="(high() / totalSeverityCount()) * 100"></i></div>
-          <strong>{{ high() }}</strong>
-        </div>
-        <div class="severity-row medium">
-          <span>Medium</span>
-          <div><i [style.width.%]="(medium() / totalSeverityCount()) * 100"></i></div>
-          <strong>{{ medium() }}</strong>
-        </div>
-        <div class="severity-row low">
-          <span>Low</span>
-          <div><i [style.width.%]="(low() / totalSeverityCount()) * 100"></i></div>
-          <strong>{{ low() }}</strong>
-        </div>
-      </div>
-
-    </article>
-  </div>
-
-  <div class="maps-grid">
-    <article
-      class="map-card threat-map-card clickable-card"
-      style="border: none; background: transparent; box-shadow: none;"
-      role="button" tabindex="0"
-      (click)="openThreatMap()"
-      (keydown.enter)="openThreatMap()"
-      (keydown.space)="openThreatMap()">
-      <div class="map-preview-container" style="padding: 0;">
-        <app-threat-map [previewMode]="true"></app-threat-map>
-      </div>
-    </article>
-
-    <article
-      class="map-card network-map-card clickable-card"
-      style="border: none; background: transparent; box-shadow: none;"
-      role="button" tabindex="0"
-      (click)="openNetworkMap()"
-      (keydown.enter)="openNetworkMap()"
-      (keydown.space)="openNetworkMap()">
-      <div class="map-preview-container" style="padding: 0; display: flex; align-items: center; justify-content: center; position: relative;">
-        <img src="assets/images/network_topology.png" alt="Network Topology" class="topology-img" style="max-width: 100%; max-height: 100%; object-fit: contain;">
-        
-        <div class="simulated-cursor">
-          <svg width="46" height="46" viewBox="0 0 24 24" fill="url(#cursorGradient)" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="cursorGradient" x1="4" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#38bdf8" />
-                <stop offset="1" stop-color="#818cf8" />
-              </linearGradient>
-            </defs>
-            <path d="M4.5 2.5L11.5 21.5L14 14.5L21 12L4.5 2.5Z" />
-          </svg>
-          <div class="click-ripple"></div>
-        </div>
-      </div>
-    </article>
-  </div>
-
-  <div class="dashboard-grid">
-    <section class="panel chart-panel">
-      <div class="panel-header">
-        <div>
-          <h4>Live Event Stream</h4>
-          <p>Event volume sampled from the active monitoring window.</p>
-        </div>
-        <div class="chart-controls">
-          <div class="live-pill">
-            <span></span>
-            Live
-          </div>
-        </div>
-      </div>
-
-      <div class="chart-frame">
-
-        <!-- Cold-start skeleton: shimmer bars until first data point arrives -->
-        <div *ngIf="chartLoading() && !chartError()" class="chart-skeleton">
-          <div class="skeleton-shimmer"></div>
-          <div class="skeleton-bars">
-            <i *ngFor="let h of skeletonBars" [style.height]="h"></i>
-          </div>
-          <div class="skeleton-label">Loading telemetry&hellip;</div>
-        </div>
-
-        <!-- Error state: shown when API failed with no cached data -->
-        <div *ngIf="chartError()" class="chart-error">
-          <lucide-icon [name]="ActivityIcon" class="chart-error-icon"></lucide-icon>
-          <span>Unable to load telemetry data</span>
-          <button class="retry-btn" (click)="retryChart()">
-            <lucide-icon [name]="RefreshIcon" class="w-3 h-3"></lucide-icon>
-            Retry
-          </button>
-        </div>
-
-        <!-- Real chart: only mounted when  valid snapshot exists -->
-        <div *ngIf="!chartLoading() && !chartError()"
-             #liveEventStream
-             class="d3-chart-container"
-             style="width: 100%; height: 100%; min-height: 0;">
-        </div>
-
-      </div>
-    </section>
-
-    <div class="side-stack">
-
-      <section
-        class="panel ip-panel clickable-panel"
-        role="button"
-        tabindex="0"
-        (click)="openNetworkMap()"
-        (keydown.enter)="openNetworkMap()"
-        (keydown.space)="openNetworkMap()">
-        <div class="panel-header compact">
-          <div>
-            <h4>Top Source IPs</h4>
-            <p>Highest observed source activity.</p>
-          </div>
-        </div>
-
-        <div class="ip-list" *ngIf="topSrcIps().length > 0; else emptyIps">
-          <div *ngFor="let ip of topSrcIps().slice(0, 5); let i = index" class="ip-row">
-            <div class="ip-rank">{{ i + 1 }}</div>
-            <div class="ip-content">
-              <div class="ip-row-header">
-                <span class="ip-address">{{ ip.ip }}</span>
-                <strong>{{ ip.count | number }} events</strong>
-              </div>
-              <div class="ip-meter">
-                <i [style.width.%]="(ip.count / (topSrcIps()[0]?.count || 1)) * 100"></i>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <ng-template #emptyIps>
-          <div class="empty-state">
-            <span>No source IP data yet</span>
-            Monitoring results will appear here when events arrive.
-          </div>
-        </ng-template>
-
-        <button class="panel-link" type="button" (click)="openNetworkMap()">View All IPs</button>
-      </section>
-
-      <section class="panel agent-status-panel">
-        <div class="panel-header compact">
-          <div>
-            <h4>Agent Telemetry</h4>
-            <p>Engine event split.</p>
-          </div>
-        </div>
-
-        <div class="agent-bars">
-          <div class="agent-row">
-            <div class="agent-label-row">
-              <span class="agent-name">Agent-Z</span>
-              <span class="agent-count">{{ zeekEvents().toLocaleString() }}</span>
-            </div>
-            <div class="agent-track">
-              <div class="agent-fill agent-z"
-                   [style.width.%]="(zeekEvents() / ((zeekEvents() + suricataEvents()) || 1)) * 100">
-              </div>
-            </div>
-          </div>
-          <div class="agent-row">
-            <div class="agent-label-row">
-              <span class="agent-name">Agent-S</span>
-              <span class="agent-count">{{ suricataEvents().toLocaleString() }}</span>
-            </div>
-            <div class="agent-track">
-              <div class="agent-fill agent-s"
-                   [style.width.%]="(suricataEvents() / ((zeekEvents() + suricataEvents()) || 1)) * 100">
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="sys-health">
-          <div class="health-item">
-            <span class="health-dot online"></span>
-            <span>NDR Engine</span>
-            <strong>Online</strong>
-          </div>
-          <div class="health-item">
-            <span class="health-dot online"></span>
-            <span>WebSocket</span>
-            <strong>Active</strong>
-          </div>
-          <div class="health-item">
-            <span class="health-dot" [class.alert]="critical() > 0" [class.online]="critical() === 0"></span>
-            <span>Threat Level</span>
-            <strong [class.threat-elevated]="critical() > 0">{{ critical() > 0 ? 'Elevated' : 'Normal' }}</strong>
-          </div>
-        </div>
-      </section>
+  <!-- Confirmation toast -->
+  @if (cmsNotice(); as msg) {
+    <div class="cms-toast" role="status">
+      <lucide-icon [name]="CheckIcon" class="w-4 h-4"></lucide-icon>
+      <span>{{ msg }}</span>
     </div>
-  </div>
-  <div class="secondary-charts-grid">
-    <section class="panel">
-      <div class="panel-header compact">
-        <div>
-          <h4>Severity Distribution</h4>
-          <p>Breakdown by criticality.</p>
-        </div>
-      </div>
-      <div #severityDonutChart class="d3-container" style="width: 100%; height: 220px;"></div>
-    </section>
+  }
 
-    <section class="panel">
-      <div class="panel-header compact">
+  <!-- Sticky CMS Edit Bar -->
+  @if (layoutService.isEditMode()) {
+    <div class="cms-edit-bar">
+      <div class="cms-edit-bar-left">
+        <lucide-icon [name]="SlidersIcon" class="w-4 h-4 text-emerald-400"></lucide-icon>
         <div>
-          <h4>Top Destination IPs</h4>
-          <p>Highest observed destination traffic.</p>
+          <strong>Customize Overview Mode</strong>
+          <span>Drag widgets to reorder, drag bottom-right corner to resize, or remove sections.</span>
         </div>
       </div>
-      <div #topDstIpsChart class="d3-container" style="width: 100%; height: 220px;"></div>
-    </section>
+      <div class="cms-edit-bar-actions">
+        <button type="button" class="cms-bar-btn" (click)="openSettings('templates')">
+          <lucide-icon [name]="TemplateIcon" class="w-3.5 h-3.5"></lucide-icon> Templates
+        </button>
+        <button type="button" class="cms-bar-btn" (click)="openSettings('widgets')">
+          <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Sections &amp; Widgets
+        </button>
+        <button type="button" class="cms-bar-btn" (click)="openSettings('custom')">
+          <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Custom Query
+        </button>
+        <button type="button" class="cms-bar-btn" (click)="layoutService.resetToRecommendedDefault()">
+          <lucide-icon [name]="ResetIcon" class="w-3.5 h-3.5"></lucide-icon> Reset
+        </button>
+        <button type="button" class="cms-bar-btn danger" (click)="discardLayoutChanges()">
+          <lucide-icon [name]="XIcon" class="w-3.5 h-3.5"></lucide-icon> Discard
+        </button>
+        <button type="button" class="cms-bar-btn save" (click)="saveLayoutChanges()">
+          <lucide-icon [name]="CheckIcon" class="w-3.5 h-3.5"></lucide-icon> Save Changes
+        </button>
+      </div>
+    </div>
+  }
 
-    <section class="panel">
-      <div class="panel-header compact">
-        <div>
-          <h4>Traffic by Protocol</h4>
-          <p>Top application layer protocols.</p>
-        </div>
-      </div>
-      <div #protocolPieChart class="d3-container" style="width: 100%; height: 220px;"></div>
-    </section>
+  <!-- CMS Sections & 12-Column Drag/Resize Grid -->
+  <div class="cms-sections-stack" cdkDropListGroup>
+    @for (sec of layoutService.activeLayout().sections; track sec.id; let secIdx = $index) {
+      @if (sec.visible) {
+        <div class="cms-section" [class.editing]="layoutService.isEditMode()">
+          <div class="cms-section-head">
+            <div class="module-heading">{{ sec.title }}</div>
+            @if (layoutService.isEditMode()) {
+              <div class="cms-sec-controls">
+                <button type="button" class="cms-mini-btn" (click)="layoutService.moveSection(sec.id, -1)" [disabled]="secIdx === 0" title="Move section up">
+                  <lucide-icon [name]="UpIcon" class="w-3.5 h-3.5"></lucide-icon>
+                </button>
+                <button type="button" class="cms-mini-btn" (click)="layoutService.moveSection(sec.id, 1)" [disabled]="secIdx === layoutService.activeLayout().sections.length - 1" title="Move section down">
+                  <lucide-icon [name]="DownIcon" class="w-3.5 h-3.5"></lucide-icon>
+                </button>
+                <button type="button" class="cms-mini-btn" (click)="openSettings('widgets')" title="Add widget">
+                  <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Add Widget
+                </button>
+                <button type="button" class="cms-mini-btn danger" (click)="layoutService.removeSection(sec.id)" title="Remove section from Overview">
+                  <lucide-icon [name]="TrashIcon" class="w-3.5 h-3.5"></lucide-icon> Remove Section
+                </button>
+              </div>
+            }
+          </div>
 
-    <section class="panel posture-panel">
-      <div class="panel-header compact">
-        <div>
-          <h4>Network Posture</h4>
-          <p>Operational KPIs at a glance.</p>
+          <div
+            #gridEl
+            class="cms-widgets-grid"
+            cdkDropList
+            [id]="sec.id"
+            cdkDropListOrientation="mixed"
+            [cdkDropListData]="sec.widgets"
+            [cdkDropListDisabled]="!layoutService.isEditMode()"
+            (cdkDropListDropped)="onWidgetDrop(sec.id, $event)">
+
+            @for (w of sec.widgets; track w.instanceId) {
+              <div
+                class="cms-widget-slot"
+                cdkDrag
+                [cdkDragDisabled]="!layoutService.isEditMode()"
+                [class.editing]="layoutService.isEditMode()"
+                [class.resizing]="resizingId() === w.instanceId"
+                [style.--col-span]="w.colSpan"
+                [attr.data-row-span]="w.rowSpan">
+
+                <!-- Edit Mode Overlay Header -->
+                @if (layoutService.isEditMode()) {
+                  <div class="cms-widget-toolbar">
+                    <span class="cms-drag-handle" cdkDragHandle title="Drag to reorder">
+                      <lucide-icon [name]="GripIcon" class="w-3.5 h-3.5"></lucide-icon>
+                    </span>
+                    <span class="cms-widget-label">{{ w.customQueryConfig?.title || getWidgetTitle(w.widgetKey) }}</span>
+                    <div class="cms-size-pills">
+                      @if (getWidgetMinCol(w.widgetKey) <= 3) {
+                        <button type="button" [class.active]="w.colSpan === 3" (click)="setQuickSize(sec.id, w, 3)">S</button>
+                      }
+                      @if (getWidgetMinCol(w.widgetKey) <= 4 && getWidgetMaxCol(w.widgetKey) >= 4) {
+                        <button type="button" [class.active]="w.colSpan === 4" (click)="setQuickSize(sec.id, w, 4)">M</button>
+                      }
+                      @if (getWidgetMinCol(w.widgetKey) <= 6 && getWidgetMaxCol(w.widgetKey) >= 6) {
+                        <button type="button" [class.active]="w.colSpan === 6" (click)="setQuickSize(sec.id, w, 6)">L</button>
+                      }
+                      @if (getWidgetMinCol(w.widgetKey) <= 8 && getWidgetMaxCol(w.widgetKey) >= 8) {
+                        <button type="button" [class.active]="w.colSpan === 8" (click)="setQuickSize(sec.id, w, 8)">XL</button>
+                      }
+                      @if (getWidgetMaxCol(w.widgetKey) >= 12) {
+                        <button type="button" [class.active]="w.colSpan === 12" (click)="setQuickSize(sec.id, w, 12)">Full</button>
+                      }
+                      <button type="button" class="height-btn" (click)="cycleRowSpan(sec.id, w)" title="Cycle widget height">{{ w.rowSpan }}xH</button>
+                    </div>
+                    <button type="button" class="cms-remove-widget" (click)="layoutService.removeWidget(sec.id, w.instanceId)" title="Remove widget">
+                      <lucide-icon [name]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
+                    </button>
+                  </div>
+                }
+
+                <!-- Widget Content -->
+                <div class="cms-widget-body" [class.edit-locked]="layoutService.isEditMode()">
+                  @switch (w.widgetKey) {
+                    @case ('ndr.status-strip') {
+                      <div class="status-strip">
+                        <div><span class="status-dot"></span> WebSocket telemetry active</div>
+                        <div>Refresh interval: 30s</div>
+                        <div>{{ eventsLastHour() }} events in the last hour</div>
+                      </div>
+                    }
+
+                    @case ('ndr.threat-prediction') {
+                      @if (activePredictions().length > 0) {
+                        <div class="threat-prediction-banner" (click)="openPredictionModal(activePredictions()[0])">
+                          <div class="banner-glow"></div>
+                          <div class="banner-content">
+                            <div class="banner-icon-ring">
+                              <lucide-icon [name]="ZapIcon" class="w-5 h-5 banner-icon"></lucide-icon>
+                            </div>
+                            <div class="banner-text">
+                              <span class="banner-title">AI Threat Prediction</span>
+                              <span class="banner-desc">ARIA has identified an emerging <strong class="attack-type-hl">{{ activePredictions()[0].attack_type }}</strong> pattern with {{ activePredictions()[0].probability * 100 | number:'1.0-0' }}% probability.</span>
+                            </div>
+                            <button class="banner-btn">
+                              View Forecast <lucide-icon [name]="ChevronRightIcon" class="w-4 h-4"></lucide-icon>
+                            </button>
+                          </div>
+                        </div>
+                      } @else if (layoutService.isEditMode()) {
+                        <div class="cms-conditional-placeholder">
+                          AI Threat Prediction Banner (auto-appears when ARIA detects an active forecast)
+                        </div>
+                      }
+                    }
+
+                    @case ('ndr.kpi-total-events') {
+                      <article class="metric-card metric-primary">
+                        <div class="metric-topline">
+                          <div class="metric-icon"><lucide-icon [name]="ActivityIcon" class="w-5 h-5"></lucide-icon></div>
+                          <span class="metric-badge">+{{ eventsLastHour() }} /hr</span>
+                        </div>
+                        <div>
+                          <h3>Total Events</h3>
+                          <p class="metric-value">{{ totalEvents().toLocaleString() }}</p>
+                          <p class="metric-detail">Agent-Z {{ zeekEvents() }} / Agent-S {{ suricataEvents() }}</p>
+                        </div>
+                        <div class="metric-wave">
+                          <svg viewBox="0 0 2400 120" preserveAspectRatio="none">
+                            <path class="wave-back" d="M0,60 C150,120 450,0 600,60 C750,120 1050,0 1200,60 L1200,120 L0,120 Z"></path>
+                            <path class="wave-back" transform="translate(1200, 0)" d="M0,60 C150,120 450,0 600,60 C750,120 1050,0 1200,60 L1200,120 L0,120 Z"></path>
+                          </svg>
+                          <svg viewBox="0 0 2400 120" preserveAspectRatio="none">
+                            <path class="wave-front" d="M0,80 C150,140 450,20 600,80 C750,140 1050,20 1200,80 L1200,120 L0,120 Z"></path>
+                            <path class="wave-front" transform="translate(1200, 0)" d="M0,80 C150,140 450,20 600,80 C750,140 1050,20 1200,80 L1200,120 L0,120 Z"></path>
+                          </svg>
+                        </div>
+                      </article>
+                    }
+
+                    @case ('ndr.kpi-correlation-hits') {
+                      <article
+                        class="metric-card metric-secondary clickable-card"
+                        role="button"
+                        tabindex="0"
+                        (click)="openAlerts()"
+                        (keydown.enter)="openAlerts()"
+                        (keydown.space)="openAlerts()">
+                        <div class="metric-topline">
+                          <div class="metric-icon"><lucide-icon [name]="ShieldIcon" class="w-5 h-5"></lucide-icon></div>
+                          <lucide-icon [name]="ArrowIcon" class="w-4 h-4 metric-trend"></lucide-icon>
+                        </div>
+                        <div>
+                          <h3>Correlation Hits</h3>
+                          <p class="metric-value">{{ totalHits() }}</p>
+                          <p class="metric-detail">{{ hitsLastHour() }} new hits in the last hour</p>
+                        </div>
+                        <div class="metric-bars">
+                          <i class="bar" style="--h: 40%"></i><i class="bar" style="--h: 80%"></i><i class="bar" style="--h: 60%"></i>
+                          <i class="bar" style="--h: 100%"></i><i class="bar" style="--h: 30%"></i><i class="bar" style="--h: 70%"></i>
+                          <i class="bar" style="--h: 90%"></i><i class="bar" style="--h: 50%"></i><i class="bar" style="--h: 20%"></i>
+                          <i class="bar" style="--h: 85%"></i><i class="bar" style="--h: 45%"></i><i class="bar" style="--h: 65%"></i>
+                          <i class="bar" style="--h: 75%"></i><i class="bar" style="--h: 35%"></i><i class="bar" style="--h: 95%"></i>
+                          <i class="bar" style="--h: 60%"></i><i class="bar" style="--h: 80%"></i>
+                        </div>
+                      </article>
+                    }
+
+                    @case ('ndr.kpi-critical-alerts') {
+                      <article
+                        class="metric-card metric-danger clickable-card"
+                        role="button"
+                        tabindex="0"
+                        [class.has-alerts]="critical() > 0"
+                        (click)="openAlerts({ severity: 'CRITICAL' })"
+                        (keydown.enter)="openAlerts({ severity: 'CRITICAL' })"
+                        (keydown.space)="openAlerts({ severity: 'CRITICAL' })">
+                        <div class="metric-topline">
+                          <div class="metric-icon"><lucide-icon [name]="AlertIcon" class="w-5 h-5"></lucide-icon></div>
+                          <span class="metric-badge danger">{{ critical() > 0 ? 'Action Needed' : 'Clear' }}</span>
+                        </div>
+                        <div>
+                          <h3>Critical Alerts</h3>
+                          <p class="metric-value">{{ critical() }}</p>
+                          <p class="metric-detail">High {{ high() }} / Medium {{ medium() }}</p>
+                        </div>
+                      </article>
+                    }
+
+                    @case ('ndr.kpi-severity-bars') {
+                      <article
+                        class="metric-card severity-card clickable-card"
+                        role="button"
+                        tabindex="0"
+                        (click)="openAlerts({ priority: 'true' })"
+                        (keydown.enter)="openAlerts({ priority: 'true' })"
+                        (keydown.space)="openAlerts({ priority: 'true' })">
+                        <div class="metric-topline">
+                          <div class="metric-icon neutral"><lucide-icon [name]="TrendingUpIcon" class="w-5 h-5"></lucide-icon></div>
+                          <span class="metric-badge muted">Severity</span>
+                        </div>
+                        <div class="severity-bars">
+                          <div class="severity-row critical">
+                            <span>Critical</span>
+                            <div><i [style.width.%]="(critical() / totalSeverityCount()) * 100"></i></div>
+                            <strong>{{ critical() }}</strong>
+                          </div>
+                          <div class="severity-row high">
+                            <span>High</span>
+                            <div><i [style.width.%]="(high() / totalSeverityCount()) * 100"></i></div>
+                            <strong>{{ high() }}</strong>
+                          </div>
+                          <div class="severity-row medium">
+                            <span>Medium</span>
+                            <div><i [style.width.%]="(medium() / totalSeverityCount()) * 100"></i></div>
+                            <strong>{{ medium() }}</strong>
+                          </div>
+                          <div class="severity-row low">
+                            <span>Low</span>
+                            <div><i [style.width.%]="(low() / totalSeverityCount()) * 100"></i></div>
+                            <strong>{{ low() }}</strong>
+                          </div>
+                        </div>
+                      </article>
+                    }
+
+                    @case ('ndr.threat-map') {
+                      <article
+                        class="map-card threat-map-card clickable-card"
+                        style="border: none; background: transparent; box-shadow: none;"
+                        role="button" tabindex="0"
+                        (click)="openThreatMap()"
+                        (keydown.enter)="openThreatMap()"
+                        (keydown.space)="openThreatMap()">
+                        <div class="map-preview-container" style="padding: 0;">
+                          <app-threat-map [previewMode]="true"></app-threat-map>
+                        </div>
+                      </article>
+                    }
+
+                    @case ('ndr.network-topology') {
+                      <article
+                        class="map-card network-map-card clickable-card"
+                        style="border: none; background: transparent; box-shadow: none;"
+                        role="button" tabindex="0"
+                        (click)="openNetworkMap()"
+                        (keydown.enter)="openNetworkMap()"
+                        (keydown.space)="openNetworkMap()">
+                        <div class="map-preview-container" style="padding: 0; display: flex; align-items: center; justify-content: center; position: relative;">
+                          <img src="assets/images/network_topology.png" alt="Network Topology" class="topology-img" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+                          <div class="simulated-cursor">
+                            <svg width="46" height="46" viewBox="0 0 24 24" fill="url(#cursorGradient)" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                              <defs>
+                                <linearGradient id="cursorGradient" x1="4" y1="2" x2="21" y2="22" gradientUnits="userSpaceOnUse">
+                                  <stop stop-color="#38bdf8" />
+                                  <stop offset="1" stop-color="#818cf8" />
+                                </linearGradient>
+                              </defs>
+                              <path d="M4.5 2.5L11.5 21.5L14 14.5L21 12L4.5 2.5Z" />
+                            </svg>
+                            <div class="click-ripple"></div>
+                          </div>
+                        </div>
+                      </article>
+                    }
+
+                    @case ('ndr.live-event-stream') {
+                      <section class="panel chart-panel">
+                        <div class="panel-header">
+                          <div>
+                            <h4>Live Event Stream</h4>
+                            <p>Event volume sampled from the active monitoring window.</p>
+                          </div>
+                          <div class="chart-controls">
+                            <div class="live-pill"><span></span> Live</div>
+                          </div>
+                        </div>
+                        <div class="chart-frame">
+                          <div *ngIf="chartLoading() && !chartError()" class="chart-skeleton">
+                            <div class="skeleton-shimmer"></div>
+                            <div class="skeleton-bars"><i *ngFor="let h of skeletonBars" [style.height]="h"></i></div>
+                            <div class="skeleton-label">Loading telemetry&hellip;</div>
+                          </div>
+                          <div *ngIf="chartError()" class="chart-error">
+                            <lucide-icon [name]="ActivityIcon" class="chart-error-icon"></lucide-icon>
+                            <span>Unable to load telemetry data</span>
+                            <button class="retry-btn" (click)="retryChart()">
+                              <lucide-icon [name]="RefreshIcon" class="w-3 h-3"></lucide-icon> Retry
+                            </button>
+                          </div>
+                          <div *ngIf="!chartLoading() && !chartError()" #liveEventStream class="d3-chart-container" style="width: 100%; height: 100%; min-height: 0;"></div>
+                        </div>
+                      </section>
+                    }
+
+                    @case ('ndr.top-src-ips') {
+                      <section
+                        class="panel ip-panel clickable-panel"
+                        role="button"
+                        tabindex="0"
+                        (click)="openNetworkMap()"
+                        (keydown.enter)="openNetworkMap()"
+                        (keydown.space)="openNetworkMap()">
+                        <div class="panel-header compact">
+                          <div>
+                            <h4>Top Source IPs</h4>
+                            <p>Highest observed source activity.</p>
+                          </div>
+                        </div>
+                        <div class="ip-list" *ngIf="topSrcIps().length > 0; else emptyIps">
+                          <div *ngFor="let ip of topSrcIps().slice(0, 5); let i = index" class="ip-row">
+                            <div class="ip-rank">{{ i + 1 }}</div>
+                            <div class="ip-content">
+                              <div class="ip-row-header">
+                                <span class="ip-address">{{ ip.ip }}</span>
+                                <strong>{{ ip.count | number }} events</strong>
+                              </div>
+                              <div class="ip-meter">
+                                <i [style.width.%]="(ip.count / (topSrcIps()[0]?.count || 1)) * 100"></i>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <ng-template #emptyIps>
+                          <div class="empty-state">
+                            <span>No source IP data yet</span>
+                            Monitoring results will appear here when events arrive.
+                          </div>
+                        </ng-template>
+                        <button class="panel-link" type="button" (click)="openNetworkMap()">View All IPs</button>
+                      </section>
+                    }
+
+                    @case ('ndr.agent-telemetry') {
+                      <section class="panel agent-status-panel">
+                        <div class="panel-header compact">
+                          <div>
+                            <h4>Agent Telemetry</h4>
+                            <p>Engine event split.</p>
+                          </div>
+                        </div>
+                        <div class="agent-bars">
+                          <div class="agent-row">
+                            <div class="agent-label-row">
+                              <span class="agent-name">Agent-Z</span>
+                              <span class="agent-count">{{ zeekEvents().toLocaleString() }}</span>
+                            </div>
+                            <div class="agent-track">
+                              <div class="agent-fill agent-z" [style.width.%]="(zeekEvents() / ((zeekEvents() + suricataEvents()) || 1)) * 100"></div>
+                            </div>
+                          </div>
+                          <div class="agent-row">
+                            <div class="agent-label-row">
+                              <span class="agent-name">Agent-S</span>
+                              <span class="agent-count">{{ suricataEvents().toLocaleString() }}</span>
+                            </div>
+                            <div class="agent-track">
+                              <div class="agent-fill agent-s" [style.width.%]="(suricataEvents() / ((zeekEvents() + suricataEvents()) || 1)) * 100"></div>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="sys-health">
+                          <div class="health-item"><span class="health-dot online"></span><span>NDR Engine</span><strong>Online</strong></div>
+                          <div class="health-item"><span class="health-dot online"></span><span>WebSocket</span><strong>Active</strong></div>
+                          <div class="health-item">
+                            <span class="health-dot" [class.alert]="critical() > 0" [class.online]="critical() === 0"></span>
+                            <span>Threat Level</span>
+                            <strong [class.threat-elevated]="critical() > 0">{{ critical() > 0 ? 'Elevated' : 'Normal' }}</strong>
+                          </div>
+                        </div>
+                      </section>
+                    }
+
+                    @case ('ndr.severity-donut') {
+                      <section class="panel">
+                        <div class="panel-header compact">
+                          <div><h4>Severity Distribution</h4><p>Breakdown by criticality.</p></div>
+                        </div>
+                        <div #severityDonutChart class="d3-container" style="width: 100%; height: 220px;"></div>
+                      </section>
+                    }
+
+                    @case ('ndr.top-dst-ips') {
+                      <section class="panel">
+                        <div class="panel-header compact">
+                          <div><h4>Top Destination IPs</h4><p>Highest observed destination traffic.</p></div>
+                        </div>
+                        <div #topDstIpsChart class="d3-container" style="width: 100%; height: 220px;"></div>
+                      </section>
+                    }
+
+                    @case ('ndr.protocol-pie') {
+                      <section class="panel">
+                        <div class="panel-header compact">
+                          <div><h4>Traffic by Protocol</h4><p>Top application layer protocols.</p></div>
+                        </div>
+                        <div #protocolPieChart class="d3-container" style="width: 100%; height: 220px;"></div>
+                      </section>
+                    }
+
+                    @case ('ndr.network-posture') {
+                      <section class="panel posture-panel">
+                        <div class="panel-header compact">
+                          <div><h4>Network Posture</h4><p>Operational KPIs at a glance.</p></div>
+                        </div>
+                        <div class="posture-grid">
+                          <div class="posture-stat">
+                            <span class="posture-label">Detection Rate</span>
+                            <span class="posture-value accent">{{ totalEvents() > 0 ? ((totalHits() / totalEvents()) * 100).toFixed(2) : '0.00' }}%</span>
+                            <span class="posture-sub">hits / total events</span>
+                          </div>
+                          <div class="posture-stat">
+                            <span class="posture-label">Events / Hour</span>
+                            <span class="posture-value">{{ eventsLastHour().toLocaleString() }}</span>
+                            <span class="posture-sub">rolling 1h window</span>
+                          </div>
+                          <div class="posture-stat">
+                            <span class="posture-label">Correlation Hits</span>
+                            <span class="posture-value accent-cyan">{{ hitsLastHour().toLocaleString() }}</span>
+                            <span class="posture-sub">last hour</span>
+                          </div>
+                          <div class="posture-stat" [class.posture-danger]="critical() > 0">
+                            <span class="posture-label">Critical / High</span>
+                            <span class="posture-value accent-red">{{ critical() }} / {{ high() }}</span>
+                            <span class="posture-sub">active alerts</span>
+                          </div>
+                        </div>
+                      </section>
+                    }
+
+                    @case ('custom.query') {
+                      @if (w.customQueryConfig; as cfg) {
+                        <app-custom-query-widget [config]="cfg"></app-custom-query-widget>
+                      }
+                    }
+
+                    @default {
+                      @if (w.widgetKey.startsWith('siem.')) {
+                        <app-siem-widget [widgetKey]="w.widgetKey"></app-siem-widget>
+                      } @else if (w.widgetKey.startsWith('edr.')) {
+                        <app-edr-widget [widgetKey]="w.widgetKey"></app-edr-widget>
+                      }
+                    }
+                  }
+                </div>
+
+                <!-- Pointer Drag-to-Resize Handle -->
+                @if (layoutService.isEditMode()) {
+                  <div
+                    class="cms-resize-handle"
+                    (pointerdown)="startResize($event, sec.id, w, gridEl)"
+                    title="Drag to resize width & height">
+                    <span class="cms-size-readout">{{ w.colSpan }}c · {{ w.rowSpan }}h</span>
+                  </div>
+                }
+              </div>
+            } @empty {
+              <div class="cms-empty-section">
+                No widgets in this section yet. Click <strong>Add Widget</strong> above or drag a widget here.
+              </div>
+            }
+          </div>
         </div>
-      </div>
-      <div class="posture-grid">
-        <div class="posture-stat">
-          <span class="posture-label">Detection Rate</span>
-          <span class="posture-value accent">
-            {{ totalEvents() > 0 ? ((totalHits() / totalEvents()) * 100).toFixed(2) : '0.00' }}%
-          </span>
-          <span class="posture-sub">hits / total events</span>
-        </div>
-        <div class="posture-stat">
-          <span class="posture-label">Events / Hour</span>
-          <span class="posture-value">{{ eventsLastHour().toLocaleString() }}</span>
-          <span class="posture-sub">rolling 1h window</span>
-        </div>
-        <div class="posture-stat">
-          <span class="posture-label">Correlation Hits</span>
-          <span class="posture-value accent-cyan">{{ hitsLastHour().toLocaleString() }}</span>
-          <span class="posture-sub">last hour</span>
-        </div>
-        <div class="posture-stat" [class.posture-danger]="critical() > 0">
-          <span class="posture-label">Critical / High</span>
-          <span class="posture-value accent-red">{{ critical() }} / {{ high() }}</span>
-          <span class="posture-sub">active alerts</span>
-        </div>
-      </div>
-    </section>
+      }
+    }
   </div>
 
   <!-- Threat Prediction Modal -->
@@ -478,10 +608,9 @@
           <lucide-icon [name]="XIcon" class="w-5 h-5"></lucide-icon>
         </button>
       </div>
-      
+
       <div class="modal-body">
         <div class="prediction-grid">
-          <!-- Current Prediction -->
           <div class="prediction-card main-prediction">
             <div class="card-eyebrow">Current Forecast</div>
             <div class="prob-showcase">
@@ -511,7 +640,7 @@
               <h4>ARIA Briefing</h4>
               <p>{{ selectedPrediction()?.aria_briefing }}</p>
             </div>
-            
+
             <div class="recommendations-list" *ngIf="selectedPrediction()?.recommendations?.length > 0">
               <h4>Recommended Actions</h4>
               <ul>
@@ -523,7 +652,6 @@
             </div>
           </div>
 
-          <!-- History / Trend -->
           <div class="prediction-history">
             <div class="card-eyebrow">Historical Trend</div>
             <div class="history-timeline" *ngIf="historicalPredictions().length > 0; else noHistory">
@@ -550,12 +678,13 @@
     </div>
   </div>
 
-  </ng-container><!-- /NDR content -->
-
-  <!-- SIEM: the SIEM overview page itself -->
-  <ng-container *ngIf="hasSiem">
-    <div class="module-heading" *ngIf="hasNdr">SIEM · Endpoints &amp; logs</div>
-    <app-siem-console tab="dashboard"></app-siem-console>
-  </ng-container>
-
+  <!-- CMS Settings & Templates Modal -->
+  @if (showSettingsModal()) {
+    <app-overview-settings-modal
+      [initialTab]="settingsModalTab()"
+      (closed)="closeSettings()"
+      (saved)="onSettingsSaved($event)"
+      (startVisualEdit)="closeSettings()"
+    ></app-overview-settings-modal>
+  }
 </section>

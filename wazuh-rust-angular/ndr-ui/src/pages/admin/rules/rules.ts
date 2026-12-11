@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, ViewEncapsulation } from '@angular/core';
+﻿import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, ViewEncapsulation } from '@angular/core';
 import { CommonModule, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -44,10 +44,10 @@ export class AdminRules extends RulesBase implements OnInit {
   get totalRuleCount()  { return this.allRulesTotal; }
 
   templates = [
-    { label: 'Agent-S Alert',   field: 'event_type',    value: 'alert',      matcher: 'equals',     title: 'Agent-S Alert Detected',  severity: 'high',     description: 'Detects any Agent-S alert' },
+    { label: 'ProVigil Scout Alert',   field: 'event_type',    value: 'alert',      matcher: 'equals',     title: 'ProVigil Scout Alert Detected',  severity: 'high',     description: 'Detects any ProVigil Scout alert' },
     { label: 'Port Scan',       field: 'conn_state',    value: 'S0',         matcher: 'equals',     title: 'Port Scan Detection',     severity: 'medium',   description: 'Detects port scans via unanswered connections' },
     { label: 'HTTP Monitor',    field: 'event_type',    value: 'http',       matcher: 'equals',     title: 'HTTP Traffic Monitor',    severity: 'low',      description: 'Monitors HTTP traffic' },
-    { label: 'Critical Alert',  field: 'alert.severity',value: '1',          matcher: 'equals',     title: 'Critical Agent-S Alert',  severity: 'critical', description: 'Detects highest severity Agent-S alerts' },
+    { label: 'Critical Alert',  field: 'alert.severity',value: '1',          matcher: 'equals',     title: 'Critical ProVigil Scout Alert',  severity: 'critical', description: 'Detects highest severity ProVigil Scout alerts' },
     { label: 'Exec from /tmp',  field: 'Image',         value: '/tmp/',      matcher: 'startswith', title: 'Execution from /tmp',     severity: 'high',     description: 'Detects process execution from /tmp' },
     { label: 'Reverse Shell',   field: 'CommandLine',   value: 'nc -e',      matcher: 'contains',   title: 'Netcat Reverse Shell',    severity: 'critical', description: 'Detects netcat reverse shell' },
     { label: 'Cron Persistence',field: 'TargetFilename',value: '/etc/cron',  matcher: 'startswith', title: 'Cron Persistence Attempt',severity: 'high',     description: 'Detects writes to cron directories' },

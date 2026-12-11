@@ -1,4 +1,4 @@
-<section class="setup-shell premium-dashboard">
+﻿<section class="setup-shell premium-dashboard">
   <!-- ── PAGE HEADER ── -->
   <header class="dashboard-header">
     <div class="header-titles">
@@ -80,7 +80,7 @@
         </div>
         <div>
           <h3>Network Interface</h3>
-          <p>Interface used by Agent-Z and Agent-S for packet capture.</p>
+          <p>Interface used by ProVigil Sentry and ProVigil Scout for packet capture.</p>
         </div>
       </div>
 
@@ -117,7 +117,7 @@
       <div class="engine-list">
         <article class="engine-row">
           <div class="engine-copy">
-            <strong>Agent-Z IDS</strong>
+            <strong>ProVigil Sentry IDS</strong>
             <span>Traffic analysis engine</span>
           </div>
           <span class="engine-badge" [class.running]="agentZStatus() === 'running'">
@@ -126,7 +126,7 @@
         </article>
         <article class="engine-row">
           <div class="engine-copy">
-            <strong>Agent-S EVE</strong>
+            <strong>ProVigil Scout EVE</strong>
             <span>Intrusion detection system</span>
           </div>
           <span class="engine-badge" [class.running]="agentSStatus() === 'running'">
@@ -329,14 +329,14 @@
       <div class="sensor-services-status">
         <div class="service-status-col">
           <div class="service-status-item">
-            <span>Agent-Z</span>
+            <span>ProVigil Sentry</span>
             <div class="service-badge" [class.running]="sensor['agent-z'] === 'running'">
               <span class="service-dot" [class.green]="sensor['agent-z'] === 'running'"></span>
               {{ getServiceLabel(sensor['agent-z']) }}
             </div>
           </div>
           <div class="service-status-item">
-            <span>Agent-S</span>
+            <span>ProVigil Scout</span>
             <div class="service-badge" [class.running]="sensor['agent-s'] === 'running'">
               <span class="service-dot" [class.green]="sensor['agent-s'] === 'running'"></span>
               {{ getServiceLabel(sensor['agent-s']) }}

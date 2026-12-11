@@ -1,4 +1,4 @@
-// NDR Engine — Real-time Correlation Engine
+﻿// NDR Engine — Real-time Correlation Engine
 // Fires immediately from Zeek OR Suricata — no waiting
 // Upgrades to full correlation if both arrive
 // License: Apache-2.0
@@ -57,7 +57,7 @@ impl CorrelationEngine {
                     });
                 }
 
-                // Fire from Agent-Z alone immediately
+                // Fire from ProVigil Sentry alone immediately
                 if let Some(z) = &session.agent_z {
                     return Some(CorrelationHit {
                         community_id: cid,
@@ -86,7 +86,7 @@ impl CorrelationEngine {
                     });
                 }
 
-                // Fire from Agent-S alone immediately
+                // Fire from ProVigil Scout alone immediately
                 if let Some(s) = &session.agent_s {
                     return Some(CorrelationHit {
                         community_id: cid,

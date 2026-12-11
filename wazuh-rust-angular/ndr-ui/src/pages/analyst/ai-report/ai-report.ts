@@ -1,4 +1,4 @@
-import { Component, signal, computed } from '@angular/core';
+﻿import { Component, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { forkJoin, of } from 'rxjs';
@@ -223,7 +223,7 @@ export class AiReport {
   });
 
   /**
-   * Agent-Z/Agent-S ratio:
+   * ProVigil Sentry/ProVigil Scout ratio:
    *   Shows sensor contribution split from real stats data.
    */
   kpiAgentZRatio = computed(() => {
@@ -354,8 +354,8 @@ Verified data:
 - Report period: ${period}
 - Total network events: ${stats.events_total?.toLocaleString() ?? 'N/A'}
 - Total correlation hits: ${stats.hits_total?.toLocaleString() ?? 'N/A'}
-- Agent-Z sensor events: ${stats.agent_z_events?.toLocaleString() ?? 'N/A'}
-- Agent-S sensor events: ${stats.agent_s_events?.toLocaleString() ?? 'N/A'}
+- ProVigil Sentry sensor events: ${stats.agent_z_events?.toLocaleString() ?? 'N/A'}
+- ProVigil Scout sensor events: ${stats.agent_s_events?.toLocaleString() ?? 'N/A'}
 - Critical alerts: ${sev.critical ?? 0}, High: ${sev.high ?? 0}, Medium: ${sev.medium ?? 0}, Low: ${sev.low ?? 0}
 - Total alerts: ${total}
 - AI threat analyses generated: ${analyses.length}

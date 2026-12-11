@@ -1,4 +1,4 @@
-import { Directive, HostListener, OnDestroy, OnInit, ChangeDetectorRef, signal, computed } from '@angular/core';
+﻿import { Directive, HostListener, OnDestroy, OnInit, ChangeDetectorRef, signal, computed } from '@angular/core';
 import { Router } from '@angular/router';
 import {
   Activity,
@@ -264,7 +264,7 @@ export abstract class SetupBase implements OnInit, OnDestroy {
       error: (error) => {
         this.status.set('Stopped');
         this.cdr.detectChanges();
-        this.showError('Start Monitoring Failed', error?.error?.message || 'Failed to start local sensor monitoring services (Agent-Z, Agent-S, Telemetry Pipeline). Please check host status.');
+        this.showError('Start Monitoring Failed', error?.error?.message || 'Failed to start local sensor monitoring services (ProVigil Sentry, ProVigil Scout, Telemetry Pipeline). Please check host status.');
       },
     });
   }

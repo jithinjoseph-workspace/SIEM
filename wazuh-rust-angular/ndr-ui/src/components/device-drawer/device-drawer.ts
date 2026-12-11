@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, OnChanges, SimpleChanges, ChangeDetectorRef, ViewChild, ElementRef } from '@angular/core';
+﻿import { Component, Input, Output, EventEmitter, OnChanges, SimpleChanges, ChangeDetectorRef, ViewChild, ElementRef } from '@angular/core';
 
 // loaded when the topology tab first opens, not with every page of the console
 let ForceGraph3D: any;
@@ -335,7 +335,7 @@ export class DeviceDrawer implements OnChanges {
 
   sanitizeRuleName(name: any): string {
     return String(name || '')
-      .replace(/\bSURICATA\b/gi, 'Agent-S')
-      .replace(/\bZEEK\b/gi, 'Agent-Z');
+      .replace(/\bSURICATA\b/gi, 'ProVigil Scout')
+      .replace(/\bZEEK\b/gi, 'ProVigil Sentry');
   }
 }

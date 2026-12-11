@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef, HostListener } from '@angular/core';
+﻿import { Component, OnInit, ChangeDetectorRef, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -43,8 +43,8 @@ export class Retrospective implements OnInit {
   success   = '';
 
   // Rule picker — two sources merged
-  firedRules: any[] = [];  // from ndr_hits.sigma_hits (Agent-S + fired Sigma UUIDs)
-  sigmaRules: any[] = [];  // all Sigma rules from sigma_rules table (Agent-Z)
+  firedRules: any[] = [];  // from ndr_hits.sigma_hits (ProVigil Scout + fired Sigma UUIDs)
+  sigmaRules: any[] = [];  // all Sigma rules from sigma_rules table (ProVigil Sentry)
   rulesLoading      = false;
   ruleQuery         = '';
   showDropdown      = false;
@@ -79,14 +79,14 @@ export class Retrospective implements OnInit {
       error: () => finish(),
     });
 
-    // Source 2: full Sigma rule library (Agent-Z), even rules with 0 hits: the NDR engine's rules
+    // Source 2: full Sigma rule library (ProVigil Sentry), even rules with 0 hits: the NDR engine's rules
     this.api.getRules(true).subscribe({
       next: (data: any[]) => {
         this.sigmaRules = (data ?? []).map((r: any) => ({
           name: r.title || r.name || r.id,
           id:   r.id,
           hit_count: 0,
-          engine: 'Agent-Z',
+          engine: 'ProVigil Sentry',
         }));
         finish();
       },
@@ -109,8 +109,8 @@ export class Retrospective implements OnInit {
   openDropdown(): void { this.showDropdown = true; }
 
   selectRule(rule: any): void {
-    // Agent-Z Sigma rules: use UUID (that's what sigma_hits stores when they fire)
-    // Agent-S rules: use full alert name string (that's what sigma_hits stores)
+    // ProVigil Sentry Sigma rules: use UUID (that's what sigma_hits stores when they fire)
+    // ProVigil Scout rules: use full alert name string (that's what sigma_hits stores)
     this.selectedRuleId   = rule.id ?? rule.name;
     this.selectedRuleName = rule.name;
     this.ruleQuery        = '';
@@ -119,10 +119,10 @@ export class Retrospective implements OnInit {
     this.cdr.markForCheck();
   }
 
-  // UUID pattern = Agent-Z (Sigma), anything else = Agent-S
+  // UUID pattern = ProVigil Sentry (Sigma), anything else = ProVigil Scout
   private UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  ruleEngine(name: string): 'Agent-S' | 'Agent-Z' {
-    return this.UUID_RE.test(name) ? 'Agent-Z' : 'Agent-S';
+  ruleEngine(name: string): 'ProVigil Scout' | 'ProVigil Sentry' {
+    return this.UUID_RE.test(name) ? 'ProVigil Sentry' : 'ProVigil Scout';
   }
 
   clearRule(): void {

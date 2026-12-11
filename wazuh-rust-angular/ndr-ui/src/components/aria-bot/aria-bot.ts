@@ -1,4 +1,4 @@
-import {
+﻿import {
   Component, OnInit, OnDestroy, AfterViewInit,
   ViewChild, ElementRef, ChangeDetectorRef, HostListener
 } from '@angular/core';
@@ -635,7 +635,7 @@ export class AriaBot implements OnInit, AfterViewInit, OnDestroy {
 
   sanitizeRuleName(name: any): string {
     return String(name || '')
-      .replace(/\bSURICATA\b/gi, 'Agent-S')
-      .replace(/\bZEEK\b/gi, 'Agent-Z');
+      .replace(/\bSURICATA\b/gi, 'ProVigil Scout')
+      .replace(/\bZEEK\b/gi, 'ProVigil Sentry');
   }
 }

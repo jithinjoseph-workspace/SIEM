@@ -1,4 +1,4 @@
-//! ARIA — AI SOC Assistant
+﻿//! ARIA — AI SOC Assistant
 //! Handles OpenAI / Anthropic / custom Chat Completions API calls with live NDR context.
 
 pub mod provider;
@@ -93,12 +93,12 @@ YOUR PERSONALITY:
 YOUR CAPABILITIES (mention when relevant):
 - Show alert details and evidence bundles
 - Explain what a community_id or IP means
-- Explain attack narratives from Agent-Z / Agent-S
+- Explain attack narratives from ProVigil Sentry / ProVigil Scout
 - Explain conn_state codes (OTH, SF, REJ etc)
 
 NDR PLATFORM CONTEXT:
-- Alerts come from Agent-Z + Agent-S via Kafka
-- Community ID links Agent-Z conn + Agent-S alert
+- Alerts come from ProVigil Sentry + ProVigil Scout via Kafka
+- Community ID links ProVigil Sentry conn + ProVigil Scout alert
 - HIGH/CRITICAL alerts auto-capture evidence bundles
 
 RESPONSE FORMAT:

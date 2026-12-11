@@ -1,4 +1,4 @@
-import { ActivatedRoute } from '@angular/router';
+﻿import { ActivatedRoute } from '@angular/router';
 import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -27,7 +27,7 @@ export class Rules extends RulesBase implements OnInit {
   activeTab: 'all' | 'agent-z' | 'agent-s' = 'all';
   agentSRules: any[] = [];
 
-  // ── Pagination (Agent-Z / SIGMA rules — the large set) ─────────────────────
+  // ── Pagination (ProVigil Sentry / SIGMA rules — the large set) ─────────────────────
   pageSize = 20;
   rulesOffset = 0;
   rulesTotal = 0;
@@ -124,7 +124,7 @@ export class Rules extends RulesBase implements OnInit {
   }
 
   get isAdmin() { return this.auth.isAdmin(); }
-  /** NDR tenants also see the sensors' (Agent-Z / Agent-S) rules; SIEM tenants their hosts' fields. */
+  /** NDR tenants also see the sensors' (ProVigil Sentry / ProVigil Scout) rules; SIEM tenants their hosts' fields. */
   get ndr() { return this.ndrRules; }
 
   get activeRulesCount() {
@@ -159,7 +159,7 @@ export class Rules extends RulesBase implements OnInit {
     });
 
     if (!this.ndrRules) return;
-    // Load Agent-S fired rules from ndr_hits.sigma_hits — a small set (single
+    // Load ProVigil Scout fired rules from ndr_hits.sigma_hits — a small set (single
     // digits typically), so no pagination needed here.
     this.api.getFiredRules().subscribe({
       next: (r: any) => {
@@ -168,11 +168,11 @@ export class Rules extends RulesBase implements OnInit {
           .filter((x: any) => x.name && !UUID_RE.test(x.name))  // exclude Sigma UUIDs — those appear in sigma rules
           .map((x: any) => ({
             name: x.name,
-            type: 'Agent-S',
+            type: 'ProVigil Scout',
             severity: (x.severity || 'HIGH').toUpperCase(),
             status: 'ACTIVE',
             id: x.name,
-            description: 'Agent-S detection rule (managed by the sensor)',
+            description: 'ProVigil Scout detection rule (managed by the sensor)',
             tags: [],
             conditions: 0,
             hits: x.hit_count || 0,
@@ -289,7 +289,7 @@ export class Rules extends RulesBase implements OnInit {
 
   sanitizeRuleName(name: string): string {
     return (name || '')
-      .replace(/\bSURICATA\b/gi, 'Agent-S')
-      .replace(/\bZEEK\b/gi, 'Agent-Z');
+      .replace(/\bSURICATA\b/gi, 'ProVigil Scout')
+      .replace(/\bZEEK\b/gi, 'ProVigil Sentry');
   }
 }

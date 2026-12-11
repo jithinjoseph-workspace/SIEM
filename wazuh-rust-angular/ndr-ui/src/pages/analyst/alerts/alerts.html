@@ -1,4 +1,4 @@
-<div class="alerts-shell animate-in slide-in-from-bottom-4 duration-500">
+﻿<div class="alerts-shell animate-in slide-in-from-bottom-4 duration-500">
   <div class="alerts-header">
     <div>
       <span class="alerts-kicker">Detection Console</span>
@@ -377,7 +377,7 @@
                         Threat Intel
                       </span>
                     </small>
-                    <!-- Rule name chips — Suricata → Agent-S, Zeek → Agent-Z in display -->
+                    <!-- Rule name chips — Suricata → ProVigil Scout, Zeek → ProVigil Sentry in display -->
                     <div *ngIf="alert.sigma_hits?.length" class="sigma-chips">
                       <span *ngFor="let rule of alert.sigma_hits" class="sigma-chip" [title]="ruleLabel(rule)">{{ ruleLabel(rule) }}</span>
                     </div>

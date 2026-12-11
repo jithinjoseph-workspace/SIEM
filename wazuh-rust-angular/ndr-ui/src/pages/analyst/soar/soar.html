@@ -1,4 +1,4 @@
-<div class="bg-black min-h-screen text-white pb-12">
+﻿<div class="bg-black min-h-screen text-white pb-12">
 <div class="p-4 sm:p-8 w-full mx-auto">
   <!-- ══ Page Header ═══════════════════════════════════════════════════════ -->
   <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -1017,7 +1017,7 @@
                       <td class="py-1.5 font-mono text-on-surface-variant">{{ formatTs(e.ts) }}</td>
                       <td class="py-1.5">
                         <span [class]="'px-1.5 py-0.5 rounded text-[10px] font-bold ' + (e.source === 'agent-z' ? 'bg-blue-500/20 text-blue-400' : 'bg-orange-500/20 text-orange-400')">
-                          {{ e.source === 'agent-z' ? 'AGENT-Z' : (e.source === 'agent-s' ? 'AGENT-S' : (e.source | uppercase)) }}
+                          {{ e.source === 'agent-z' ? 'PROVIGIL SENTRY' : (e.source === 'agent-s' ? 'PROVIGIL SCOUT' : (e.source | uppercase)) }}
                         </span>
                       </td>
                       <td class="py-1.5 text-primary">{{ e.event_type || 'conn' }}</td>

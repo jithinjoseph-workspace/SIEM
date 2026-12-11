@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+﻿import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../auth/auth';
 
@@ -131,7 +131,7 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
   'ndr.kpi-total-events': {
     key: 'ndr.kpi-total-events',
     title: 'Total Network Events',
-    description: 'Total NDR events ingested across Agent-Z and Agent-S with hourly delta.',
+    description: 'Total NDR events ingested across ProVigil Sentry and ProVigil Scout with hourly delta.',
     service: 'ndr',
     category: 'KPI',
     defaultColSpan: 3,
@@ -219,7 +219,7 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
   'ndr.agent-telemetry': {
     key: 'ndr.agent-telemetry',
     title: 'Agent Telemetry',
-    description: 'Agent-Z / Agent-S event split and NDR engine health indicators.',
+    description: 'ProVigil Sentry / ProVigil Scout event split and NDR engine health indicators.',
     service: 'ndr',
     category: 'Status',
     defaultColSpan: 4,

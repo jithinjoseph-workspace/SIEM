@@ -476,3 +476,12 @@ as part of v1.0 and the rest in v1.1.
 
 Phase order after the decisions: C0, C1, C2, C5 (first usable appliance, about 5.5 weeks),
 then C4, C6, C7; C3 when needed.
+
+## R3. The collector's agent stayed off after a boot (2026-12-12)
+
+- **Seen live:** after a power-on the collector VM was at 100 % CPU, the agent did not answer Windows within 45 s, and Windows gave up on it (System log 7009 and 7000). The PCs kept forwarding to the collector, but nothing left it until the agent was started by hand.
+- **Why the recovery actions did not help:** Windows applies them to a service that ran and then failed, never to one whose start timed out.
+- **Fix (`service.rs`):** the agent registers the task "ProVigil agent boot check" (SYSTEM; 3 min after a boot, then every 5 min for the first hour), which starts the service when it is not running. The agent registers it itself, so every installer and upgrade gets it. The task deletes itself when the service is gone.
+- **Only the first hour:** an administrator's later stop stays a stop, and an upgrade that swaps the program is not disturbed. A delayed automatic start was not used: it would leave every PC unprotected for its first minutes.
+- **Tested on the lab collector:** agent stopped, task run, agent running again. The trigger itself has not been through a real slow boot yet.
+- **R2 confirmed the same day:** the server's address had moved from .104 to .105 and another device answered on .104. The agent refused that device's certificate and reached the server by its name. The lab collector now has the server's name as its first address.

@@ -12,7 +12,7 @@ import {
   UserCircle, ChevronRight, Server, FolderSearch, Bot, Cpu, Plus,
   AlertCircle, XCircle, ChevronDown, Check, RotateCcw,
   Database, ShieldAlert, ScrollText, Zap, Layers, Sparkles, TrendingUp,
-  Bug, FileCheck, Terminal
+  Bug, FileCheck, Terminal, Eye, EyeOff, Copy
 } from 'lucide-angular';
 import { Api, SensorKey, SensorAssignment } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
@@ -39,6 +39,15 @@ interface PermissionOption {
   icon: any;
   // features that unlock this page — empty means always visible
   requiredFeatures?: string[];
+  isSuiteMaster?: boolean;
+  subPages?: (feats: string[]) => string[];
+}
+
+export interface PermissionCategory {
+  id: 'shared' | 'ndr' | 'siem' | 'edr';
+  title: string;
+  accent: 'cyan' | 'emerald' | 'sky' | 'violet';
+  options: (PermissionOption & { resolvedSubPages: string[] })[];
 }
 
 @Component({
@@ -94,6 +103,16 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   LayersIcon       = Layers;
   SparklesIcon     = Sparkles;
   TrendingUpIcon   = TrendingUp;
+  EyeIcon          = Eye;
+  EyeOffIcon       = EyeOff;
+  CopyIcon         = Copy;
+
+  // ── Identity & Access Studio Modal State ─────────────────────────────────
+  readonly showPassword      = signal(false);
+  readonly permSearch        = signal('');
+  readonly permServiceFilter = signal<'all' | 'shared' | 'ndr' | 'siem' | 'edr'>('all');
+  readonly cloneSourceUserId = signal('');
+  private readonly permRevision = signal(0);
 
   // ── Three.js Viewport Reference ───────────────────────────────────────────
   @ViewChild('threeCanvasContainer', { static: false }) threeCanvasRef?: ElementRef<HTMLDivElement>;
@@ -453,79 +472,232 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   };
 
   readonly permissionOptions: PermissionOption[] = [
-    // NDR pages
-    { key: 'dashboard',    label: 'Dashboard',       description: 'Operational overview',         icon: LayoutDashboard },
-    { key: 'alerts',       label: 'Alerts',           description: 'NDR alerts, triage, attack map, machine learning, XDR incidents', icon: Bell,            requiredFeatures: ['ndr', 'soar'] },
-    { key: 'assets',       label: 'Assets',           description: 'Network assets (and asset coverage without SIEM)', icon: Server,          requiredFeatures: ['ndr', 'soar'] },
-    { key: 'logs',         label: 'Network Logs',     description: 'Event records',               icon: FileText,        requiredFeatures: ['ndr'] },
-    { key: 'live',         label: 'Live Stream',      description: 'Real-time activity',          icon: Radio,           requiredFeatures: ['ndr'] },
-    { key: 'network-map',  label: 'Network Map',      description: 'Topology view',               icon: Network,         requiredFeatures: ['ndr'] },
-    { key: 'intel',        label: 'Threat Intel',     description: 'IOC lookup (and threat feeds without SIEM)', icon: Globe,           requiredFeatures: ['threat_intel'] },
-    { key: 'health',       label: 'System Health',    description: 'Service status',              icon: Activity,        requiredFeatures: ['ndr'] },
-    { key: 'rules',        label: 'Rules View',       description: 'Detection rules',             icon: Gem,             requiredFeatures: ['ndr'] },
-    { key: 'evidence',     label: 'Evidence',         description: 'Artifact locker',             icon: FolderSearch,    requiredFeatures: ['ndr'] },
-    { key: 'honeypots',    label: 'Honeypots',        description: 'Deception trap management',   icon: Shield,          requiredFeatures: ['ndr'] },
-    { key: 'retrospective',label: 'Retrospective',    description: 'Historical rule re-scan',     icon: RotateCcw,       requiredFeatures: ['ndr'] },
-    { key: 'soar',         label: 'SOAR View',        description: 'Automation visibility',       icon: Settings,        requiredFeatures: ['soar'] },
-    { key: 'ai-activity',  label: 'AI Activity',      description: 'Aria interactions',           icon: Bot,             requiredFeatures: ['ai'] },
-    { key: 'ai-report',    label: 'AI Report',        description: 'AI-generated reports',        icon: Bot,             requiredFeatures: ['ai'] },
-    { key: 'executive',    label: 'Executive & Access', description: 'Management figures, user activity and access audit', icon: FolderSearch },
-    { key: 'edr',          label: 'EDR Suite (All Pages)', description: 'Every EDR page except deploying agents', icon: Server, requiredFeatures: ['edr'] },
-    // SIEM pages
-    { key: 'siem',                 label: 'SIEM Suite (All Pages)', description: 'Every SIEM page', icon: Layers, requiredFeatures: ['siem'] },
-    { key: 'siem-dashboard', label: 'SIEM Dashboard', description: 'Security events overview',   icon: ShieldAlert,     requiredFeatures: ['siem'] },
-    { key: 'siem-logs',      label: 'SIEM Logs',      description: 'Ingested log stream',         icon: ScrollText,      requiredFeatures: ['siem'] },
-    { key: 'siem-sources',   label: 'SIEM Sources',   description: 'Log source management',       icon: Database,        requiredFeatures: ['siem'] },
-    { key: 'siem-agents',          label: 'Agent Fleet',      description: 'Agents and their groups; with EDR also asset coverage, intent radar, risk fabric, deception', icon: Server, requiredFeatures: ['siem', 'edr'] },
-    { key: 'siem-agent-deploy',    label: 'Deploy Agents',    description: 'Enroll new endpoint agents',    icon: Server,      requiredFeatures: ['siem', 'edr'] },
-    { key: 'siem-parsers',         label: 'Dynamic Parsers',  description: 'Learned log parsers',           icon: Cpu,         requiredFeatures: ['siem'] },
-    { key: 'siem-mitre',           label: 'MITRE ATT&CK',     description: 'ATT&CK coverage, threat predictions, Red Swarm',     icon: Shield,      requiredFeatures: ['siem'] },
-    { key: 'siem-vulnerabilities', label: 'Vulnerabilities',  description: 'CVE detections per host',       icon: Bug,         requiredFeatures: ['edr'] },
-    { key: 'siem-compliance',      label: 'Compliance Audit', description: 'Configuration assessment results',             icon: ShieldCheck, requiredFeatures: ['edr'] },
-    { key: 'siem-fim',             label: 'FIM Syscheck',     description: 'File integrity monitoring',     icon: FileCheck,   requiredFeatures: ['edr'] },
-    { key: 'siem-active-response', label: 'Active Response',  description: 'Block / unblock actions',       icon: Zap,         requiredFeatures: ['edr'] },
-    { key: 'siem-logtest',         label: 'Logtest Console',  description: 'Rule & decoder testing',        icon: Terminal,    requiredFeatures: ['siem'] },
-    { key: 'siem-console',         label: 'SIEM Console',     description: 'Full SIEM console, simulator, copilot, 3D XDR', icon: Layers, requiredFeatures: ['siem'] },
-    { key: 'siem-alerts',          label: 'SIEM Alerts',      description: 'Alerts, triage, copilot, investigation, suppressions, threat intel, identity, posture, swarm, AI oversight, XDR incidents',             icon: Bell,        requiredFeatures: ['siem'] },
-    { key: 'siem-rules',           label: 'SIEM Rules',       description: 'ProVigil detection rules',         icon: Gem,         requiredFeatures: ['siem'] },
-  ];
+    // Shared / Overview
+    {
+      key: 'dashboard',
+      label: 'Overview (Unified CMS)',
+      description: 'Customizable main SOC overview across all licensed services',
+      icon: LayoutDashboard,
+    },
+    {
+      key: 'executive',
+      label: 'Executive & Access',
+      description: 'Management figures, user activity and access audit',
+      icon: FolderSearch,
+    },
+    {
+      key: 'ai-activity',
+      label: 'ARIA AI Activity',
+      description: 'Real-time ARIA triage & neural engine interactions',
+      icon: Bot,
+      requiredFeatures: ['ai'],
+    },
+    {
+      key: 'ai-report',
+      label: 'AI Threat Reports',
+      description: 'AI-generated executive & threat intelligence reports',
+      icon: Bot,
+      requiredFeatures: ['ai'],
+    },
 
-  private readonly allPermissionCategories = [
-    // same order as the analyst menu: shared, NDR, SIEM, EDR
-    { title: 'SHARED',     keys: ['dashboard', 'executive', 'soar', 'ai-activity', 'ai-report'] },
-    { title: 'NDR',        keys: ['alerts', 'assets', 'logs', 'network-map', 'live', 'intel', 'rules', 'evidence', 'health'] },
-    { title: 'NDR ENFORCE', keys: ['honeypots', 'retrospective'] },
-    { title: 'SIEM',       keys: ['siem', 'siem-dashboard', 'siem-logs', 'siem-sources', 'siem-alerts', 'siem-rules', 'siem-parsers',
-                              'siem-logtest', 'siem-mitre', 'siem-console'] },
-    // EDR: its own licence module (siem-* key names kept, so pages already given stay given)
-    // the agent goes on every PC for SIEM and for EDR
-    { title: 'AGENTS',     keys: ['siem-agents', 'siem-agent-deploy'] },
-    { title: 'EDR',        keys: ['edr', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response'] },
+    // NDR pages
+    {
+      key: 'alerts',
+      label: 'NDR Alerts & Detection',
+      description: 'Network alerts, triage, attack map, and ML anomaly detection',
+      icon: Bell,
+      requiredFeatures: ['ndr', 'soar'],
+      subPages: (f) => [
+        'Alerts',
+        'Alert Triage',
+        'Attack Map',
+        'Machine Learning',
+        ...(f.includes('ndr') && !f.includes('siem') ? ['Identity (UEBA)'] : []),
+        ...(f.includes('siem') || f.includes('edr') ? ['XDR Incidents'] : []),
+      ],
+    },
+    { key: 'logs',         label: 'Network Logs',          description: 'Raw & parsed network telemetry records', icon: FileText,     requiredFeatures: ['ndr'] },
+    {
+      key: 'assets',
+      label: 'Network Assets',
+      description: 'Discovered network hosts and service inventory',
+      icon: Server,
+      requiredFeatures: ['ndr', 'soar'],
+      subPages: (f) => (!f.includes('siem') && !f.includes('edr') ? ['Asset Coverage'] : []),
+    },
+    { key: 'network-map',  label: 'Network Topology Map',  description: 'Interactive east-west & external topology', icon: Network,      requiredFeatures: ['ndr'] },
+    { key: 'live',         label: 'Live Telemetry Stream', description: 'Real-time ProVigil Scout & Sentry stream',  icon: Radio,        requiredFeatures: ['ndr'] },
+    {
+      key: 'intel',
+      label: 'Threat Intel (NDR)',
+      description: 'IOC enrichment and reputation lookup',
+      icon: Globe,
+      requiredFeatures: ['threat_intel'],
+      subPages: (f) => (f.includes('ndr') && !f.includes('siem') ? ['Threat Feeds'] : []),
+    },
+    { key: 'rules',        label: 'NDR Rules',             description: 'Network SIGMA & correlation rules',         icon: Gem,          requiredFeatures: ['ndr'] },
+    { key: 'retrospective',label: 'Retrospective Scan',    description: 'Historical rule re-scan over network logs', icon: RotateCcw,    requiredFeatures: ['ndr'] },
+    { key: 'honeypots',    label: 'Deception Honeypots',   description: 'Network decoy trap management',             icon: Shield,       requiredFeatures: ['ndr'] },
+    { key: 'soar',         label: 'SOAR & Playbooks',      description: 'Cases, automated playbooks & response',     icon: Zap,          requiredFeatures: ['soar'] },
+    { key: 'evidence',     label: 'Evidence Locker',       description: 'PCAP & forensic artifact locker',           icon: FolderSearch, requiredFeatures: ['ndr'] },
+    { key: 'health',       label: 'System Health',         description: 'Engine, sensor & pipeline health',          icon: Activity,     requiredFeatures: ['ndr'] },
+
+    // SIEM pages
+    {
+      key: 'siem',
+      label: 'Full SIEM Suite (Master Switch)',
+      description: 'Grants access to every SIEM monitoring, detection & AI page',
+      icon: Layers,
+      requiredFeatures: ['siem'],
+      isSuiteMaster: true,
+    },
+    { key: 'siem-dashboard', label: 'SIEM Overview',           description: 'Log & endpoint security events overview', icon: ShieldAlert, requiredFeatures: ['siem'] },
+    {
+      key: 'siem-alerts',
+      label: 'SIEM Alerts & Investigation',
+      description: 'Rule alerts, triage, investigation, suppressions & AI analysis',
+      icon: Bell,
+      requiredFeatures: ['siem'],
+      subPages: (f) => [
+        'Alerts',
+        'Alert Triage',
+        'Investigation',
+        'Suppressions',
+        'Security Posture',
+        'Identity (UEBA)',
+        'XDR Incidents',
+        ...(f.includes('ai') ? ['AI Copilot', 'AI Oversight'] : []),
+        ...(f.includes('threat_intel') ? ['Threat Intel', 'Threat Swarm'] : []),
+      ],
+    },
+    { key: 'siem-logs',      label: 'SIEM Telemetry Logs',     description: 'Ingested log search & live stream',       icon: ScrollText,  requiredFeatures: ['siem'] },
+    {
+      key: 'siem-rules',
+      label: 'SIEM & Sigma Rules',
+      description: 'Detection rules, Sigma studio & retrospective scans',
+      icon: Gem,
+      requiredFeatures: ['siem'],
+      subPages: () => ['Rules', 'Sigma Detection', 'Retrospective'],
+    },
+    { key: 'siem-parsers',   label: 'Dynamic Parsers',         description: 'Learned log decoders & custom parsers',   icon: Cpu,         requiredFeatures: ['siem'] },
+    { key: 'siem-logtest',   label: 'Logtest Console',         description: 'Interactive rule & decoder testing',      icon: Terminal,    requiredFeatures: ['siem'] },
+    {
+      key: 'siem-mitre',
+      label: 'MITRE ATT&CK & Predictions',
+      description: 'ATT&CK matrix, Red Swarm & threat forecasting',
+      icon: Shield,
+      requiredFeatures: ['siem'],
+      subPages: () => ['MITRE ATT&CK', 'Red Swarm', 'Threat Predictions'],
+    },
+
+    // EDR pages (all display labels use EDR terminology; backend keys remain siem-* for compatibility)
+    {
+      key: 'edr',
+      label: 'Full EDR Suite (Master Switch)',
+      description: 'Grants access to every EDR page except endpoint deployment',
+      icon: Server,
+      requiredFeatures: ['edr'],
+      isSuiteMaster: true,
+    },
+    {
+      key: 'siem-agents',
+      label: 'EDR Endpoint Fleet & Risk',
+      description: 'Managed endpoints, coverage, deception & risk fabric',
+      icon: Server,
+      requiredFeatures: ['edr'],
+      subPages: () => ['Endpoint Fleet', 'Asset Coverage', 'Deception', 'Intent Radar', 'Risk Fabric'],
+    },
+    { key: 'siem-agent-deploy',    label: 'EDR Endpoint Deployment',       description: 'Enroll and deploy new endpoint agents',   icon: Server,      requiredFeatures: ['edr'] },
+    { key: 'siem-vulnerabilities', label: 'EDR Vulnerabilities (CVE)',     description: 'CVE detections & patch posture per host', icon: Bug,         requiredFeatures: ['edr'] },
+    { key: 'siem-compliance',      label: 'EDR Compliance Audit',          description: 'Endpoint configuration assessment',       icon: ShieldCheck, requiredFeatures: ['edr'] },
+    { key: 'siem-fim',             label: 'EDR File Integrity (FIM)',      description: 'Real-time endpoint file integrity events',icon: FileCheck,   requiredFeatures: ['edr'] },
+    { key: 'siem-active-response', label: 'EDR Active Response',           description: 'Host containment & IP block actions',     icon: Zap,         requiredFeatures: ['edr'] },
   ];
 
   // ── License-aware permission computed signals ──────────────────────────────
-  // Using computed() so these only recompute when _tenantFeatures changes,
-  // not on every change-detection cycle like a plain getter would.
+  readonly hasXdrFeature = computed(() => {
+    const f = this._tenantFeatures();
+    return f.includes('siem') || f.includes('edr');
+  });
 
-  readonly permissionCategories = computed(() => {
+  readonly permissionCategories = computed<PermissionCategory[]>(() => {
     const feats = this._tenantFeatures();
+    const hasNdr = feats.includes('ndr');
+    const hasSiem = feats.includes('siem');
+    const hasEdr = feats.includes('edr');
+
     const licensed = this.permissionOptions.filter(p => {
       if (!p.requiredFeatures || p.requiredFeatures.length === 0) return true;
-      // OR logic: page is accessible if tenant has ANY of the required features
       return p.requiredFeatures.some(f => feats.includes(f));
     });
-    return this.allPermissionCategories
+
+    const cats: { id: 'shared' | 'ndr' | 'siem' | 'edr'; title: string; accent: 'cyan' | 'emerald' | 'sky' | 'violet'; keys: string[] }[] = [
+      {
+        id: 'shared',
+        title: 'OVERVIEW & SHARED',
+        accent: 'cyan',
+        keys: ['dashboard', 'executive', 'ai-activity', 'ai-report'],
+      },
+      {
+        id: 'ndr',
+        title: 'NDR · THREATS, NETWORK & DETECTION',
+        accent: 'emerald',
+        keys: hasNdr
+          ? ['alerts', 'logs', 'assets', 'network-map', 'live', 'intel', 'rules', 'retrospective', 'honeypots', 'soar', 'evidence', 'health']
+          : [],
+      },
+      {
+        id: 'siem',
+        title: 'SIEM · LOGS, DETECTION & AI',
+        accent: 'sky',
+        keys: hasSiem
+          ? ['siem', 'siem-dashboard', 'siem-alerts', 'siem-logs', 'siem-rules', 'siem-parsers', 'siem-logtest', 'siem-mitre', ...(hasNdr ? [] : ['soar'])]
+          : [],
+      },
+      {
+        id: 'edr',
+        title: 'EDR · ENDPOINTS, RISK & RESPONSE',
+        accent: 'violet',
+        keys: hasEdr
+          ? ['edr', 'siem-agents', 'siem-agent-deploy', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response']
+          : [],
+      },
+    ];
+
+    return cats
       .map(cat => ({
+        id: cat.id,
         title: cat.title,
-        options: cat.keys.map(k => licensed.find(p => p.key === k)!).filter(Boolean),
+        accent: cat.accent,
+        options: cat.keys
+          .map(k => licensed.find(p => p.key === k))
+          .filter((p): p is PermissionOption => Boolean(p))
+          .map(p => ({ ...p, resolvedSubPages: p.subPages ? p.subPages(feats) : [] })),
       }))
       .filter(cat => cat.options.length > 0);
   });
 
+  readonly filteredPermissionCategories = computed<PermissionCategory[]>(() => {
+    const filter = this.permServiceFilter();
+    const q = this.permSearch().trim().toLowerCase();
+    return this.permissionCategories()
+      .filter(cat => filter === 'all' || cat.id === filter)
+      .map(cat => {
+        if (!q) return cat;
+        const matching = cat.options.filter(o =>
+          o.label.toLowerCase().includes(q) ||
+          o.description.toLowerCase().includes(q) ||
+          o.resolvedSubPages.some(sp => sp.toLowerCase().includes(q))
+        );
+        return { ...cat, options: matching };
+      })
+      .filter(cat => cat.options.length > 0);
+  });
+
   readonly roleOptions = [
-    { value: 'analyst',        label: 'Analyst',        tier: 'blue' },
-    { value: 'senior_analyst', label: 'Senior Analyst', tier: 'violet' },
-    { value: 'viewer',         label: 'Viewer',         tier: 'slate' },
+    { value: 'analyst',        label: 'Analyst',        tier: 'blue',   summary: 'Triage, investigation & monitoring' },
+    { value: 'senior_analyst', label: 'Senior Analyst', tier: 'violet', summary: 'Full detection, SOAR & containment' },
+    { value: 'viewer',         label: 'Viewer',         tier: 'slate',  summary: 'Read-only overview & health' },
   ];
 
   // ── Private internals ─────────────────────────────────────────────────────
@@ -533,7 +705,8 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   private usernameTimer: ReturnType<typeof setTimeout> | null = null;
   private usernameCheckSub: Subscription | null = null;
   private messageTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly usernamePattern = /^[A-Za-z0-9._-]+$/;
+  private readonly plainUsernamePattern = /^[A-Za-z][A-Za-z0-9._-]{2,48}[A-Za-z0-9]$/;
+  private readonly emailPattern = /^[A-Za-z0-9](?:[A-Za-z0-9._+-]{0,62}[A-Za-z0-9])?@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z]{2,})+$/;
   private permLabelsCache = new Map<string, string[]>();
   // Lazy document click listener — only attached while a sensor dropdown is open
   private docClickListener: (() => void) | null = null;
@@ -1605,11 +1778,16 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     this.clearUsernameCheck();
     this.usernameTouched.set(false);
     this.passwordTouched.set(false);
+    this.showPassword.set(false);
+    this.permSearch.set('');
+    this.permServiceFilter.set('all');
+    this.cloneSourceUserId.set('');
     this.editingUser.set(null);
     this.userForm = {
       username: '', password: '', role: 'analyst', active: true,
       permissions: this.defaultPermissionsFor('analyst'),
     };
+    this.permRevision.update(v => v + 1);
     this.showForm.set(true);
   }
 
@@ -1617,12 +1795,17 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     this.clearUsernameCheck();
     this.usernameTouched.set(false);
     this.passwordTouched.set(false);
+    this.showPassword.set(false);
+    this.permSearch.set('');
+    this.permServiceFilter.set('all');
+    this.cloneSourceUserId.set('');
     this.editingUser.set(user);
     this.userForm = {
       username: user.username, password: '', role: user.role,
       active: user.active !== false,
       permissions: this.normalizePermissions(user.permissions, user.role),
     };
+    this.permRevision.update(v => v + 1);
     this.showForm.set(true);
   }
 
@@ -1772,12 +1955,20 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     });
   }
 
-  isCategoryAllSelected(cat: { title: string, options: PermissionOption[] }): boolean {
+  isCategoryAllSelected(cat: PermissionCategory): boolean {
     if (!cat.options.length) return false;
     return cat.options.every(o => this.hasPermission(o.key));
   }
 
-  toggleCategory(cat: { title: string, options: PermissionOption[] }) {
+  categoryEnabledCount(cat: PermissionCategory): number {
+    return cat.options.filter(o => !o.isSuiteMaster && this.hasPermission(o.key)).length;
+  }
+
+  categoryTotalCount(cat: PermissionCategory): number {
+    return cat.options.filter(o => !o.isSuiteMaster).length;
+  }
+
+  toggleCategory(cat: PermissionCategory) {
     const allSelected = this.isCategoryAllSelected(cat);
     const catKeys = new Set(cat.options.map(o => o.key));
     const current = new Set(this.userForm.permissions);
@@ -1788,12 +1979,39 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
       for (const k of catKeys) current.add(k);
     }
     this.userForm.permissions = Array.from(current);
+    this.permRevision.update(v => v + 1);
   }
 
   /** A product's suite key ('siem', 'edr') stands for its whole group. */
   private suiteCategory(permission: string) {
-    const title = ({ siem: 'SIEM', edr: 'EDR' } as Record<string, string>)[permission];
-    return title ? this.permissionCategories().find(c => c.title === title) : undefined;
+    if (permission !== 'siem' && permission !== 'edr') return undefined;
+    return this.permissionCategories().find(c => c.id === permission);
+  }
+
+  isUnlockedBySuite(catId: string, key: string): boolean {
+    if (catId === 'siem' && key !== 'siem' && this.userForm.permissions.includes('siem')) return true;
+    if (catId === 'edr' && key !== 'edr' && key !== 'siem-agent-deploy' && this.userForm.permissions.includes('edr')) return true;
+    return false;
+  }
+
+  isXdrUnlocked(): boolean {
+    return this.hasPermission('alerts') || this.hasPermission('siem-alerts');
+  }
+
+  toggleXdrAccess(): void {
+    const feats = this._tenantFeatures();
+    const targetKey = feats.includes('siem') ? 'siem-alerts' : 'alerts';
+    if (this.isXdrUnlocked()) {
+      const next = new Set(this.userForm.permissions);
+      next.delete('alerts');
+      next.delete('siem-alerts');
+      this.userForm.permissions = Array.from(next);
+    } else {
+      const next = new Set(this.userForm.permissions);
+      next.add(targetKey);
+      this.userForm.permissions = Array.from(next);
+    }
+    this.permRevision.update(v => v + 1);
   }
 
   togglePermission(permission: string) {
@@ -1805,6 +2023,7 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     const selected = new Set(this.userForm.permissions);
     if (selected.has(permission)) selected.delete(permission); else selected.add(permission);
     this.userForm.permissions = Array.from(selected);
+    this.permRevision.update(v => v + 1);
   }
 
   hasPermission(permission: string) {
@@ -1816,8 +2035,56 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     return this.userForm.permissions.includes(permission);
   }
 
+  grantAllLicensed(): void {
+    this.userForm.permissions = this.licensedPermissionOptions().map(p => p.key);
+    this.permRevision.update(v => v + 1);
+  }
+
+  clearAllPermissions(): void {
+    this.userForm.permissions = [];
+    this.permRevision.update(v => v + 1);
+  }
+
+  applyRolePreset(role: string): void {
+    this.userForm.permissions = this.defaultPermissionsFor(role);
+    this.permRevision.update(v => v + 1);
+  }
+
+  clonePermissionsFromUser(userId: string): void {
+    this.cloneSourceUserId.set(userId);
+    const src = this.users().find(u => u.id === userId);
+    if (!src) return;
+    this.userForm.permissions = this.normalizePermissions(src.permissions, src.role);
+    this.permRevision.update(v => v + 1);
+  }
+
+  userInitials(name: string): string {
+    const cleaned = (name || '').trim();
+    if (!cleaned) return 'NA';
+    const parts = cleaned.split(/[._\-\s]+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return cleaned.slice(0, 2).toUpperCase();
+  }
+
+  generateTempPassword(): void {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghijkmnopqrstuvwxyz';
+    const nums = '23456789';
+    const syms = '!@#$%^&*';
+    const all = upper + lower + nums + syms;
+    const pick = (src: string) => src[Math.floor(Math.random() * src.length)];
+    const chars = [pick(upper), pick(lower), pick(nums), pick(syms)];
+    for (let i = 0; i < 10; i++) chars.push(pick(all));
+    this.userForm.password = chars.sort(() => Math.random() - 0.5).join('');
+    this.passwordTouched.set(true);
+    this.showPassword.set(true);
+  }
+
   onRoleChange() {
-    if (!this.editingUser()) this.userForm.permissions = this.defaultPermissionsFor(this.userForm.role);
+    if (!this.editingUser()) {
+      this.userForm.permissions = this.defaultPermissionsFor(this.userForm.role);
+      this.permRevision.update(v => v + 1);
+    }
   }
 
   selectRole(value: string) {
@@ -2116,7 +2383,7 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   // ── License-aware permission helpers ──────────────────────────────────────
 
   readonly licensedPermissionOptions = computed(() =>
-    this.permissionCategories().flatMap(c => c.options)
+    this.permissionCategories().flatMap(c => c.options.filter(o => !o.isSuiteMaster))
   );
 
   readonly licensedPermissionCategories = computed(() =>
@@ -2124,6 +2391,7 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   );
 
   readonly visibleEnabledCount = computed(() => {
+    this.permRevision();
     const licensed = new Set(this.licensedPermissionOptions().map(p => p.key));
     return this.userForm.permissions.filter(p => licensed.has(p)).length;
   });
@@ -2165,12 +2433,32 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private validateUsername(username: string) {
-    const value = username.trim();
-    if (!value) return 'Username is required';
-    if (value.length < 3) return 'Username must be at least 3 characters';
-    if (value.length > 50) return 'Username must be 50 characters or less';
-    if (!this.usernamePattern.test(value)) return 'Username can use letters, numbers, dot, underscore, and hyphen only';
-    if (!this.editingUser() && this.users().some(u => u.username?.trim().toLowerCase() === value.toLowerCase())) return 'Username already exists';
+    const value = (username || '').trim();
+    if (!value) return 'Username or email is required';
+    if (/\s/.test(value)) return 'Username or email cannot contain spaces';
+
+    if (value.includes('@')) {
+      if (value.length > 100) return 'Email must be 100 characters or less';
+      if (value.includes('..') || !this.emailPattern.test(value)) {
+        return 'Enter a valid email address (e.g. john@company.com)';
+      }
+    } else {
+      if (value.length < 4) return 'Username must be at least 4 characters';
+      if (value.length > 50) return 'Username must be 50 characters or less';
+      if (!/^[A-Za-z]/.test(value)) return 'Username must start with a letter';
+      if (!/[A-Za-z0-9]$/.test(value)) return 'Username must end with a letter or number';
+      if (/[._-]{2,}/.test(value)) return 'Username cannot contain consecutive special characters';
+      if (!this.plainUsernamePattern.test(value)) {
+        return 'Use letters, numbers, dot, underscore, or hyphen only';
+      }
+      if ((value.match(/[A-Za-z]/g) || []).length < 2) {
+        return 'Username must contain at least 2 letters';
+      }
+    }
+
+    if (!this.editingUser() && this.users().some(u => u.username?.trim().toLowerCase() === value.toLowerCase())) {
+      return 'Username or email already exists';
+    }
     return '';
   }
 

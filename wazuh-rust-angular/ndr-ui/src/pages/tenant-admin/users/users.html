@@ -925,189 +925,265 @@
 
 </section>
 
-<!-- ── USER CREATE/EDIT MODAL ── -->
-<div *ngIf="showForm()" class="modal-backdrop" (click)="closeForm()">
-  <div class="tenant-modal" (click)="$event.stopPropagation()">
+<!-- ── USER CREATE/EDIT MODAL (Identity & Access Studio) ── -->
+<div *ngIf="showForm()" class="access-studio-backdrop" (click)="closeForm()">
+  <div class="access-studio-modal" (click)="$event.stopPropagation()">
+    <div class="studio-top-glow"></div>
 
-    <div class="modal-head">
-      <div class="modal-head-left">
-        <div class="modal-avatar-preview">
-          <div class="modal-avatar hexagon"><lucide-icon [name]="ShieldIcon" class="w-6 h-6"></lucide-icon></div>
-        </div>
-        <div class="modal-title-block">
-          <div class="modal-kicker">
-            Workspace <lucide-icon [name]="ChevronRightIcon" class="w-3 h-3 mx-1 opacity-40"></lucide-icon> Identity &amp; Access
+    <header class="studio-head">
+      <div class="studio-head-left">
+        <div class="studio-avatar">{{ userInitials(userForm.username) }}</div>
+        <div class="studio-title-block">
+          <div class="studio-kicker">
+            WORKSPACE <lucide-icon [name]="ChevronRightIcon" class="w-3 h-3 mx-1 opacity-50"></lucide-icon> IDENTITY &amp; ACCESS STUDIO
           </div>
-          <h3>{{ editingUser() ? 'Edit User Access' : 'Provision New Analyst' }}</h3>
-          <p>{{ editingUser() ? 'Modify permissions and account status for this user.' : 'Create a scoped account with fine-grained, page-level access control.' }}</p>
+          <div class="studio-title-row">
+            <h3>{{ editingUser() ? 'Edit User Access' : 'Provision New Analyst' }}</h3>
+            <span class="studio-score-pill">
+              <span class="score-dot"></span>
+              {{ visibleEnabledCount() }} / {{ licensedPermissionOptions().length }} Pages Enabled
+            </span>
+          </div>
+          <p>{{ editingUser() ? 'Fine-tune role, account status, and page-level access for ' + editingUser()!.username : 'Create a scoped analyst account with fine-grained, license-aware access control.' }}</p>
         </div>
       </div>
-      <button class="modal-close-btn" (click)="closeForm()" title="Close">
+      <button type="button" class="studio-close-btn" (click)="closeForm()" title="Close">
         <lucide-icon [name]="XIcon" class="w-4 h-4"></lucide-icon>
       </button>
-    </div>
+    </header>
 
-    <div class="modal-body">
-
-      <aside class="modal-sidebar">
-
-        <div class="sidebar-section">
-          <div class="sidebar-section-label">
-            <div class="section-icon blue"><lucide-icon [name]="UserCircleIcon" class="w-4 h-4"></lucide-icon></div>
-            <div class="section-label-text"><strong>Identity</strong><small>Account credentials</small></div>
+    <div class="studio-body">
+      <aside class="studio-sidebar">
+        <!-- Identity & Credentials -->
+        <div class="studio-card studio-identity-card">
+          <div class="identity-top-line"></div>
+          <div class="studio-card-head">
+            <div class="studio-card-icon cyan"><lucide-icon [name]="UserCircleIcon" class="w-4 h-4"></lucide-icon></div>
+            <div><strong>Identity &amp; Credentials</strong><small>Login username &amp; password</small></div>
           </div>
-          <div class="modal-fields">
-            <label class="modal-field">
-              <span class="field-label">Username</span>
-              <div class="input-wrap"
-                   [class.is-valid]="!editingUser() && usernameStatus() === 'available'"
-                   [class.is-error]="!!usernameError || usernameStatus() === 'taken'">
-                <lucide-icon [name]="UserCircleIcon" class="input-icon w-4 h-4"></lucide-icon>
-                <input type="text" [(ngModel)]="userForm.username"
-                       (ngModelChange)="onUsernameChange()"
-                       (blur)="usernameTouched.set(true)"
-                       [disabled]="!!editingUser()"
-                       maxlength="50" placeholder="e.g. analyst.john" />
-                <div class="input-status-dot" *ngIf="!editingUser()">
-                  <span *ngIf="usernameStatus() === 'available'" class="dot-ok"></span>
-                  <span *ngIf="usernameStatus() === 'taken' || usernameStatus() === 'unavailable'" class="dot-err"></span>
-                  <span *ngIf="usernameStatus() === 'checking'" class="dot-checking"></span>
-                </div>
-              </div>
-              <div class="field-feedback-group">
-                <small *ngIf="usernameError && usernameTouched()" class="field-feedback error">{{ usernameError }}</small>
-                <small *ngIf="usernameFeedback && usernameTouched()" [class]="'field-feedback ' + usernameFeedbackType">{{ usernameFeedback }}</small>
-              </div>
-            </label>
 
-            <label class="modal-field">
-              <span class="field-label">Password</span>
-              <div class="input-wrap" [class.is-error]="passwordErrors.length > 0">
-                <lucide-icon [name]="LockIcon" class="input-icon w-4 h-4"></lucide-icon>
-                <input type="password" [(ngModel)]="userForm.password"
-                       (blur)="passwordTouched.set(true)"
-                       [placeholder]="editingUser() ? 'Leave blank to keep current' : 'Temporary password'" />
+          <label class="studio-field">
+            <div class="studio-field-row">
+              <span class="studio-field-lbl">Username or Email</span>
+              <span class="studio-req-pill" *ngIf="!editingUser()">Required</span>
+            </div>
+            <div class="studio-input-wrap"
+                 [class.is-valid]="!editingUser() && usernameStatus() === 'available'"
+                 [class.is-error]="(!!usernameError && usernameTouched()) || usernameStatus() === 'taken'">
+              <lucide-icon [name]="UserCircleIcon" class="studio-in-icon w-4 h-4"></lucide-icon>
+              <input type="text" [(ngModel)]="userForm.username"
+                     (ngModelChange)="onUsernameChange()"
+                     (blur)="usernameTouched.set(true)"
+                     [disabled]="!!editingUser()"
+                     maxlength="100" placeholder="e.g. john@company.com or analyst.john" />
+              <div class="input-status-dot" *ngIf="!editingUser()">
+                <span *ngIf="usernameStatus() === 'available'" class="dot-ok"></span>
+                <span *ngIf="usernameStatus() === 'taken' || usernameStatus() === 'unavailable'" class="dot-err"></span>
+                <span *ngIf="usernameStatus() === 'checking'" class="dot-checking"></span>
               </div>
-              <div *ngIf="userForm.password && userForm.password.length > 0" style="margin-top:8px;">
-                <div style="display:flex;gap:4px;margin-bottom:4px;">
-                  <div style="height:4px;flex:1;border-radius:2px;transition:background 0.3s;"
-                       [style.background]="passwordStrength() >= 1 ? passwordStrengthColor() : 'rgba(255,255,255,0.1)'"></div>
-                  <div style="height:4px;flex:1;border-radius:2px;transition:background 0.3s;"
-                       [style.background]="passwordStrength() >= 2 ? passwordStrengthColor() : 'rgba(255,255,255,0.1)'"></div>
-                  <div style="height:4px;flex:1;border-radius:2px;transition:background 0.3s;"
-                       [style.background]="passwordStrength() >= 3 ? passwordStrengthColor() : 'rgba(255,255,255,0.1)'"></div>
-                  <div style="height:4px;flex:1;border-radius:2px;transition:background 0.3s;"
-                       [style.background]="passwordStrength() >= 4 ? passwordStrengthColor() : 'rgba(255,255,255,0.1)'"></div>
-                </div>
-                <small [style.color]="passwordStrengthColor()" style="font-size:0.75rem;font-weight:600;">{{ passwordStrengthLabel() }}</small>
+            </div>
+            <small *ngIf="usernameError && usernameTouched()" class="studio-feedback error">{{ usernameError }}</small>
+            <small *ngIf="usernameFeedback && usernameTouched()" [class]="'studio-feedback ' + usernameFeedbackType">{{ usernameFeedback }}</small>
+          </label>
+
+          <label class="studio-field">
+            <div class="studio-field-row">
+              <span class="studio-field-lbl">Password</span>
+              <button *ngIf="!editingUser()" type="button" class="pw-gen-btn" (click)="generateTempPassword()" title="Generate a strong temporary password">
+                <lucide-icon [name]="SparklesIcon" class="w-3 h-3"></lucide-icon> Generate
+              </button>
+              <span class="studio-opt-pill" *ngIf="editingUser()">Optional</span>
+            </div>
+            <div class="studio-input-wrap" [class.is-error]="passwordErrors.length > 0 && passwordTouched()">
+              <lucide-icon [name]="LockIcon" class="studio-in-icon w-4 h-4"></lucide-icon>
+              <input [type]="showPassword() ? 'text' : 'password'" [(ngModel)]="userForm.password"
+                     (blur)="passwordTouched.set(true)"
+                     [placeholder]="editingUser() ? 'Leave blank to keep current' : 'Temporary password'" />
+              <button type="button" class="pw-eye-btn" (click)="showPassword.set(!showPassword())" [title]="showPassword() ? 'Hide password' : 'Show password'">
+                <lucide-icon [name]="showPassword() ? EyeOffIcon : EyeIcon" class="w-3.5 h-3.5"></lucide-icon>
+              </button>
+            </div>
+            <div *ngIf="userForm.password && userForm.password.length > 0" class="pw-meter">
+              <div class="pw-bars">
+                <i [style.background]="passwordStrength() >= 1 ? passwordStrengthColor() : 'rgba(255,255,255,0.08)'"></i>
+                <i [style.background]="passwordStrength() >= 2 ? passwordStrengthColor() : 'rgba(255,255,255,0.08)'"></i>
+                <i [style.background]="passwordStrength() >= 3 ? passwordStrengthColor() : 'rgba(255,255,255,0.08)'"></i>
+                <i [style.background]="passwordStrength() >= 4 ? passwordStrengthColor() : 'rgba(255,255,255,0.08)'"></i>
               </div>
-              <div class="field-feedback-group">
-                <small *ngIf="passwordErrors.length > 0 && passwordTouched()" class="field-feedback error">
-                  <div *ngFor="let err of passwordErrors">{{ err }}</div>
-                </small>
-              </div>
-            </label>
-          </div>
+              <small [style.color]="passwordStrengthColor()">{{ passwordStrengthLabel() }}</small>
+            </div>
+            <small *ngIf="passwordErrors.length > 0 && passwordTouched()" class="studio-feedback error">
+              <div *ngFor="let err of passwordErrors">{{ err }}</div>
+            </small>
+          </label>
         </div>
 
-        <div class="sidebar-section">
-          <div class="sidebar-section-label">
-            <div class="section-icon violet"><lucide-icon [name]="ShieldIconAlt" class="w-4 h-4"></lucide-icon></div>
-            <div class="section-label-text"><strong>Access Level</strong><small>Assign a role</small></div>
+        <!-- Role & Presets -->
+        <div class="studio-card">
+          <div class="studio-card-head">
+            <div class="studio-card-icon violet"><lucide-icon [name]="ShieldIconAlt" class="w-4 h-4"></lucide-icon></div>
+            <div><strong>Access Level</strong><small>Role &amp; recommended preset</small></div>
           </div>
-          <div class="modal-fields">
-            <label class="modal-field">
-              <span class="field-label">Role</span>
-              <div class="role-selector" [class.disabled]="!!editingUser()">
-                <button *ngFor="let r of roleOptions" type="button" class="role-card"
-                        [class.role-card--selected]="userForm.role === r.value"
-                        [class.role-card--blue]="r.tier === 'blue'"
-                        [class.role-card--violet]="r.tier === 'violet'"
-                        [class.role-card--slate]="r.tier === 'slate'"
-                        [disabled]="!!editingUser()"
-                        (click)="selectRole(r.value)">
-                  <div class="role-card-dot"></div>
-                  <div class="role-card-text"><strong>{{ r.label }}</strong></div>
-                  <div class="role-card-check"><span class="role-check-ring"></span></div>
-                </button>
+
+          <div class="studio-role-list" [class.disabled]="!!editingUser()">
+            <button *ngFor="let r of roleOptions" type="button" class="studio-role-btn"
+                    [class.selected]="userForm.role === r.value"
+                    [attr.data-tier]="r.tier"
+                    [disabled]="!!editingUser()"
+                    (click)="selectRole(r.value)">
+              <span class="role-dot"></span>
+              <div class="role-info">
+                <strong>{{ r.label }}</strong>
+                <small>{{ r.summary }}</small>
               </div>
-            </label>
+              <span class="role-ring"></span>
+            </button>
           </div>
+
+          <button type="button" class="studio-preset-btn" (click)="applyRolePreset(userForm.role)">
+            <lucide-icon [name]="SparklesIcon" class="w-3.5 h-3.5"></lucide-icon>
+            Apply {{ getRoleLabel(userForm.role) }} Preset
+          </button>
+
+          <label class="studio-field" *ngIf="users().length > 0">
+            <span class="studio-field-lbl">Clone Access From User</span>
+            <select class="studio-select" [ngModel]="cloneSourceUserId()" (ngModelChange)="clonePermissionsFromUser($event)">
+              <option value="">Select existing user...</option>
+              <option *ngFor="let u of users()" [value]="u.id">{{ u.username }} ({{ getRoleLabel(u.role) }})</option>
+            </select>
+          </label>
         </div>
 
-        <div class="sidebar-section">
-          <div class="sidebar-section-label">
-            <div class="section-icon slate"><lucide-icon [name]="ActivityIcon" class="w-4 h-4"></lucide-icon></div>
-            <div class="section-label-text"><strong>Account Status</strong><small>Active or disabled</small></div>
+        <!-- Account Status -->
+        <div class="studio-card">
+          <div class="studio-card-head">
+            <div class="studio-card-icon emerald"><lucide-icon [name]="ActivityIcon" class="w-4 h-4"></lucide-icon></div>
+            <div><strong>Account Status</strong><small>Enable or suspend login</small></div>
           </div>
-          <div class="modal-fields">
-            <label class="modal-field">
-              <span class="field-label">Status</span>
-              <div class="status-toggle">
-                <button type="button" class="status-btn" [class.active-status]="userForm.active === true" (click)="userForm.active = true">
-                  <span class="status-dot pink"></span> Active
-                </button>
-                <button type="button" class="status-btn" [class.active-status]="userForm.active === false" (click)="userForm.active = false">
-                  <span class="status-dot red"></span> Disabled
-                </button>
-              </div>
-            </label>
+          <div class="studio-status-toggle">
+            <button type="button" class="studio-status-btn" [class.active]="userForm.active === true" (click)="userForm.active = true">
+              <span class="s-dot ok"></span> Active
+            </button>
+            <button type="button" class="studio-status-btn off" [class.active]="userForm.active === false" (click)="userForm.active = false">
+              <span class="s-dot err"></span> Disabled
+            </button>
           </div>
         </div>
-
       </aside>
 
-      <div class="modal-permissions">
-        <div class="permissions-header">
-          <div class="permissions-header-left"><strong>PAGE ACCESS</strong></div>
-          <div class="perm-count-badge">
-            <span class="perm-count-num">{{ visibleEnabledCount() }}</span><span> of {{ licensedPermissionOptions().length }} Enabled</span>
+      <!-- Right Workspace: Interactive Permission Studio -->
+      <div class="studio-permissions">
+        <div class="studio-perm-toolbar">
+          <div class="studio-search-box">
+            <lucide-icon [name]="SearchIcon" class="w-4 h-4 text-slate-400"></lucide-icon>
+            <input type="text"
+                   [ngModel]="permSearch()"
+                   (ngModelChange)="permSearch.set($event)"
+                   placeholder="Search pages (e.g. Risk Fabric, Intent, Honeypots, Copilot, FIM)..." />
+          </div>
+
+          <div class="studio-filter-tabs">
+            <button type="button" [class.active]="permServiceFilter() === 'all'" (click)="permServiceFilter.set('all')">All</button>
+            <button *ngFor="let cat of licensedPermissionCategories()"
+                    type="button"
+                    [attr.data-accent]="cat.accent"
+                    [class.active]="permServiceFilter() === cat.id"
+                    (click)="permServiceFilter.set(cat.id)">
+              {{ cat.id === 'shared' ? 'Overview' : (cat.id | uppercase) }}
+            </button>
+          </div>
+
+          <div class="studio-bulk-btns">
+            <button type="button" class="bulk-btn grant" (click)="grantAllLicensed()">Grant All</button>
+            <button type="button" class="bulk-btn clear" (click)="clearAllPermissions()">Clear</button>
           </div>
         </div>
-        <div class="permissions-scroll-area">
-          <div *ngFor="let cat of licensedPermissionCategories()" class="perm-category-block">
-            <div class="perm-category-header">
-              <div class="perm-category-label">{{ cat.title }}</div>
-              <button type="button" class="perm-category-toggle-btn" (click)="toggleCategory(cat)">
-                <span class="perm-toggle-dot" [class.all-active]="isCategoryAllSelected(cat)"></span>
-                {{ isCategoryAllSelected(cat) ? 'Deselect All' : 'Select All ' + cat.title }}
+
+        <div class="studio-perm-scroll">
+          <div *ngFor="let cat of filteredPermissionCategories()" class="studio-cat-block" [attr.data-accent]="cat.accent">
+            <div class="studio-cat-head">
+              <div class="studio-cat-title">
+                <span class="cat-bar"></span>
+                <strong>{{ cat.title }}</strong>
+                <span class="cat-count">{{ categoryEnabledCount(cat) }} / {{ categoryTotalCount(cat) }}</span>
+              </div>
+              <button type="button" class="studio-cat-toggle" (click)="toggleCategory(cat)">
+                <span class="cat-dot" [class.all-active]="isCategoryAllSelected(cat)"></span>
+                {{ isCategoryAllSelected(cat) ? 'Deselect All' : 'Select All' }}
               </button>
             </div>
-            <div class="permission-grid">
-              <button *ngFor="let p of cat.options" type="button" class="perm-btn"
-                      [class.selected]="hasPermission(p.key)" (click)="togglePermission(p.key)">
-                <div class="perm-icon-box"><lucide-icon [name]="p.icon" class="w-5 h-5"></lucide-icon></div>
-                <div class="perm-text"><strong>{{ p.label }}</strong></div>
-                <div class="perm-check"></div>
+
+            <div class="studio-perm-grid">
+              <!-- XDR Incidents & Tuning Linked Card inside OVERVIEW & SHARED -->
+              <button *ngIf="cat.id === 'shared' && hasXdrFeature() && (!permSearch().trim() || 'xdr incidents tuning'.includes(permSearch().trim().toLowerCase()))"
+                      type="button"
+                      class="studio-perm-card xdr-linked"
+                      [class.selected]="isXdrUnlocked()"
+                      (click)="toggleXdrAccess()">
+                <div class="perm-card-top">
+                  <div class="perm-card-icon amber"><lucide-icon [name]="ShieldIcon" class="w-4 h-4"></lucide-icon></div>
+                  <div class="perm-card-meta">
+                    <strong>XDR Incidents &amp; Tuning</strong>
+                    <small>Cross-domain XDR alerts &amp; tuning (linked to Alerts)</small>
+                  </div>
+                  <span class="perm-switch" [class.on]="isXdrUnlocked()"><i></i></span>
+                </div>
+                <div class="perm-subchips">
+                  <span class="subchip">XDR Incidents</span>
+                  <span class="subchip">XDR Tuning</span>
+                  <span class="subchip suite-chip">{{ isXdrUnlocked() ? 'Unlocked via Alerts' : 'Click to Unlock' }}</span>
+                </div>
+              </button>
+
+              <button *ngFor="let p of cat.options"
+                      type="button"
+                      class="studio-perm-card"
+                      [class.master-card]="p.isSuiteMaster"
+                      [class.selected]="hasPermission(p.key)"
+                      [class.suite-unlocked]="isUnlockedBySuite(cat.id, p.key)"
+                      (click)="togglePermission(p.key)">
+                <div class="perm-card-top">
+                  <div class="perm-card-icon" [attr.data-accent]="cat.accent">
+                    <lucide-icon [name]="p.icon" class="w-4 h-4"></lucide-icon>
+                  </div>
+                  <div class="perm-card-meta">
+                    <strong>{{ p.label }}</strong>
+                    <small>{{ p.description }}</small>
+                  </div>
+                  <span class="perm-switch" [class.on]="hasPermission(p.key)"><i></i></span>
+                </div>
+
+                <div class="perm-subchips" *ngIf="p.resolvedSubPages.length > 0 || isUnlockedBySuite(cat.id, p.key)">
+                  <span *ngFor="let sp of p.resolvedSubPages" class="subchip">{{ sp }}</span>
+                  <span *ngIf="isUnlockedBySuite(cat.id, p.key)" class="subchip suite-chip">Unlocked by Suite</span>
+                </div>
               </button>
             </div>
+          </div>
+
+          <div *ngIf="filteredPermissionCategories().length === 0" class="studio-empty-search">
+            No pages match "{{ permSearch() }}". Try clearing the search or switching tabs.
           </div>
         </div>
       </div>
-
     </div>
 
-    <div class="modal-actions">
-      <div class="modal-action-copy">
-        <div class="modal-progress">
-          <div class="modal-progress-label">
-            <span class="prog-count">{{ visibleEnabledCount() }}</span>&nbsp;Permissions Enabled
-          </div>
-          <div class="progress-bar">
-            <div class="progress-fill" [style.width.%]="(visibleEnabledCount() / licensedPermissionOptions().length) * 100">
-              <div class="progress-glow"></div>
-            </div>
-          </div>
+    <footer class="studio-footer">
+      <div class="studio-footer-left">
+        <div class="studio-progress-info">
+          <strong>{{ visibleEnabledCount() }}</strong> of {{ licensedPermissionOptions().length }} pages enabled
+        </div>
+        <div class="studio-progress-bar">
+          <div class="studio-progress-fill" [style.width.%]="licensedPermissionOptions().length ? (visibleEnabledCount() / licensedPermissionOptions().length) * 100 : 0"></div>
         </div>
       </div>
-      <div class="modal-action-buttons">
-        <button class="modal-cancel-btn" (click)="closeForm()">Cancel</button>
-        <button class="modal-save-btn" [disabled]="!canSaveUser" (click)="saveUser()">
+      <div class="studio-footer-actions">
+        <button type="button" class="studio-cancel-btn" (click)="closeForm()">Cancel</button>
+        <button type="button" class="studio-save-btn" [disabled]="!canSaveUser" (click)="saveUser()">
           <lucide-icon [name]="editingUser() ? SaveIcon : UserPlusIcon" class="w-4 h-4"></lucide-icon>
           {{ saving() ? 'Provisioning...' : (editingUser() ? 'Save Changes' : 'Create Analyst') }}
         </button>
       </div>
-    </div>
-
+    </footer>
   </div>
 </div>

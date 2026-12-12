@@ -1,77 +1,111 @@
-﻿<section class="health-shell">
+<section class="health-shell">
   <div class="health-header">
     <div>
       <div class="eyebrow">Tenant Health</div>
       <h2>Sensor Health Monitor</h2>
-      <p>Tenant sensor readiness, processing volume, and monitoring pipeline status.</p>
+      <p>ProVigil Sentry &amp; ProVigil Scout sensor readiness, processing volume, and live heartbeat status.</p>
     </div>
 
-    <div class="health-summary">
-      <span class="summary-dot"></span>
-      <div>
-        <strong>{{ onlineSensors }}/{{ activeSensors }} sensors online</strong>
-        <span>Auto-refresh every 10 seconds</span>
+    <div class="health-header-right">
+      <div class="health-summary">
+        <span class="summary-dot" [class.online]="onlineSensors > 0"></span>
+        <div>
+          <strong>{{ onlineSensors }}/{{ activeSensors }} sensors online</strong>
+          <span>Auto-refresh every 10 seconds</span>
+        </div>
       </div>
+      <button type="button" class="health-refresh-btn" (click)="loadHealth()" title="Refresh sensor status now">
+        Refresh
+      </button>
     </div>
   </div>
 
   <div class="health-strip">
     <div>
       <span>Last sensor heartbeat</span>
-      <strong>{{ lastSensorSeen }}</strong>
+      <strong>{{ lastSensorSeen || 'No heartbeat yet' }}</strong>
     </div>
     <div>
       <span>SIGMA rules</span>
-      <strong>{{ sigmaRules }}</strong>
+      <strong>{{ sigmaRules | number }}</strong>
     </div>
     <div>
       <span>Active sessions</span>
-      <strong>{{ sessions }}</strong>
+      <strong>{{ sessions | number }}</strong>
     </div>
   </div>
 
   <div class="health-metrics">
-    <article class="health-card">
-      <div class="card-icon">
-        <lucide-icon [name]="ActivityIcon" class="w-5 h-5"></lucide-icon>
+    <article class="health-card card-emerald">
+      <div class="hc-top">
+        <div class="card-icon emerald">
+          <lucide-icon [name]="ActivityIcon" class="w-5 h-5"></lucide-icon>
+        </div>
+        <span class="hc-pill emerald">LIVE</span>
       </div>
-      <div>
+      <div class="hc-body">
         <span>Total Events</span>
         <strong>{{ totalEvents.toLocaleString() }}</strong>
         <small>All processed telemetry</small>
       </div>
+      <svg class="hc-wave" viewBox="0 0 300 48" preserveAspectRatio="none">
+        <path d="M0,34 C40,14 80,42 130,24 C180,6 220,38 300,18 L300,48 L0,48 Z" fill="rgba(34,197,94,0.12)"></path>
+        <path d="M0,34 C40,14 80,42 130,24 C180,6 220,38 300,18" fill="none" stroke="rgba(34,197,94,0.5)" stroke-width="2"></path>
+      </svg>
     </article>
 
-    <article class="health-card">
-      <div class="card-icon">
-        <lucide-icon [name]="CpuIcon" class="w-5 h-5"></lucide-icon>
+    <article class="health-card card-cyan">
+      <div class="hc-top">
+        <div class="card-icon cyan">
+          <lucide-icon [name]="CpuIcon" class="w-5 h-5"></lucide-icon>
+        </div>
+        <span class="hc-pill cyan">/ HR</span>
       </div>
-      <div>
+      <div class="hc-body">
         <span>Events / Hour</span>
-        <strong>{{ eventsPerHour }}</strong>
+        <strong>{{ eventsPerHour | number }}</strong>
         <small>Recent ingestion rate</small>
       </div>
+      <div class="hc-bars">
+        <i style="--h: 35%"></i><i style="--h: 65%"></i><i style="--h: 50%"></i>
+        <i style="--h: 90%"></i><i style="--h: 45%"></i><i style="--h: 75%"></i>
+        <i style="--h: 60%"></i><i style="--h: 85%"></i><i style="--h: 40%"></i>
+        <i style="--h: 70%"></i>
+      </div>
     </article>
 
-    <article class="health-card">
-      <div class="card-icon">
-        <lucide-icon [name]="ServerIcon" class="w-5 h-5"></lucide-icon>
+    <article class="health-card card-rose">
+      <div class="hc-top">
+        <div class="card-icon rose">
+          <lucide-icon [name]="ServerIcon" class="w-5 h-5"></lucide-icon>
+        </div>
+        <span class="hc-pill rose">MATCHES</span>
       </div>
-      <div>
+      <div class="hc-body">
         <span>Correlation Hits</span>
-        <strong>{{ totalHits }}</strong>
+        <strong>{{ totalHits | number }}</strong>
         <small>Detection matches</small>
       </div>
+      <svg class="hc-wave" viewBox="0 0 300 48" preserveAspectRatio="none">
+        <path d="M0,38 C55,28 95,12 150,26 C205,40 245,14 300,22 L300,48 L0,48 Z" fill="rgba(244,63,94,0.12)"></path>
+        <path d="M0,38 C55,28 95,12 150,26 C205,40 245,14 300,22" fill="none" stroke="rgba(244,63,94,0.5)" stroke-width="2"></path>
+      </svg>
     </article>
 
-    <article class="health-card">
-      <div class="card-icon success">
-        <lucide-icon [name]="CheckIcon" class="w-5 h-5"></lucide-icon>
+    <article class="health-card card-violet">
+      <div class="hc-top">
+        <div class="card-icon violet">
+          <lucide-icon [name]="CheckIcon" class="w-5 h-5"></lucide-icon>
+        </div>
+        <span class="hc-pill violet">READY</span>
       </div>
-      <div>
+      <div class="hc-body">
         <span>Sensor Services</span>
         <strong>{{ runningCount }}/{{ services.length }}</strong>
-        <small>Tenant sensor and platform readiness</small>
+        <small>ProVigil Sentry &amp; Scout readiness</small>
+      </div>
+      <div class="hc-readiness-track">
+        <div class="hc-readiness-fill" [style.width.%]="services.length ? (runningCount / services.length) * 100 : 0"></div>
       </div>
     </article>
   </div>
@@ -80,18 +114,31 @@
     <div class="panel-header">
       <div>
         <h3>Tenant Sensor Operations</h3>
-        <p>ProVigil Sentry, ProVigil Scout, and Telemetry Pipeline come from sensor heartbeats; platform services come from engine health.</p>
+        <p>Live heartbeat status for ProVigil Sentry and ProVigil Scout sensors.</p>
       </div>
-      <span class="refresh-pill">10s refresh</span>
+      <span class="refresh-pill">
+        <i class="pill-dot"></i>
+        10s live refresh
+      </span>
     </div>
 
     <div class="service-grid">
-      <article *ngFor="let srv of services" class="service-card">
+      <article *ngFor="let srv of services" class="service-card" [class.sentry-card]="srv.type === 'agent-z'" [class.scout-card]="srv.type === 'agent-s'" [attr.data-status]="srv.status">
+        <div class="service-top-bar" [class.sentry]="srv.type === 'agent-z'" [class.scout]="srv.type === 'agent-s'"></div>
         <div class="service-main">
-          <span class="service-dot" [class]="getStatusDotClass(srv.status)"></span>
-          <div>
-            <h4>{{ srv.name }}</h4>
+          <div class="service-icon-wrap" [class.sentry]="srv.type === 'agent-z'" [class.scout]="srv.type === 'agent-s'">
+            <lucide-icon [name]="srv.type === 'agent-z' ? ActivityIcon : CpuIcon" class="w-6 h-6"></lucide-icon>
+          </div>
+          <div class="service-info">
+            <div class="service-name-row">
+              <span class="service-dot" [class]="getStatusDotClass(srv.status)"></span>
+              <h4>{{ srv.name }}</h4>
+            </div>
             <p>{{ srv.label }}</p>
+            <div class="service-tags">
+              <span class="svc-chip">{{ srv.type === 'agent-z' ? 'Flows & Protocols' : 'Deep Packet Inspection' }}</span>
+              <span class="svc-chip">Heartbeat Monitored</span>
+            </div>
           </div>
         </div>
 
@@ -99,13 +146,6 @@
           <span class="service-badge" [class]="getStatusBadgeClass(srv.status)">
             {{ getStatusLabel(srv.status) }}
           </span>
-          <a *ngIf="srv.type === 'arkime' && arkimeUrl && srv.status === 'running'"
-             [href]="arkimeUrl"
-             target="_blank"
-             rel="noopener noreferrer"
-             class="arkime-open-link">
-            Open UI
-          </a>
         </div>
       </article>
     </div>

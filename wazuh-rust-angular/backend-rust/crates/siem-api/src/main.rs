@@ -127,6 +127,7 @@ pub mod intent_store;
 pub mod engine_docs;
 pub mod posture;
 pub mod case_detail;
+pub mod agreement;
 pub mod deploy_tokens;
 pub mod endpoint_policy;
 pub mod own_activity;
@@ -540,6 +541,7 @@ async fn main() {
     // Agent registry and tenant agent keys live in ClickHouse.
     load_agent_registry(&state).await;
     state.agent_keys.load_from(&state.db).await;
+    agreement::load(&state).await;
     deploy_tokens::load(&state).await;
     microsoft::load(&state).await;
     archive::load(&state).await;
@@ -1060,6 +1062,7 @@ async fn main() {
             "/api/v1/tenant/agent-key/rotate",
             post(rotate_tenant_agent_key_handler),
         )
+        .route("/api/v1/deploy/agreement", get(agreement::get).post(agreement::accept))
         .route("/api/v1/deploy/tokens", get(deploy_tokens::list).post(deploy_tokens::create))
         .route("/api/v1/endpoint-policies", get(endpoint_policy::list))
         .route("/api/v1/endpoint-policies/activity", get(endpoint_policy::activity))
@@ -6360,6 +6363,10 @@ pub(crate) async fn enroll_agent(
     if !reinstall {
         let enrolled = state.enrolled.read().unwrap().len();
         if let Err(m) = licence::check_enroll(enrolled) {
+            warn!("enrollment of '{}' in tenant '{}' refused: {}", name, tenant, m);
+            return err(StatusCode::FORBIDDEN, &m);
+        }
+        if let Err(m) = agreement::check(state, &tenant).await {
             warn!("enrollment of '{}' in tenant '{}' refused: {}", name, tenant, m);
             return err(StatusCode::FORBIDDEN, &m);
         }

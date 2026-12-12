@@ -1,0 +1,70 @@
+PROVIGIL MONITORING AND SOFTWARE LICENCE AGREEMENT
+Version {{VERSION}}
+
+Between {{PROVIDER}} ("the Provider") and {{CUSTOMER}} ("the Customer").
+
+
+ORDER DETAILS (from the Customer's licence)
+
+  Customer:            {{CUSTOMER}}
+  Modules:             {{MODULES}}
+  Computers covered:   {{COMPUTERS}}
+  Licence valid until: {{EXPIRES}}
+
+A computer counts when the ProVigil agent is installed on it. A collector counts as one computer. Computers and devices that only send their logs to a collector have no ProVigil software on them and are not counted.
+
+
+1. WHAT THIS AGREEMENT COVERS
+1.1 The Customer asks for the ProVigil software to be installed on its computers, or on a collector in its network, so that security threats can be detected and handled.
+1.2 No new agent or collector can be connected until a person authorised by the Customer has accepted this agreement. One acceptance covers every computer within the order details above. It must be accepted again when a module is added, when the number of computers goes up, or when these terms change.
+
+2. LICENCE
+2.1 The Provider gives the Customer a non-exclusive, non-transferable right to use the software for its own security, for the modules, the number of computers and the period in the order details.
+2.2 The Customer must not resell, copy for others, reverse engineer or remove the protection of the software, except where the law allows it.
+2.3 When the licence ends, computers already connected are not cut off at once, but no new computer can be connected until the licence is renewed.
+
+3. THE CUSTOMER'S AUTHORITY AND DUTIES
+3.1 The Customer confirms that it owns the computers, or has the owner's permission to monitor them. The software must not be installed on a personal device without the written permission of its owner.
+3.2 Before monitoring starts, the Customer tells its employees and other users that the computers are monitored, what is collected and why, and obtains their consent where the law requires it. Annex A is a notice the Customer can use.
+3.3 The Customer uses the software only for security, compliance and support, and not to watch a person's private life.
+3.4 The Customer decides who can sign in to the ProVigil console, and keeps those accounts secure.
+{{MODULE_TERMS}}
+{{N1}}. WHAT IS NOT COLLECTED
+{{N1}}.1 The software does not record keystrokes, screens, the clipboard, cameras or microphones, and is not made to read the content of e-mails or chat messages.
+{{N1}}.2 Security records can still contain personal data, such as user names, computer names, network addresses, file names, sites looked up, and text typed into a command line or a script.
+
+{{N2}}. DATA PROTECTION
+{{N2}}.1 The Customer decides why and how its data is monitored (the controller). The Provider handles personal data only on the Customer's instructions, to run and support the service (the processor).
+{{N2}}.2 Both parties follow the data protection law that applies to them, including the Personal Data Protection Law of the Sultanate of Oman (Royal Decree 6/2022) where it applies.
+{{N2}}.3 Data is stored on the ProVigil servers agreed with the Customer, for the retention time set there, and is encrypted on its way from the agents and collectors to those servers.
+{{N2}}.4 If the Customer uses the AI features, parts of security records can be sent to the AI service set up in the console. That service may be run by another company or in another country. The Customer can have the AI features turned off.
+{{N2}}.5 The Provider tells the Customer without undue delay when it learns of a breach of the Customer's personal data.
+{{N2}}.6 When the service ends, the Customer can ask for an export of its data. The Provider then deletes the data it holds, unless the law requires it to be kept.
+
+{{N3}}. CONFIDENTIALITY
+Each party keeps the other's confidential information secret, and uses it only for this agreement. This continues after the agreement ends.
+
+{{N4}}. LIMITS OF THE SOFTWARE AND LIABILITY
+{{N4}}.1 The software lowers the risk of a security incident. No security product finds or stops every attack, and the Provider does not promise that it will.
+{{N4}}.2 The Customer keeps its own backups and tests the software on a few computers before installing it widely.
+{{N4}}.3 Limits on either party's liability are those in the signed order or contract between them. Nothing here limits liability that the law does not allow to be limited.
+
+{{N5}}. DURATION AND ENDING
+{{N5}}.1 This agreement starts when it is accepted and lasts as long as the licence, including renewals.
+{{N5}}.2 The Customer can stop monitoring a computer at any time by uninstalling the software from it.
+{{N5}}.3 Either party can end the agreement if the other breaks it seriously and does not put it right within 30 days of written notice.
+
+{{N6}}. LAW
+This agreement follows the laws of the Sultanate of Oman, and its courts decide disputes. A signed contract between the parties takes priority over this agreement where the two differ.
+
+
+ANNEX A: NOTICE TO EMPLOYEES AND USERS (template)
+
+{{CUSTOMER}} uses ProVigil security software to protect its computers, its network and your data from cyber attacks.
+
+What it records: {{NOTICE_RECORDS}}
+What it does not record: your keystrokes, screen, clipboard, camera or microphone.
+{{NOTICE_ACTIONS}}Who can see it: the authorised security staff of {{CUSTOMER}} and its security provider.
+Why: to detect and investigate security incidents and to meet legal and compliance duties.
+
+Please do not use company computers for private matters you would not want to appear in a security record. For questions, or to ask about your personal data, contact: ______________________

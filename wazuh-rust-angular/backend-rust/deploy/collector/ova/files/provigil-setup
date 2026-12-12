@@ -164,7 +164,7 @@ cfg = {
     },
     # many devices' logs: no pacing, a large queue, 150 GB on disk while ProVigil is unreachable
     "buffer": {"disabled": True},
-    "buffer_max_events": 200000,
+    "buffer_max_events": 50000,
     "buffer_spool_max_mb": 153600,
 }
 with open(sys.argv[1], "w") as f:

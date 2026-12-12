@@ -100,6 +100,7 @@ pub fn spawn(buffer: Arc<EventBuffer>, agent: Value, running: fn() -> bool) -> O
                 wait = wait.saturating_sub(step);
                 if wait.is_zero() {
                     wait = EVERY;
+                    start_collector_service();
                     if let Some((ev, sources)) = read(&agent) {
                         buffer.push(ev);
                         let due = restarted.is_none_or(|t| t.elapsed() >= RESTART_EVERY);
@@ -144,6 +145,18 @@ fn read(agent: &Value) -> Option<(Value, Vec<Source>)> {
         }
     }
     Some((json!({ "event_type": "wef_status", "timestamp": chrono::Utc::now().to_rfc3339(), "agent": agent, "sources": rows }), all))
+}
+
+/// Starts the Windows Event Collector service when it is stopped: an agent that ended between the
+/// stop and the start of a restart left it so, and no computer could send its events.
+#[cfg(windows)]
+fn start_collector_service() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // `net start` fails at once when the service is already running
+    if std::process::Command::new("net").args(["start", "Wecsvc"]).creation_flags(CREATE_NO_WINDOW).output().is_ok_and(|o| o.status.success()) {
+        tracing::warn!("The Windows Event Collector service was stopped; started it");
+    }
 }
 
 /// Restarts the Windows Event Collector service (the agent runs as SYSTEM).

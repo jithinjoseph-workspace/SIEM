@@ -1,0 +1,49 @@
+@if (error()) {
+  <div role="alert" class="rounded border border-rose-800 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+    {{ error() }} <button type="button" (click)="load()" class="ml-2 underline">Try again</button>
+  </div>
+}
+@if (data(); as d) {
+  @if (d.ok) {
+    @if (d.accepted; as a) {
+      <div class="rounded border border-slate-800 bg-slate-900/60 px-4 py-3 text-sm text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span><b class="text-emerald-300">Agreement {{ a.version }} accepted</b> by {{ a.name }}, {{ a.title }}, on {{ date(a.at) }},
+          for {{ a.max_computers ? 'up to ' + a.max_computers + ' computers' : 'no fixed number of computers' }}.</span>
+        <button type="button" (click)="download()" class="text-cyan-300 hover:underline">Download the signed copy</button>
+      </div>
+    }
+  } @else {
+    <section class="bg-slate-900/60 rounded-xl border border-amber-700/60 p-5 space-y-4" aria-labelledby="agreement-h">
+      <div>
+        <h2 id="agreement-h" class="text-lg font-semibold text-white">Accept the agreement before adding computers</h2>
+        <p class="text-sm text-slate-400 mt-1 max-w-3xl">
+          {{ d.problem }} Computers that are already connected keep working.
+        </p>
+      </div>
+      <pre tabindex="0" aria-label="Agreement text" class="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-xs leading-relaxed text-slate-200 font-sans">{{ d.text }}</pre>
+      <button type="button" (click)="download()" class="text-xs text-cyan-300 hover:underline">Download the text</button>
+
+      @if (d.may_accept) {
+        <form (ngSubmit)="accept()" class="space-y-3 text-sm">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
+            <label class="space-y-1"><span class="block text-xs text-slate-400">Your full name</span>
+              <input name="signerName" [(ngModel)]="form.name" maxlength="120" autocomplete="name" required
+                class="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100"></label>
+            <label class="space-y-1"><span class="block text-xs text-slate-400">Your position in {{ d.customer }}</span>
+              <input name="signerTitle" [(ngModel)]="form.title" maxlength="120" autocomplete="organization-title" required
+                class="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100"></label>
+          </div>
+          <label class="flex items-start gap-2 text-slate-200"><input type="checkbox" name="authorised" [(ngModel)]="form.authorised" class="mt-1">
+            <span>I have read this agreement and I am authorised to accept it for {{ d.customer }}.</span></label>
+          <label class="flex items-start gap-2 text-slate-200"><input type="checkbox" name="usersInformed" [(ngModel)]="form.users_informed" class="mt-1">
+            <span>The people who use these computers have been told that they are monitored, or will be before monitoring starts, and consent is obtained where the law requires it.</span></label>
+          <button type="submit" [disabled]="!ready() || busy()"
+            class="px-4 py-2 rounded bg-cyan-700 hover:bg-cyan-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold">
+            {{ busy() ? 'Saving…' : 'Accept the agreement' }}</button>
+        </form>
+      } @else {
+        <p class="text-sm text-amber-200">Only the administrator of {{ d.customer }} can accept it: ask them to open Agent Deployment.</p>
+      }
+    </section>
+  }
+}

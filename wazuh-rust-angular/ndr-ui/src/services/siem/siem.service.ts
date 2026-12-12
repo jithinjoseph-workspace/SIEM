@@ -665,6 +665,9 @@ export class SiemService {
   /** The full case page (siem-api case_detail.rs): case, SLA, alerts, entities, journey, attachments. */
   /** A plain-language explanation of an investigation or a case by the tenant's AI (siem-api case_ai.rs). */
   explain(kind: 'investigation' | 'case', data: any): Observable<any> { return this.http.post(`${this.apiUrl}/api/v1/siem/explain`, { kind, data }); }
+  /** The monitoring and licence agreement (siem-api agreement.rs), accepted before computers are added. */
+  agreement(): Observable<any> { return this.http.get(`${this.apiUrl}/api/v1/deploy/agreement`); }
+  acceptAgreement(body: { sha256: string; name: string; title: string; authorised: boolean; users_informed: boolean }): Observable<any> { return this.http.post(`${this.apiUrl}/api/v1/deploy/agreement`, body); }
   /** Deployment tokens for mass deployment (siem-api deploy_tokens.rs); a new token is in the answer only. */
   deployTokens(): Observable<any> { return this.http.get(`${this.apiUrl}/api/v1/deploy/tokens`); }
   createDeployToken(body: { label: string; days: number; max: number; groups: string }): Observable<any> { return this.http.post(`${this.apiUrl}/api/v1/deploy/tokens`, body); }

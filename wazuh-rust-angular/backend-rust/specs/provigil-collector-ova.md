@@ -485,3 +485,53 @@ then C4, C6, C7; C3 when needed.
 - **Only the first hour:** an administrator's later stop stays a stop, and an upgrade that swaps the program is not disturbed. A delayed automatic start was not used: it would leave every PC unprotected for its first minutes.
 - **Tested on the lab collector:** agent stopped, task run, agent running again. The trigger itself has not been through a real slow boot yet.
 - **R2 confirmed the same day:** the server's address had moved from .104 to .105 and another device answered on .104. The agent refused that device's certificate and reached the server by its name. The lab collector now has the server's name as its first address.
+
+## L4. Windows collector load test (2026-12-12)
+
+- **Tool:** `deploy/collector/lab/wef-load.py` plays up to 100 workgroup PCs with certificates of the lab CA over the real forwarding protocol, so the Windows services, the agent, the gateway and the server are all in the measurement. Sysmon registry events (ID 12, about 1.6 KB of XML, no rule alerts on them). Each event carries its own record id; lost and duplicate events are counted in ClickHouse.
+- **Where:** collector VM pvwec01 (Windows 11, 4 GB RAM, VirtualBox in its slow mode next to Docker), server and test tool on the same PC (15 GB RAM, about 1 GB free). A server of its own should do better; 8 GB RAM was not tested.
+
+| Events/s | Agent before, 2 vCPU | Agent after, 2 vCPU | Agent after, 4 vCPU |
+|---|---|---|---|
+| 250 | 25 s behind (median), 69 s at most | - | - |
+| 500 | 128 s behind (median), 239 s at most | 0.3 s | - |
+| 1,000 | - | 0.3 s, 1.4 cores | 0.3 s, 2.4 cores |
+| 2,000 | - | 18 s, all cores busy | 0.3 s, 2.9 cores |
+| 3,000 | - | 63 s, all cores busy | 3.7 s, 3.5 cores |
+| 5,000 (60 s) | - | - | 36 s, all cores busy |
+
+Delay is the median from the event's time to its storage. Steps of 60 to 100 s. Cores are the whole VM's, with Windows' own work and the measuring script.
+
+Found and fixed:
+
+- **About 200 events/s at most:** the agent saved its position in the Forwarded Events log after every event, and antivirus scanned that file each time. Now once per batch (`wevt.rs`).
+- **Crash lost events:** the position was ahead of what had been delivered; an agent killed at 1,000 events/s lost 576 of 90,000. For the Forwarded Events log the position is now saved only after delivery (`EventBuffer::progress`); killed at 3,000 events/s: 179,300 of 179,300 stored, no duplicates. An agent's own logs keep the old order, because the server does not look for duplicates there.
+- **Events under the wrong client:** the agent list forgets a computer whose row is not stored yet, and its next events went to the default client's database (48 test events). `tenancy::tenant_of` now gives a collected computer its collector's client.
+- **Collector service left stopped:** an agent that ended between the stop and the start of the R1 service restart left the Windows Event Collector service stopped. The agent now starts it when it is stopped (`wef_status.rs`), seen working on the lab collector.
+
+Known and left: the R1 restart ("at most every 6 hours") is counted from the agent's start, so an agent that restarts often restarts the service as often.
+
+### L4b. The 30-minute run at 2,000 events/s (4 vCPU, 4 GB)
+
+Did not hold: about 1,000 events/s reached the server, and the rest waited in the Forwarded Events log. The short steps above hid this, because the agent's memory queue took the difference. Found and fixed:
+
+- **One batch of 100 events at a time:** with answers at 0.1 s that is 1,000 events/s. Batches are now up to 1,000 events (still 1 MB at most).
+- **Memory:** 200,000 queued events took about 750 MB, and Windows Update started during the run: 144 MB left of 4 GB. The collector kits now queue 50,000 in memory; the rest goes to disk. 4 GB is too little for a collector; 8 GB stays the minimum.
+- **One file write per event once the queue was full:** events going to disk are now written in groups (`EventBuffer::push_all`).
+- **The log ran over unread events:** 33,745 events overwritten in the 4 GB log while the agent was about 1.6 million events behind. A bigger log (`-ForwardedLogGB`) gives more time; the cure is a load the collector can hold.
+- **A batch cut off by a timeout lost events:** the server marked them as delivered before handing them to the rule engine, and took the collector's second try for duplicates. The hand-over now runs to its end even when the gateway stops waiting (`gateway_api.rs`, `take_forwarded`).
+- **A power cut emptied the saved position:** after a hard power-off the position file held only zeros, and the agent went on with new events only, leaving 236,000 unread. The file is now forced to the disk before it replaces the old one, at most once a second, and a collector without a usable position reads the whole log again.
+
+The rule engine and the storage lost nothing: 5,358,870 events processed, the same number stored.
+
+### L4c. Final 30-minute runs at 2,000 events/s (4 vCPU, 4 GB)
+
+| Run | Stored of 3,600,000 | Delay (median / 95 %) | Cores used |
+|---|---|---|---|
+| After the L4b fixes | 3,598,489 | 0.4 s / 0.7 s | 2.6 |
+| After the two fixes below | 3,600,000, no duplicates | 0.3 s / 0.6 s | 1.4 |
+
+- **1,440 events lost inside Windows:** its trace session `EventLog-ForwardedEvents` had 64 buffers of 64 KB; its "Events Lost" counter showed exactly 1,440. `install-collector.ps1` now sets 1,024 buffers; counts from the next restart of the server.
+- **71 events in the log but not delivered:** most likely skipped while reading (not proven). The reader now takes events handed out together with an error, and sees a gap in the log's record numbers and reads it again.
+
+Still open: 24 hours, 8 GB RAM, a Windows Server on its own hardware, two collectors, a domain.

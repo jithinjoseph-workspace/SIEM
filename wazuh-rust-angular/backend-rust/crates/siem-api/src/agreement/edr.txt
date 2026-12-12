@@ -1,0 +1,13 @@
+
+{{N}}. ENDPOINT PROTECTION (EDR MODULE)
+{{N}}.1 The ProVigil agent is installed on each protected computer and runs all the time with full system rights.
+{{N}}.2 It collects: programs started with their command lines, PowerShell commands and scripts, sign-ins, network connections and names looked up, changes to files and registry settings it is told to watch (and, where turned on, the text that changed), installed programs, updates and browser extensions, local users and groups, security settings, and known vulnerabilities.
+{{N}}.3 The Customer's authorised staff, the Provider's staff working for the Customer, or automatic rules the Customer has turned on can act on a computer. They can:
+    - stop a program, or block programs and websites;
+    - move a file to quarantine;
+    - block a network address, or cut the computer off from the network;
+    - disable a user account;
+    - list running programs, connections, services and folders, and read a file, to investigate an incident.
+{{N}}.4 These actions can interrupt work. The Customer decides which of them may run automatically, and accepts that they can sometimes affect a harmless program or file.
+{{N}}.5 The agent can be protected against being stopped or removed. An administrator of the Customer opens a maintenance window in the console to remove it.
+{{N}}.6 The agent can be updated from the ProVigil console.

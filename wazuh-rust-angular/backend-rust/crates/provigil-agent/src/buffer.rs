@@ -222,6 +222,10 @@ struct Inner {
     dropped_unlogged: u64,
     drop_logged_at: Option<Instant>,
     spool: Option<Spool>,
+    /// Events ever pushed (state events not counted).
+    pushed: u64,
+    /// Events of the last batch taken, until the sender says how it went (`batch_done`).
+    sending: u64,
 }
 
 pub struct EventBuffer {
@@ -263,6 +267,8 @@ impl EventBuffer {
                 dropped_unlogged: 0,
                 drop_logged_at: None,
                 spool: None,
+                pushed: 0,
+                sending: 0,
             }),
             max_size,
             limits: Mutex::new(limits),
@@ -370,23 +376,31 @@ impl EventBuffer {
     /// Adds an event. With a cap a new event goes to disk when the queue is full (dropped without a
     /// spool); without one, the oldest is dropped.
     pub fn push(&self, event: Value) {
+        self.push_all(vec![event]);
+    }
+
+    /// Adds events in order. What goes to disk is written in one go: a file opened per event (and
+    /// scanned by antivirus each time) is far slower than a busy collector's events come in.
+    pub fn push_all(&self, mut events: Vec<Value>) {
         let mut q = self.inner.lock().unwrap();
+        q.pushed += events.len() as u64;
         match self.cap(&q) {
             None => {
-                if q.queue.len() >= self.max_size {
-                    q.queue.pop_front();
+                for event in events {
+                    if q.queue.len() >= self.max_size {
+                        q.queue.pop_front();
+                    }
+                    q.queue.push_back(event);
                 }
-                q.queue.push_back(event);
             }
             Some(cap) => {
                 // while anything is on disk, new events follow it there: the order is kept
                 let spooling = q.spool.as_ref().is_some_and(|s| !s.is_empty());
-                if spooling || q.queue.len() >= cap {
-                    if !Self::spool_write(&mut q, std::slice::from_ref(&event), false) {
-                        Self::count_dropped(&mut q, 1);
-                    }
-                } else {
-                    q.queue.push_back(event);
+                let room = if spooling { 0 } else { cap.saturating_sub(q.queue.len()) };
+                let over = events.split_off(room.min(events.len()));
+                q.queue.extend(events);
+                if !over.is_empty() && !Self::spool_write(&mut q, &over, false) {
+                    Self::count_dropped(&mut q, over.len() as u64);
                 }
                 self.check_state(&mut q, cap);
             }
@@ -443,14 +457,17 @@ impl EventBuffer {
             Self::refill(&mut q, cap);
         }
         let (mut batch, mut bytes) = (Vec::new(), 0);
+        q.sending = 0;
         while batch.len() < limit {
-            let from = if q.urgent.is_empty() { &mut q.queue } else { &mut q.urgent };
+            let urgent = !q.urgent.is_empty();
+            let from = if urgent { &mut q.urgent } else { &mut q.queue };
             let Some(n) = from.front().map(|e| e.to_string().len()) else { break };
             if !batch.is_empty() && bytes + n > BATCH_BYTES {
                 break;
             }
             bytes += n;
             batch.extend(from.pop_front());
+            q.sending += u64::from(!urgent);
         }
         if let Some(cap) = cap {
             Self::refill(&mut q, cap);
@@ -514,6 +531,19 @@ impl EventBuffer {
         }
     }
 
+    /// The last batch taken was delivered, dropped or put back.
+    pub fn batch_done(&self) {
+        self.inner.lock().unwrap().sending = 0;
+    }
+
+    /// Events pushed so far, and how many of them (the oldest) are no longer here: a reader whose
+    /// own log can be read again saves its position only up to those, so a crash loses nothing.
+    pub fn progress(&self) -> (u64, u64) {
+        let q = self.inner.lock().unwrap();
+        let here = q.queue.len() as u64 + q.sending + q.spool.as_ref().map_or(0, Spool::lines);
+        (q.pushed, q.pushed.saturating_sub(here))
+    }
+
     /// The queue's state, for `getstate`.
     pub fn state(&self) -> &'static str {
         match self.inner.lock().unwrap().state {
@@ -551,6 +581,54 @@ impl EventBuffer {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn progress_counts_an_event_only_once_its_batch_is_done() {
+        let b = EventBuffer::new(100);
+        (0..5).for_each(|i| b.push(json!({ "id": i })));
+        assert_eq!(b.progress(), (5, 0));
+        let batch = b.drain_batch(3);
+        assert_eq!(b.progress(), (5, 0), "being sent: a crash now would lose them");
+        b.prepend_batch(batch);
+        b.batch_done();
+        assert_eq!(b.progress(), (5, 0), "refused: still here");
+        b.drain_batch(3);
+        b.batch_done();
+        assert_eq!(b.progress(), (5, 3));
+        b.drain_batch(3);
+        b.batch_done();
+        assert_eq!(b.progress(), (5, 5));
+    }
+
+    #[test]
+    fn events_pushed_together_keep_their_order_past_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = EventBuffer::new(3).with_spool(dir.path(), 1 << 20, DEFAULT_KEEP_SECS);
+        b.push_all((0..5).map(|i| json!({ "id": i })).collect());
+        b.push_all((5..8).map(|i| json!({ "id": i })).collect());
+        assert_eq!((b.len(), b.spooled()), (3, 5));
+        let mut got = Vec::new();
+        while !b.is_empty() {
+            got.extend(b.drain_batch(2).iter().map(|e| e["id"].as_u64().unwrap()));
+        }
+        assert_eq!(got, (0..8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn progress_waits_for_what_is_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = EventBuffer::new(2).with_spool(dir.path(), 1 << 20, DEFAULT_KEEP_SECS);
+        (0..5).for_each(|i| b.push(json!({ "id": i })));
+        assert_eq!(b.progress(), (5, 0));
+        let mut sent = 0;
+        while !b.is_empty() {
+            sent += b.drain_batch(1).len() as u64;
+            assert!(b.progress().1 < sent);
+            b.batch_done();
+            assert_eq!(b.progress().1, sent);
+        }
+        assert_eq!(b.progress(), (5, 5));
+    }
 
     #[test]
     fn test_ring_buffer_fifo_and_capacity() {

@@ -15,6 +15,7 @@ import { SiemService } from '../../../services/siem/siem.service';
 import { AuthService } from '../../../services/auth/auth';
 import { defaultManagerUrl, fetchManagerUrl, fetchServerInfo, onConsoleHost, downloadText } from '../../../services/siem/agent-deploy';
 import { AgentDeploy } from '../../../components/agent-deploy/agent-deploy';
+import { DeployAgreement } from '../../../components/deploy-agreement/deploy-agreement';
 import { Agent, AgentInventory, ScaCheckResult, RawEvent, LiveResponseRequest, TamperStatus } from '../../../services/siem/siem.models';
 
 type AgentDetailTab = 'specs' | 'network_ports' | 'users_services' | 'sca' | 'fim' | 'rootcheck' | 'groups' | 'upgrade' | 'actions';
@@ -22,7 +23,7 @@ type AgentDetailTab = 'specs' | 'network_ports' | 'users_services' | 'sca' | 'fi
 @Component({
   selector: 'app-agents',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, AgentDeploy],
+  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, AgentDeploy, DeployAgreement],
   templateUrl: './agents.html',
   styleUrl: './agents.css',
 })
@@ -119,6 +120,8 @@ export class Agents implements OnInit {
 
   // the enrollment wizard is components/agent-deploy
   showDeployModal = signal<boolean>(false);
+  /** The organisation accepted the agreement: new computers may be added. */
+  canAddComputers = signal(false);
   deployManagerUrl = signal<string>(defaultManagerUrl());
 
   totalCount = computed(() => this.agents().length);

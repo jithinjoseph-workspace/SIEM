@@ -44,7 +44,7 @@ fn current() -> Option<Result<Claims, String>> {
     }
 }
 
-fn day(secs: u64) -> String {
+pub(crate) fn day(secs: u64) -> String {
     chrono::DateTime::from_timestamp(secs as i64, 0).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default()
 }
 
@@ -74,10 +74,12 @@ pub fn summary() -> Option<(crate::health::Level, String)> {
 /// The installed licence's modules when it is for this client (it wins over the client settings,
 /// as in the sign-in service); None without a valid licence for it.
 pub fn features_for(tenant: &str) -> Option<Vec<String>> {
-    match current()? {
-        Ok(c) if c.tenant_id.is_empty() || crate::tenancy::normalize_tenant(&c.tenant_id) == crate::tenancy::normalize_tenant(tenant) => Some(provigil_common::modules::with_edr(c.features, c.iat)),
-        _ => None,
-    }
+    claims_for(tenant).map(|c| provigil_common::modules::with_edr(c.features, c.iat))
+}
+
+/// The installed licence when it is valid and for this client.
+pub fn claims_for(tenant: &str) -> Option<Claims> {
+    current()?.ok().filter(|c| c.tenant_id.is_empty() || crate::tenancy::normalize_tenant(&c.tenant_id) == crate::tenancy::normalize_tenant(tenant))
 }
 
 /// Called before a NEW PC enrolls (a reinstall of an enrolled PC is not checked).

@@ -7,6 +7,7 @@ import { SiemService } from '../../../services/siem/siem.service';
 import { Agent, TamperStatus } from '../../../services/siem/siem.models';
 import { defaultManagerUrl, downloadText, fetchServerInfo } from '../../../services/siem/agent-deploy';
 import { AgentDeploy } from '../../../components/agent-deploy/agent-deploy';
+import { DeployAgreement } from '../../../components/deploy-agreement/deploy-agreement';
 import { AuthService } from '../../../services/auth/auth';
 import { HttpClient } from '@angular/common/http';
 
@@ -17,7 +18,7 @@ import { HttpClient } from '@angular/common/http';
 @Component({
   selector: 'app-agent-deployment',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, LucideAngularModule, AgentDeploy],
+  imports: [CommonModule, RouterModule, FormsModule, LucideAngularModule, AgentDeploy, DeployAgreement],
   templateUrl: './agent-deployment.html',
 })
 export class AgentDeployment implements OnInit {
@@ -25,6 +26,8 @@ export class AgentDeployment implements OnInit {
   private auth = inject(AuthService);
   private http = inject(HttpClient);
   ServerIcon = Server;
+  /** The organisation accepted the agreement: new computers may be added. */
+  canAdd = signal(false);
 
   /** What the agent does follows the licence: SIEM logs, EDR protection, or both. */
   readonly hasSiem = this.auth.hasFeature('siem');

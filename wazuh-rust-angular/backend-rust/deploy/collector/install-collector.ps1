@@ -222,6 +222,14 @@ if ($Https) {
 
 # ---------------------------------------------------------------- 4. log size and firewall
 & wevtutil sl ForwardedEvents /ms:$([int64]$ForwardedLogGB * 1GB) /rt:false
+# Windows' memory in front of this log is 64 buffers of 64 KB: at 2,000 events/s a disk pause of a
+# second or two lost events without a word. 1024 (64 MB, used only when needed); counts from the
+# next restart of this server.
+$trace = 'HKLM:\SYSTEM\CurrentControlSet\Control\WMI\Autologger\EventLog-ForwardedEvents'
+if ((Test-Path $trace) -and (Get-ItemProperty $trace).MaximumBuffers -lt 1024) {
+    Set-ItemProperty $trace MaximumBuffers 1024 -Type DWord
+    Log 'Forwarded Events log: larger buffers set; restart this server once before connecting many computers'
+}
 $port = if ($Https) { 5986 } else { 5985 }
 Remove-NetFirewallRule -DisplayName $Rule -ErrorAction SilentlyContinue
 $ports = @("$port")
@@ -243,7 +251,7 @@ if ($Syslog) { $collector.syslog_udp_port = 514; $collector.syslog_tcp_port = 51
 $cfg | Add-Member -Force -NotePropertyName collector -NotePropertyValue $collector
 # many computers' events: no pacing, a large queue, 20 GB on disk while ProVigil is unreachable
 $cfg | Add-Member -Force -NotePropertyName buffer -NotePropertyValue ([ordered]@{ disabled = $true })
-$cfg | Add-Member -Force -NotePropertyName buffer_max_events -NotePropertyValue 200000
+$cfg | Add-Member -Force -NotePropertyName buffer_max_events -NotePropertyValue 50000
 $cfg | Add-Member -Force -NotePropertyName buffer_spool_max_mb -NotePropertyValue 20480
 [IO.File]::WriteAllText($cfgFile, ($cfg | ConvertTo-Json -Depth 5))
 Restart-Service ProVigilSvc

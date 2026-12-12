@@ -143,8 +143,12 @@ pub fn tenant_db_name(tenant_id: &str) -> String {
     format!("ndr_{s}")
 }
 
+/// A computer seen through a collector (`fwd-<collector>-<host>`) without an entry of its own is
+/// its collector's client's: the agent list forgets entries not stored yet, and their events must
+/// not go to the default client.
 pub fn tenant_of(map: &HashMap<String, String>, agent_id: &str) -> String {
     map.get(agent_id)
+        .or_else(|| map.get(crate::collectors::split(agent_id)?.0))
         .cloned()
         .unwrap_or_else(|| DEFAULT_TENANT.to_string())
 }
@@ -855,6 +859,15 @@ pub fn spawn_tenant_sync(state: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_collected_computer_without_an_entry_is_its_collectors_clients() {
+        let map = HashMap::from([("042".to_string(), "acme".to_string()), ("fwd-042-pc-9".to_string(), "globex".to_string())]);
+        assert_eq!(tenant_of(&map, "fwd-042-pc-1.corp.local"), "acme");
+        assert_eq!(tenant_of(&map, "fwd-042-pc-9"), "globex");
+        assert_eq!(tenant_of(&map, "fwd-077-pc-1"), DEFAULT_TENANT);
+        assert_eq!(tenant_of(&map, "999"), DEFAULT_TENANT);
+    }
 
     #[test]
     fn apis_belong_to_their_licence_module() {

@@ -80,6 +80,8 @@ foreach ($p in $deploy.files.PSObject.Properties) {
 }
 $agentHash = ($files | Where-Object { $_.Name -eq 'windows/provigil-agent.exe' }).Value
 if (-not $agentHash) { Finish 3 'failed' 'deploy.json lists no windows/provigil-agent.exe' }
+# the server refuses new computers until the organisation accepted it; AGREEMENT.txt in the kit has the text
+if ($deploy.agreement) { Log "Installing under ProVigil agreement $($deploy.agreement.version), accepted for $($deploy.agreement.customer) by $($deploy.agreement.accepted_by) on $($deploy.agreement.accepted_at)" }
 
 # ---------------------------------------------------------------- optional logging (deploy.json "options")
 function PsLoggingOn {

@@ -1,4 +1,4 @@
-﻿<!-- Overview: CMS-customizable unified dashboard across NDR, SIEM, and EDR -->
+<!-- Overview: CMS-customizable unified dashboard across NDR, SIEM, and EDR -->
 <section class="dashboard-shell" *ngIf="hasNdr || hasSiem || hasEdr">
   <div class="dashboard-header">
     <div>
@@ -116,6 +116,9 @@
         <button type="button" class="cms-bar-btn" (click)="openSettings('custom')">
           <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Custom Query
         </button>
+        <button type="button" class="cms-bar-btn" (click)="openSettings('charts')">
+          <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Chart Builder
+        </button>
         <button type="button" class="cms-bar-btn" (click)="layoutService.resetToRecommendedDefault()">
           <lucide-icon [name]="ResetIcon" class="w-3.5 h-3.5"></lucide-icon> Reset
         </button>
@@ -182,7 +185,7 @@
                     <span class="cms-drag-handle" title="Drag card to reorder">
                       <lucide-icon [name]="GripIcon" class="w-3.5 h-3.5"></lucide-icon>
                     </span>
-                    <span class="cms-widget-label">{{ w.customQueryConfig?.title || getWidgetTitle(w.widgetKey) }}</span>
+                    <span class="cms-widget-label">{{ w.chartConfig?.title || w.customQueryConfig?.title || getWidgetTitle(w.widgetKey) }}</span>
                     <div class="cms-move-btns">
                       <button type="button" (click)="moveWidgetStep(sec.id, wIdx, -1)" [disabled]="wIdx === 0" title="Move earlier">
                         <lucide-icon [name]="LeftIcon" class="w-3 h-3"></lucide-icon>
@@ -567,6 +570,12 @@
                     @case ('custom.query') {
                       @if (w.customQueryConfig; as cfg) {
                         <app-custom-query-widget [config]="cfg"></app-custom-query-widget>
+                      }
+                    }
+
+                    @case ('custom.chart') {
+                      @if (w.chartConfig; as cCfg) {
+                        <app-custom-chart-widget [config]="cCfg"></app-custom-chart-widget>
                       }
                     }
 

@@ -1686,9 +1686,9 @@ body:has(.sa-sidebar) .search-wrap input:focus {
   width: 100%;
   padding: 12px 10px;
   border-radius: 14px;
-  background: radial-gradient(circle at 50% 35%, rgba(139, 92, 246, 0.16), rgba(9, 14, 26, 0.92) 76%);
+  background: #090e1a;
   border: 1px solid rgba(56, 189, 248, 0.26);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 

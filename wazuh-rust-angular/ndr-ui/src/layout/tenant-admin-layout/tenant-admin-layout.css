@@ -103,9 +103,9 @@ body:has(.crm-sidebar) .crm-sidebar {
   box-sizing: border-box;
   padding: 12px 10px;
   border-radius: 14px;
-  background: radial-gradient(circle at 50% 35%, rgba(152, 10, 187, 0.18), rgba(8, 6, 12, 0.92) 76%);
+  background: #08060c;
   border: 1px solid rgba(152, 10, 187, 0.38);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 18px rgba(152, 10, 187, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 

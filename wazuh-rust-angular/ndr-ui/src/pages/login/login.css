@@ -647,3 +647,22 @@
   margin: 0 auto 1.25rem;
   display: block;
 }
+
+@media (max-height: 760px) {
+  .login-root { padding: 0.9rem; }
+  .login-shell-card { padding: 20px 22px 18px; border-radius: 22px; }
+  .login-brand-head { gap: 8px; margin-bottom: 14px; }
+  .login-logo-img { padding: 9px 14px; }
+  .login-platform-logo { max-height: 74px; }
+  .login-card { padding: 1.25rem 1.35rem; }
+  .login-card-header { margin-bottom: 1rem; }
+  .login-field { margin-bottom: 0.9rem; }
+  .login-footer { margin-top: 0.85rem; }
+}
+
+@media (max-width: 480px) {
+  .login-root { padding: 0.75rem; }
+  .login-shell-card { padding: 18px 14px; border-radius: 20px; }
+  .login-card { padding: 1.25rem 1rem; border-radius: 14px; }
+  .login-platform-logo { max-height: 72px; }
+}

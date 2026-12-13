@@ -1,28 +1,36 @@
 .topbar {
   display: flex;
-  height: 64px;
+  height: var(--topbar-h, 64px);
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: clamp(12px, 1.5vw, 24px);
   background: rgba(15, 23, 42, 0.85);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 0 24px;
-  transition: background 300ms ease, padding 300ms ease;
+  padding: 0 var(--space-page, 24px);
+  transition: background 300ms ease, padding 300ms ease, height 200ms ease;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
   position: relative;
   z-index: 110;
 }
 
 :host-context(body.has-analyst-sidebar) .topbar {
-  padding-left: 264px !important; /* 240px sidebar width + 24px default padding */
+  padding-left: calc(var(--sidebar-w, 240px) + var(--space-page, 24px)) !important;
 }
 
 :host-context(body:has(.sa-sidebar)) .topbar {
-  padding-left: 244px !important; /* 220px sidebar width + 24px default padding */
+  padding-left: calc(var(--sa-sidebar-w, 220px) + var(--space-page, 24px)) !important;
 }
 
 :host-context(body:has(.crm-sidebar)) .topbar {
-  padding-left: 264px !important; /* 240px sidebar width + 24px default padding */
+  padding-left: calc(var(--sidebar-w, 240px) + var(--space-page, 24px)) !important;
+}
+
+@media (max-width: 768px) {
+  :host-context(body.has-analyst-sidebar) .topbar,
+  :host-context(body:has(.sa-sidebar)) .topbar,
+  :host-context(body:has(.crm-sidebar)) .topbar {
+    padding-left: 14px !important;
+  }
 }
 
 .topbar-left {

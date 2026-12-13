@@ -15,7 +15,7 @@
 
 .sensor-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(clamp(200px, 24vw, 280px), 1fr));
   gap: 1px;
   overflow: hidden;
   margin-bottom: 16px;

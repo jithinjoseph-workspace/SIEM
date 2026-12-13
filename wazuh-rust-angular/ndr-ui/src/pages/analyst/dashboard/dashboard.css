@@ -373,8 +373,8 @@
 
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(clamp(190px, 18vw, 250px), 1fr));
+  gap: var(--gap-grid, 16px);
   margin-bottom: 16px;
 }
 

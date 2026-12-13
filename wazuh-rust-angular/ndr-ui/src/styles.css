@@ -7,12 +7,40 @@
   --font-mono: "JetBrains Mono", monospace;
 }
 
+:root {
+  --sidebar-w: clamp(204px, 15.2vw, 252px);
+  --sa-sidebar-w: clamp(196px, 14.2vw, 236px);
+  --topbar-h: clamp(54px, 3.6vw, 64px);
+  --space-page: clamp(14px, 1.5vw, 26px);
+  --space-card: clamp(14px, 1.35vw, 22px);
+  --gap-grid: clamp(12px, 1.1vw, 18px);
+  --fs-xs: clamp(0.68rem, 0.65rem + 0.15vw, 0.78rem);
+  --fs-sm: clamp(0.76rem, 0.72rem + 0.18vw, 0.88rem);
+  --fs-base: clamp(0.84rem, 0.8rem + 0.2vw, 0.96rem);
+  --fs-lg: clamp(1rem, 0.92rem + 0.35vw, 1.25rem);
+  --fs-xl: clamp(1.25rem, 1.1rem + 0.65vw, 1.75rem);
+  --fs-kpi: clamp(1.35rem, 1.15rem + 0.8vw, 2rem);
+}
+
+@media (max-height: 780px) {
+  :root {
+    --topbar-h: 54px;
+    --space-page: clamp(12px, 1.2vw, 18px);
+    --space-card: clamp(12px, 1.1vw, 16px);
+  }
+}
+
+html {
+  font-size: clamp(13px, 0.62vw + 4px, 18px);
+}
+
 html, body {
   height: 100%;
   margin: 0;
   background-color: var(--color-surface, #0d1117);
   color: var(--color-on-surface-variant, #dfe5fa);
   font-family: var(--font-sans);
+  overflow-x: hidden;
 }
 
 /* Global fix for select dropdown options in dark theme */
@@ -118,6 +146,21 @@ lucide-angular svg {
 /* the ARIA bubble: a little smaller, and readable on its light theme too */
 .bot-bub .rich { font-size: 0.82rem; color: inherit; }
 .theme-light .bot-bub .rich strong, .theme-light .bot-bub .rich .rt-h { color: #1e1b4b; }
+
+/* Global responsive helpers for tables, modals, and chart containers */
+.ui-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 1024px) {
+  :root {
+    --sidebar-w: 210px;
+    --sa-sidebar-w: 204px;
+  }
+}
 .theme-light .bot-bub .rich em { color: #312e81; }
 .theme-light .bot-bub .rich code { background: #ede9fe; color: #5b21b6; }
 .theme-light .bot-bub .rich th { background: #ede9fe; color: #4c1d95; }

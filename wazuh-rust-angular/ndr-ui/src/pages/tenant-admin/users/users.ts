@@ -12,7 +12,7 @@ import {
   UserCircle, ChevronRight, Server, FolderSearch, Bot, Cpu, Plus,
   AlertCircle, XCircle, ChevronDown, Check, RotateCcw,
   Database, ShieldAlert, ScrollText, Zap, Layers, Sparkles, TrendingUp,
-  Bug, FileCheck, Terminal, Eye, EyeOff, Copy
+  Bug, FileCheck, Terminal, Inbox, Eye, EyeOff, Copy
 } from 'lucide-angular';
 import { Api, SensorKey, SensorAssignment } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
@@ -571,6 +571,7 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
       ],
     },
     { key: 'siem-logs',      label: 'SIEM Telemetry Logs',     description: 'Ingested log search & live stream',       icon: ScrollText,  requiredFeatures: ['siem'] },
+    { key: 'siem-collectors', label: 'Log Collectors',         description: 'Collectors and the computers and devices sending logs through them', icon: Inbox, requiredFeatures: ['siem'] },
     {
       key: 'siem-rules',
       label: 'SIEM & Sigma Rules',
@@ -651,7 +652,7 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
         title: 'SIEM · LOGS, DETECTION & AI',
         accent: 'sky',
         keys: hasSiem
-          ? ['siem', 'siem-dashboard', 'siem-alerts', 'siem-logs', 'siem-rules', 'siem-parsers', 'siem-logtest', 'siem-mitre', ...(hasNdr ? [] : ['soar'])]
+          ? ['siem', 'siem-dashboard', 'siem-alerts', 'siem-logs', 'siem-collectors', 'siem-rules', 'siem-parsers', 'siem-logtest', 'siem-mitre', ...(hasNdr ? [] : ['soar'])]
           : [],
       },
       {
@@ -2072,10 +2073,20 @@ export class UsersSection implements OnInit, OnDestroy, AfterViewInit {
     const nums = '23456789';
     const syms = '!@#$%^&*';
     const all = upper + lower + nums + syms;
-    const pick = (src: string) => src[Math.floor(Math.random() * src.length)];
+    // a password: the browser's secure random numbers, never Math.random (values past the last
+    // full multiple are drawn again, so every character is equally likely)
+    const below = (n: number): number => {
+      const v = crypto.getRandomValues(new Uint32Array(1))[0];
+      return v < Math.floor(2 ** 32 / n) * n ? v % n : below(n);
+    };
+    const pick = (src: string) => src[below(src.length)];
     const chars = [pick(upper), pick(lower), pick(nums), pick(syms)];
     for (let i = 0; i < 10; i++) chars.push(pick(all));
-    this.userForm.password = chars.sort(() => Math.random() - 0.5).join('');
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = below(i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    this.userForm.password = chars.join('');
     this.passwordTouched.set(true);
     this.showPassword.set(true);
   }

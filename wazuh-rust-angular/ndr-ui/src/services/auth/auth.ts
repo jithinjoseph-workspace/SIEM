@@ -8,10 +8,9 @@ import { ConfigService } from '../config/config.service';
 import { reportRxjsError } from '../error-reporter/error-reporter';
 
 /** The EDR pages' permissions (siem-api tenancy.rs EDR_PERMISSIONS): `siem-` names kept from when
- *  EDR was part of SIEM; granted by the 'edr' suite, not by 'siem'. */
-export const EDR_PERMISSIONS = ['siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response'];
-/** The agent fleet: SIEM and EDR both put the agent on every PC. */
-export const AGENT_PERMISSIONS = ['siem-agents', 'siem-agent-deploy'];
+ *  EDR was part of SIEM; granted by the 'edr' suite, not by 'siem'. SIEM has collectors
+ *  ('siem-collectors'), not agents on the PCs. */
+export const EDR_PERMISSIONS = ['siem-agents', 'siem-agent-deploy', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response'];
 
 @Injectable({ providedIn: 'root' })
 export class AuthService implements OnDestroy {
@@ -230,7 +229,7 @@ export class AuthService implements OnDestroy {
     // deploying agents is granted on its own, never by a suite
     if (permission !== 'siem-agent-deploy') {
       const edr = EDR_PERMISSIONS.includes(permission);
-      if ((edr || permission === 'siem-agents') && perms.includes('edr')) return true;
+      if (edr && perms.includes('edr')) return true;
       if (!edr && permission.startsWith('siem') && perms.includes('siem')) return true;
     }
     if (permission === 'dashboard' && (perms.includes('dashboard') || user.role === 'analyst')) return true;
@@ -264,6 +263,7 @@ export class AuthService implements OnDestroy {
       ['siem-dashboard', C + '/overview'],
       ['siem-alerts', C + '/alerts'],
       ['siem-logs', C + '/telemetry'],
+      ['siem-collectors', '/analyst/siem-collectors'],
       ['siem-agents', '/analyst/agents'],
       ['siem-vulnerabilities', '/analyst/vulnerabilities'],
       ['siem-mitre', '/analyst/mitre'],
@@ -275,11 +275,15 @@ export class AuthService implements OnDestroy {
       ['siem-parsers', C + '/parsers'],
       ['siem-console', C],
     ];
-    // EDR pages need the EDR licence, the others SIEM (an EDR-only client starts at its agents)
-    const licensed = (perm: string) => EDR_PERMISSIONS.includes(perm) ? this.hasFeature('edr')
-      : AGENT_PERMISSIONS.includes(perm) ? this.hasFeature('siem') || this.hasFeature('edr') : this.hasFeature('siem');
-    const hit = pages.find(([perm]) => licensed(perm) && this.hasPermission(perm));
+    const hit = pages.find(([perm]) => this.licensedFor(perm) && this.hasPermission(perm));
     return hit ? hit[1] : '/analyst/settings';
+  }
+
+  /** Whether the client's licence has the product a page belongs to (EDR pages: EDR, other
+   *  `siem-` pages: SIEM). A page shared by products ('siem-agents|assets'): either. */
+  licensedFor(permission: string): boolean {
+    return permission.split('|').some(p => EDR_PERMISSIONS.includes(p) ? this.hasFeature('edr')
+      : !p.startsWith('siem') || this.hasFeature('siem'));
   }
 
   normalizePermissions(value: unknown): string[] {

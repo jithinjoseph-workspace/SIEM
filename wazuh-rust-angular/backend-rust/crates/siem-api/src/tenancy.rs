@@ -91,7 +91,7 @@ impl AuthCtx {
                     p == perm
                         || p == "all"
                         // deploying agents is granted on its own, never by a suite
-                        || (perm != "siem-agent-deploy" && ((p == "siem" && perm.starts_with("siem") && !edr) || (p == "edr" && (edr || perm == "siem-agents"))))
+                        || (perm != "siem-agent-deploy" && ((p == "siem" && perm.starts_with("siem") && !edr) || (p == "edr" && edr)))
                 })
             })
     }
@@ -590,8 +590,8 @@ pub async fn auth_middleware(
 pub(crate) const NDR_OR_SIEM: &str = "ndr|siem|edr";
 /// The EDR pages' permissions. They keep their `siem-` names from when EDR was part of SIEM, so
 /// the pages already given to users stay given; the `edr` suite grants them, `siem` no longer does.
-/// The agent fleet (`siem-agents`) and deployment belong to both: the agent goes on every PC for either.
-pub(crate) const EDR_PERMISSIONS: [&str; 4] = ["siem-vulnerabilities", "siem-compliance", "siem-fim", "siem-active-response"];
+/// SIEM clients have no agent on their PCs: their page is Collectors (`siem-collectors`).
+pub(crate) const EDR_PERMISSIONS: [&str; 5] = ["siem-agents", "siem-vulnerabilities", "siem-compliance", "siem-fim", "siem-active-response"];
 
 /// The licence module an API belongs to; None = the platform (settings, admin, health, support,
 /// sessions, the platform figures and sensor lists) and SIEM-shaped copies of NDR addresses the
@@ -628,8 +628,8 @@ fn required_module(path: &str) -> Option<&'static str> {
     if SHARED.iter().any(|x| under(x)) {
         return Some(NDR_OR_SIEM);
     }
-    // the agent goes on every PC for SIEM (log collection) and for EDR: the fleet, its groups and
-    // deployment belong to both; the agent's EDR parts (inventory, FIM, configuration checks,
+    // a SIEM client's collectors are agents too, so the agent list, groups and deployment answer
+    // both (who sees what: required_permission, get_agents); the agent's EDR parts (inventory, FIM, configuration checks,
     // rootcheck, vulnerabilities, live response, tamper protection) to EDR
     const AGENT_PREFIXES: [&str; 6] = ["/api/v1/agents", "/api/agents", "/agents", "/api/v1/deploy", "/api/v1/groups", "/api/v1/segments"];
     const EDR_AGENT_PARTS: [&str; 9] = ["fim", "inventory", "live-response", "live", "rootcheck", "sca", "syscollector", "tamper", "vulnerabilities"];
@@ -698,7 +698,8 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         Some("siem-sources")
     } else if starts("/api/soar")
         || starts("/api/blocks")
-        || starts("/api/isolat")
+        || starts("/api/isolate")
+        || starts("/api/isolations")
         || starts("/api/unisolate")
     {
         Some("soar")
@@ -729,8 +730,15 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         Some("alerts|siem-alerts")
     } else if starts("/api/threat-map") {
         Some("alerts")
+    } else if starts("/api/v1/siem/collectors") || starts("/api/v1/siem/collector-images") {
+        Some("siem-collectors")
+    } else if method == Method::GET && (p == "/api/v1/agents" || p == "/api/agents") {
+        // without `siem-agents` the list holds the collectors and their computers only (get_agents)
+        Some("siem-agents|siem-collectors")
     } else if starts("/api/v1/agents")
-        || starts("/api/v1/siem/collector")
+        || starts("/api/v1/risk-fabric")
+        || starts("/api/v1/intent")
+        || starts("/api/v1/deception")
         || starts("/api/agents")
         || p == "/agents"
         || (method == Method::POST && p == "/api/v1/agent/commands")
@@ -1027,8 +1035,24 @@ mod tests {
         assert!(!c.has_permission("siem-fim"), "EDR pages are not in the SIEM suite");
         c.permissions = vec!["edr".into()];
         assert!(c.has_permission("siem-fim") && c.has_permission("siem-agents") && !c.has_permission("siem-alerts"), "the EDR suite");
+        assert!(!c.has_permission("siem-collectors"), "SIEM pages are not in the EDR suite");
+        for (method, path, perm) in [
+            (Method::GET, "/api/v1/siem/collectors", "siem-collectors"),
+            (Method::GET, "/api/v1/siem/collector-images", "siem-collectors"),
+            (Method::GET, "/api/v1/agents", "siem-agents|siem-collectors"),
+            (Method::DELETE, "/api/v1/agents/042", "siem-agents"),
+            (Method::GET, "/api/v1/agents/042/inventory", "siem-agents"),
+            (Method::GET, "/api/v1/risk-fabric/summary", "siem-agents"),
+            (Method::GET, "/api/v1/intent/summary", "siem-agents"),
+            (Method::GET, "/api/v1/deception/assets", "siem-agents"),
+            (Method::POST, "/api/isolate", "soar"),
+            (Method::GET, "/api/isolations", "soar"),
+            (Method::POST, "/api/unisolate", "soar"),
+        ] {
+            assert_eq!(required_permission(&method, path), Some(perm), "{path}");
+        }
         c.permissions = vec!["siem".into()];
-        assert!(c.has_permission("siem-agents"), "SIEM clients manage their agents too");
+        assert!(c.has_permission("siem-collectors") && !c.has_permission("siem-agents"), "SIEM has collectors, EDR the endpoints");
         c.permissions = vec!["edr".into()];
         assert!(
             !c.has_permission("siem-agent-deploy"),

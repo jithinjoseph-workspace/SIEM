@@ -62,8 +62,8 @@ export class Integrations implements OnInit {
   readonly categories = [...new Set(CATALOGUE.map(i => i.category))];
   shown = computed(() => {
     const q = this.q().toLowerCase();
-    // the endpoint agent comes with SIEM (logs) and EDR: without either the client is agentless
-    const agents = this.auth.hasFeature('siem') || this.auth.hasFeature('edr');
+    // the endpoint agent comes with EDR: without it the client is agentless
+    const agents = this.auth.hasFeature('edr');
     return CATALOGUE.filter(i => (agents || i.link !== '/analyst/agents') && (!q || (i.name + ' ' + i.what).toLowerCase().includes(q)));
   });
   inCategory(c: string) { return this.shown().filter(i => i.category === c); }

@@ -34,6 +34,12 @@ pub fn split(id: &str) -> Option<(&str, &str)> {
     id.strip_prefix(COLLECTED_PREFIX)?.split_once('-')
 }
 
+/// Keeps the collectors and their computers: what a SIEM user without the EDR pages sees of the agents.
+pub fn keep_collected(agents: &mut Vec<crate::Agent>) {
+    let ids: std::collections::HashSet<String> = agents.iter().filter_map(|a| split(&a.id).map(|(c, _)| id_key(c))).collect();
+    agents.retain(|a| a.id.starts_with(COLLECTED_PREFIX) || ids.contains(&id_key(&a.id)));
+}
+
 /// A Windows collector's last forwarding state: when it came (ms) and its rows (provigil-agent
 /// `wef_status.rs`: subscription, computer, state, last_error, message, heartbeat).
 pub type WefStatus = (i64, Vec<Value>);
@@ -204,6 +210,20 @@ mod tests {
         assert_eq!((c[1]["kind"].as_str(), c[1]["online"].as_bool()), (Some("linux"), Some(false)));
         assert_eq!(split("fwd-042-pc-1.corp.local"), Some(("042", "pc-1.corp.local")));
         assert_eq!(split("042"), None);
+    }
+
+    #[tokio::test]
+    async fn a_siem_user_sees_collectors_and_their_computers_only() {
+        let state = crate::test_state::state().await;
+        for id in ["042", "fwd-042-pc-1", "001"] {
+            let a = serde_json::from_value(json!({ "id": id, "name": id, "ip": "any", "os": "Windows", "version": "1", "status": "active", "last_keepalive": chrono::Utc::now(), "os_type": "windows", "scan_status": {} })).unwrap();
+            state.agents.write().unwrap().insert(id.into(), a);
+        }
+        let mut list: Vec<_> = state.agents.read().unwrap().values().cloned().collect();
+        keep_collected(&mut list);
+        let mut ids: Vec<_> = list.iter().map(|a| a.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["042", "fwd-042-pc-1"], "no EDR endpoint");
     }
 
     #[test]

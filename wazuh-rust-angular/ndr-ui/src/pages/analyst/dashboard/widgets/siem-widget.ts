@@ -94,7 +94,7 @@ export class SiemOverviewService implements OnDestroy {
         </div>
       }
       @case ('siem.kpi-active-agents') {
-        <div class="siem-card siem-kpi" role="button" tabindex="0" (click)="go('/analyst/agents')" (keydown.enter)="go('/analyst/agents')">
+        <div class="siem-card siem-kpi" role="button" tabindex="0" (click)="go('/analyst/siem-collectors')" (keydown.enter)="go('/analyst/siem-collectors')">
           <div class="kpi-head">
             <span class="kpi-title">ACTIVE AGENT FLEET</span>
             <span class="kpi-chip emerald">FLEET</span>
@@ -118,7 +118,7 @@ export class SiemOverviewService implements OnDestroy {
           <app-cyber-threat-globe
             [agents]="siemData.agents()"
             [alerts]="siemData.alerts()"
-            (inspectAgent)="go('/analyst/agents')"
+            (inspectAgent)="go('/analyst/siem-collectors')"
           ></app-cyber-threat-globe>
         </div>
       }

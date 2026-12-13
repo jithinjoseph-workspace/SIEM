@@ -4,6 +4,9 @@ import { Router } from '@angular/router';
 import { AuthService } from './auth';
 import { catchError, map, of } from 'rxjs';
 
+/** The page is given to the user and its product (SIEM, EDR) is in the client's licence. */
+const allowed = (auth: AuthService, permission: string) => auth.hasPermission(permission) && auth.licensedFor(permission);
+
 export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: RouterStateSnapshot) => {
   const auth = inject(AuthService);
   const router = inject(Router);
@@ -32,7 +35,7 @@ export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: R
       router.navigate([auth.getDefaultRoute()]);
       return false;
     }
-    if (requiredPermission && requiredPermission !== 'ai-report' && !auth.hasPermission(requiredPermission)) {
+    if (requiredPermission && requiredPermission !== 'ai-report' && !allowed(auth, requiredPermission)) {
       router.navigate([auth.getDefaultRoute()]);
       return false;
     }
@@ -49,7 +52,7 @@ export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: R
       const requiredRole = route.data?.['role'];
       const requiredPermission = route.data?.['permission'];
       if (!requiredRole) {
-        if (requiredPermission && !auth.hasPermission(requiredPermission)) {
+        if (requiredPermission && !allowed(auth, requiredPermission)) {
           router.navigate([auth.getDefaultRoute()]);
           return false;
         }
@@ -68,7 +71,7 @@ export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: R
       }
 
       // Automatically grant ai-report to any analyst, bypassing legacy missing DB permissions
-      if (requiredPermission && requiredPermission !== 'ai-report' && !auth.hasPermission(requiredPermission)) {
+      if (requiredPermission && requiredPermission !== 'ai-report' && !allowed(auth, requiredPermission)) {
         router.navigate([auth.getDefaultRoute()]);
         return false;
       }

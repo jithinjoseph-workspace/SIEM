@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { HttpClient } from '@angular/common/http';
+import { AuthService } from '../../services/auth/auth';
 import { SiemService } from './core/services/siem.service';
 import { SiemService as TenantSiemService } from '../../services/siem/siem.service';
 import { Agent, Alert, RawEvent, Rule, SiemStats, AiAnalysisResponse, AiAnalysisRequest, AiChatMessage, ProcessNode } from './core/models/siem.models';
@@ -31,6 +32,7 @@ export class SiemConsole implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private auth = inject(AuthService);
   private reports = inject(TenantSiemService);
   reportBusy = signal(false);
   /** Opened as a single ndr-ui page (route data `tab`): no banner, no tab bar. */
@@ -423,9 +425,10 @@ export class SiemConsole implements OnInit, OnDestroy {
     });
   }
 
-  /** A host on the globe: its page in the Agent Fleet. */
+  /** A host on the globe: its page in the Agent Fleet (EDR), else the collectors. */
   onGlobeInspect(agentId: string) {
-    this.router.navigate(['/analyst/agents'], { queryParams: { agent: agentId } });
+    if (this.auth.hasPermission('siem-agents') && this.auth.licensedFor('siem-agents')) this.router.navigate(['/analyst/agents'], { queryParams: { agent: agentId } });
+    else this.router.navigate(['/analyst/siem-collectors']);
   }
 
   /** `extra`: the action's own fields (kill_process: pid + image, quarantine_file: path). */

@@ -145,7 +145,7 @@ export class Sidebar implements OnInit, OnDestroy {
       { label: 'Alerts',              route: '/analyst/siem-classic/console/alerts',    icon: Bell,        permission: 'siem-alerts' },
       { label: 'Alert Triage',        route: '/analyst/siem-triage',                    icon: ListFilter,  permission: 'siem-alerts' },
       { label: 'Telemetry',           route: '/analyst/siem-classic/console/telemetry', icon: ScrollText,  permission: 'siem-logs' },
-      { label: 'Collectors',          route: '/analyst/siem-collectors',                icon: Inbox,       permission: 'siem-agents' },
+      { label: 'Collectors',          route: '/analyst/siem-collectors',                icon: Inbox,       permission: 'siem-collectors' },
     ]);
     const investigateItems = siemGroup([
       { label: 'AI Copilot',          route: '/analyst/siem-copilot',     icon: Bot,         permission: 'siem-alerts' },
@@ -175,11 +175,8 @@ export class Sidebar implements OnInit, OnDestroy {
       { label: 'AI Oversight',        route: '/analyst/siem-ai-oversight',  icon: Scale,     permission: 'siem-alerts' },
     ]).filter(() => aiOn);
 
-    // the agent fleet: in EDR with EDR, else in SIEM (the agent then only collects logs)
-    const fleet: NavItem = { label: 'Agent Fleet', route: '/analyst/agents', icon: Server, permission: 'siem-agents' };
-    if (!hasEdr) monitorItems.push(...siemGroup([fleet]));
     const endpointItems = edrGroup([
-      fleet,
+      { label: 'Agent Fleet',         route: '/analyst/agents',          icon: Server,      permission: 'siem-agents' },
       { label: 'Asset Coverage',      route: '/analyst/siem-coverage',   icon: Monitor,     permission: 'siem-agents' },
       { label: 'Vulnerabilities',     route: '/analyst/vulnerabilities', icon: Bug,         permission: 'siem-vulnerabilities' },
     ]);

@@ -2308,6 +2308,10 @@ async fn get_agents(
         }
     }
     let mut list = scoped_agents(&state, &ctx);
+    if !ctx.has_permission("siem-agents") {
+        // SIEM without EDR pages: the collectors and what they collect, not the EDR endpoints
+        collectors::keep_collected(&mut list);
+    }
     list.sort_by(|a, b| a.id.cmp(&b.id));
     Json(list)
 }

@@ -118,9 +118,8 @@
       </div>
       <div class="modal-body">
         <div class="setup-section-label">Hosts (Windows, Linux, macOS)</div>
-        <p class="muted">Install the ProVigil agent: it sends the host's event logs, file integrity, inventory and SCA results.
-          Use <a routerLink="/analyst/agents" (click)="closeModal()">Agent Fleet → Deploy New Agent</a> (needs the Deploy Agents permission) or ask your tenant admin
-          (<a routerLink="/tenant-admin/agent-deployment" (click)="closeModal()">Agent Deployment</a>).</p>
+        <p class="muted">Hosts forward their logs to a ProVigil collector, with nothing installed on them. The tenant admin sets the collector up under
+          <a routerLink="/tenant-admin/agent-deployment" (click)="closeModal()">Agent Deployment</a>.</p>
         <div class="setup-section-label">Firewalls, switches, appliances</div>
         <p class="muted">Register the device under <a routerLink="/tenant-admin/syslog-devices" (click)="closeModal()">Syslog Devices</a> (tenant admin):
           it gets the port to send to and, for TLS, a client certificate, so its logs land in your tenant.</p>

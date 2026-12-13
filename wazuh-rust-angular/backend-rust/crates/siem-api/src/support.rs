@@ -17,7 +17,7 @@ static SCHEMA_READY: OnceCell<()> = OnceCell::const_new();
 const SELECT: &str = "SELECT id, tenant_id, sender_username, sender_role, subject, category, message, \
     status, admin_reply, replied_by, forwarded, forwarded_by, deleted, \
     priority, context_ref, assigned_to, resolved_by, reply_count, \
-    toString(created_at) AS created_at, toString(updated_at) AS updated_at, \
+    toString(created_at) AS created_at, toString(activity_at) AS updated_at, \
     if(isNull(replied_at), '', toString(assumeNotNull(replied_at))) AS replied_at, \
     if(isNull(forwarded_at), '', toString(assumeNotNull(forwarded_at))) AS forwarded_at \
     FROM ndr.support_messages FINAL";
@@ -134,8 +134,9 @@ fn normalize_status(raw: &str) -> Option<&'static str> {
 }
 
 async fn ensure_schema(state: &AppState) {
-    let _ = SCHEMA_READY
-        .get_or_init(|| async {
+    // a failed start is tried again on the next request
+    let ready = SCHEMA_READY
+        .get_or_try_init(|| async {
             let db = state.db.root();
             let ddls = [
                 "ALTER TABLE ndr.support_messages ADD COLUMN IF NOT EXISTS priority String DEFAULT 'normal'",
@@ -143,6 +144,8 @@ async fn ensure_schema(state: &AppState) {
                 "ALTER TABLE ndr.support_messages ADD COLUMN IF NOT EXISTS assigned_to String DEFAULT ''",
                 "ALTER TABLE ndr.support_messages ADD COLUMN IF NOT EXISTS resolved_by String DEFAULT ''",
                 "ALTER TABLE ndr.support_messages ADD COLUMN IF NOT EXISTS reply_count UInt32 DEFAULT 0",
+                // updated_at is the table's version column, which ClickHouse never lets an UPDATE change
+                "ALTER TABLE ndr.support_messages ADD COLUMN IF NOT EXISTS activity_at DateTime DEFAULT updated_at",
                 "CREATE TABLE IF NOT EXISTS ndr.support_replies (
                     id String,
                     ticket_id String,
@@ -156,10 +159,17 @@ async fn ensure_schema(state: &AppState) {
                 ORDER BY (ticket_id, created_at, id)",
             ];
             for sql in ddls {
-                let _ = tokio::time::timeout(TIMEOUT, db.query(sql).execute()).await;
+                tokio::time::timeout(TIMEOUT, db.query(&provigil_common::ddl::on_cluster(sql)).execute())
+                    .await
+                    .map_err(|_| "timed out".to_string())?
+                    .map_err(|e| e.to_string())?;
             }
+            Ok::<(), String>(())
         })
         .await;
+    if let Err(e) = ready {
+        tracing::warn!("support tables: {e}");
+    }
 }
 
 /// `GET /api/support/messages`
@@ -167,11 +177,11 @@ pub async fn list(State(state): State<AppState>, Extension(ctx): Extension<AuthC
     ensure_schema(&state).await;
     let db = state.db.root();
     let q = if is_super(&ctx) {
-        db.query(&format!("{SELECT} WHERE deleted = 0 AND (forwarded = 1 OR tenant_id = 'default') ORDER BY updated_at DESC"))
+        db.query(&format!("{SELECT} WHERE deleted = 0 AND (forwarded = 1 OR tenant_id = 'default') ORDER BY activity_at DESC"))
     } else if ctx.role == "tenant_admin" {
-        db.query(&format!("{SELECT} WHERE tenant_id = ? AND deleted = 0 ORDER BY updated_at DESC")).bind(&ctx.tenant_id)
+        db.query(&format!("{SELECT} WHERE tenant_id = ? AND deleted = 0 ORDER BY activity_at DESC")).bind(&ctx.tenant_id)
     } else {
-        db.query(&format!("{SELECT} WHERE tenant_id = ? AND sender_username = ? AND deleted = 0 ORDER BY updated_at DESC"))
+        db.query(&format!("{SELECT} WHERE tenant_id = ? AND sender_username = ? AND deleted = 0 ORDER BY activity_at DESC"))
             .bind(&ctx.tenant_id)
             .bind(&ctx.username)
     };
@@ -340,7 +350,7 @@ pub async fn review(State(state): State<AppState>, Extension(ctx): Extension<Aut
     if !can_manage(&ctx, &tenant, fwd) {
         return error("Forbidden");
     }
-    match mutate(&state, "ALTER TABLE ndr.support_messages UPDATE status = 'reviewed', updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1", &[&utc_now(), &id], "review").await {
+    match mutate(&state, "ALTER TABLE ndr.support_messages UPDATE status = 'reviewed', activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1", &[&utc_now(), &id], "review").await {
         Ok(()) => Json(json!({ "status": "ok", "message": "Support request marked reviewed" })),
         Err(e) => e,
     }
@@ -388,7 +398,7 @@ pub async fn reply(State(state): State<AppState>, Extension(ctx): Extension<Auth
     let update_res = if is_internal == 1 {
         mutate(
             &state,
-            "ALTER TABLE ndr.support_messages UPDATE reply_count = reply_count + 1, updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
+            "ALTER TABLE ndr.support_messages UPDATE reply_count = reply_count + 1, activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
             &[&now, &id],
             "reply",
         )
@@ -396,7 +406,7 @@ pub async fn reply(State(state): State<AppState>, Extension(ctx): Extension<Auth
     } else if manager {
         mutate(
             &state,
-            "ALTER TABLE ndr.support_messages UPDATE admin_reply = ?, replied_by = ?, replied_at = toDateTime(?, 'UTC'), status = 'replied', reply_count = reply_count + 1, updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
+            "ALTER TABLE ndr.support_messages UPDATE admin_reply = ?, replied_by = ?, replied_at = toDateTime(?, 'UTC'), status = 'replied', reply_count = reply_count + 1, activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
             &[text, &ctx.username, &now, &now, &id],
             "reply",
         )
@@ -404,7 +414,7 @@ pub async fn reply(State(state): State<AppState>, Extension(ctx): Extension<Auth
     } else {
         mutate(
             &state,
-            "ALTER TABLE ndr.support_messages UPDATE status = 'open', reply_count = reply_count + 1, updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
+            "ALTER TABLE ndr.support_messages UPDATE status = 'open', reply_count = reply_count + 1, activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
             &[&now, &id],
             "reply",
         )
@@ -441,7 +451,7 @@ pub async fn update_status(State(state): State<AppState>, Extension(ctx): Extens
         let resolved_by = if status == "resolved" || status == "closed" { ctx.username.as_str() } else { "" };
         if let Err(e) = mutate(
             &state,
-            "ALTER TABLE ndr.support_messages UPDATE status = ?, resolved_by = ?, updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
+            "ALTER TABLE ndr.support_messages UPDATE status = ?, resolved_by = ?, activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
             &[status, resolved_by, &now, &id],
             "status",
         )
@@ -456,7 +466,7 @@ pub async fn update_status(State(state): State<AppState>, Extension(ctx): Extens
             let prio = normalize_priority(raw_prio);
             if let Err(e) = mutate(
                 &state,
-                "ALTER TABLE ndr.support_messages UPDATE priority = ?, updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
+                "ALTER TABLE ndr.support_messages UPDATE priority = ?, activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
                 &[prio, &now, &id],
                 "priority",
             )
@@ -470,7 +480,7 @@ pub async fn update_status(State(state): State<AppState>, Extension(ctx): Extens
             if assigned.len() <= 100 {
                 if let Err(e) = mutate(
                     &state,
-                    "ALTER TABLE ndr.support_messages UPDATE assigned_to = ?, updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
+                    "ALTER TABLE ndr.support_messages UPDATE assigned_to = ?, activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1",
                     &[assigned, &now, &id],
                     "assign",
                 )
@@ -515,7 +525,7 @@ pub async fn forward(State(state): State<AppState>, Extension(ctx): Extension<Au
                 .await;
         }
     }
-    let sql = "ALTER TABLE ndr.support_messages UPDATE forwarded = 1, forwarded_by = ?, forwarded_at = toDateTime(?, 'UTC'), status = 'forwarded', updated_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1";
+    let sql = "ALTER TABLE ndr.support_messages UPDATE forwarded = 1, forwarded_by = ?, forwarded_at = toDateTime(?, 'UTC'), status = 'forwarded', activity_at = toDateTime(?, 'UTC') WHERE id = ? SETTINGS mutations_sync=1";
     match mutate(&state, sql, &[&ctx.username, &now, &now, &id], "forward").await {
         Ok(()) => Json(json!({ "status": "ok", "message": "Support request forwarded to super admin" })),
         Err(e) => e,
@@ -560,5 +570,44 @@ mod tests {
     fn requester_can_view_own_ticket() {
         assert!(can_view(&ctx("analyst", "acm"), "acm", "u", 0));
         assert!(!can_view(&ctx("analyst", "acm"), "acm", "other", 0));
+    }
+
+    /// Every step of a request against real tables (a throwaway ClickHouse: PV_BENCH_CLICKHOUSE).
+    #[tokio::test]
+    #[ignore]
+    async fn a_request_from_question_to_resolved() {
+        let state = crate::test_state::state().await;
+        // as ndr/config/clickhouse/init.sql makes it: updated_at is the version column
+        for sql in ["CREATE DATABASE IF NOT EXISTS ndr", "CREATE TABLE IF NOT EXISTS ndr.support_messages (id String DEFAULT toString(generateUUIDv4()), tenant_id String, sender_username String, sender_role String, subject String, category String DEFAULT 'General', message String, status String DEFAULT 'open', admin_reply String DEFAULT '', replied_by String DEFAULT '', forwarded UInt8 DEFAULT 0, forwarded_by String DEFAULT '', deleted UInt8 DEFAULT 0, created_at DateTime DEFAULT now(), updated_at DateTime DEFAULT now(), replied_at Nullable(DateTime), forwarded_at Nullable(DateTime)) ENGINE = ReplacingMergeTree(updated_at) ORDER BY id"] {
+            state.db.root().query(sql).execute().await.unwrap();
+        }
+        let t = format!("supporttest{}", std::process::id());
+        let who = |role: &str, name: &str| Extension(AuthCtx { username: name.into(), ..ctx(role, &t) });
+        let st = || State(state.clone());
+        let (ann, boss) = (|| who("analyst", "ann"), || who("tenant_admin", "boss"));
+        let made = create(st(), ann(), Json(json!({ "subject": "s", "message": "m", "priority": "high" }))).await.0;
+        let id = made["id"].as_str().expect(&made.to_string()).to_string();
+        let id_path = || Path(id.clone());
+        let mut steps = vec![
+            review(st(), boss(), id_path()).await.0,
+            reply(st(), boss(), id_path(), Json(json!({ "reply": "note", "is_internal": true }))).await.0,
+            reply(st(), boss(), id_path(), Json(json!({ "reply": "answer" }))).await.0,
+            reply(st(), ann(), id_path(), Json(json!({ "reply": "thanks" }))).await.0,
+            forward(st(), boss(), id_path(), Some(Json(json!({ "note": "please look" })))).await.0,
+            update_status(st(), boss(), id_path(), Json(json!({ "status": "resolved", "priority": "low", "assigned_to": "boss" }))).await.0,
+        ];
+        let seen = list(st(), ann()).await.0;
+        let for_ann = thread(st(), ann(), id_path()).await.0;
+        let for_boss = thread(st(), boss(), id_path()).await.0;
+        let other = thread(st(), who("analyst", "eve"), id_path()).await.0;
+        steps.push(delete(st(), boss(), id_path()).await.0);
+        for s in &steps {
+            assert_eq!(s["status"], "ok", "{s}");
+        }
+        let m = &seen["messages"][0];
+        assert_eq!((&m["status"], &m["priority"], &m["reply_count"], &m["admin_reply"]), (&json!("resolved"), &json!("low"), &json!(3), &json!("answer")), "{seen}");
+        assert_eq!(for_ann["replies"].as_array().unwrap().len(), 2, "internal notes stay with the admins");
+        assert_eq!(for_boss["replies"].as_array().unwrap().len(), 4);
+        assert_eq!(other["status"], "error");
     }
 }

@@ -8,7 +8,7 @@ import {
   LucideAngularModule,
   Users, Globe, Activity, User, Settings, HelpCircle,
   Building2, ArrowUpCircle, RefreshCw, Loader, ShieldCheck, X, Radio, Gauge,
-  ChevronDown, Cpu, Sliders, Share2, Scale, Server, Ban,
+  ChevronDown, Cpu, Sliders, Share2, Scale, Server, Ban, LayoutDashboard,
 } from 'lucide-angular';
 import { Api } from '../../services/api/api';
 import { AuthService } from '../../services/auth/auth';
@@ -30,7 +30,8 @@ import { reportRxjsError } from '../../services/error-reporter/error-reporter';
   ],
 })
 export class TenantAdminLayout implements OnInit {
-  UsersIcon         = Users;
+  UsersIcon           = Users;
+  LayoutDashboardIcon = LayoutDashboard;
   GlobeIcon         = Globe;
   ActivityIcon      = Activity;
   UserIcon          = User;

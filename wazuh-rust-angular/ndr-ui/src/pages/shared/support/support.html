@@ -1,300 +1,411 @@
-<section class="support-shell">
+<section class="sup-shell">
 
-  <!-- ── PAGE HEADER ─────────────────────────────────── -->
-  <div class="support-header">
-    <div class="header-left">
-      <div class="eyebrow">
-        <span class="eyebrow-dot"></span>
-        Support Center
+  <!-- ── PAGE HEADER ── -->
+  <header class="sup-header">
+    <div class="sup-header-left">
+      <div class="sup-eyebrow">
+        <span class="sup-eyebrow-bar"></span>
+        <span>Support Center</span>
       </div>
       <h2>{{ pageTitle }}</h2>
       <p>{{ pageDescription }}</p>
     </div>
 
-    <button type="button" class="refresh-btn" (click)="loadSupportMessages()" [disabled]="loading">
-      <lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.spin]="loading"></lucide-icon>
-      {{ loading ? 'Refreshing...' : 'Refresh' }}
+    <div class="sup-header-actions">
+      <button type="button" class="sup-btn-secondary" (click)="loadSupportMessages()" [disabled]="loading">
+        <lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.spin]="loading"></lucide-icon>
+        <span>{{ loading ? 'Refreshing…' : 'Refresh' }}</span>
+      </button>
+      <button *ngIf="canSubmitRequest" type="button" class="sup-btn-primary" (click)="openCreateModal()">
+        <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
+        <span>{{ isTenantAdmin ? 'New Platform Ticket' : 'New Ticket' }}</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ── KPI QUICK-FILTER STRIP ── -->
+  <div class="sup-kpi-strip">
+    <button type="button" class="sup-kpi-card" [class.active]="statusFilter === 'all' && priorityFilter === 'all'"
+            (click)="statusFilter = 'all'; priorityFilter = 'all'">
+      <div class="sup-kpi-meta">
+        <span>Total Tickets</span>
+        <strong>{{ messages.length }}</strong>
+      </div>
+      <div class="sup-kpi-icon orchid">
+        <lucide-icon [name]="MessageIcon" class="w-4 h-4"></lucide-icon>
+      </div>
+    </button>
+
+    <button type="button" class="sup-kpi-card" [class.active]="statusFilter === 'open'"
+            (click)="statusFilter = 'open'; priorityFilter = 'all'">
+      <div class="sup-kpi-meta">
+        <span>Open / Escalated</span>
+        <strong class="c-amber">{{ openCount }}</strong>
+      </div>
+      <div class="sup-kpi-icon amber">
+        <lucide-icon [name]="InboxIcon" class="w-4 h-4"></lucide-icon>
+      </div>
+    </button>
+
+    <button type="button" class="sup-kpi-card" [class.active]="priorityFilter === 'urgent'"
+            (click)="priorityFilter = priorityFilter === 'urgent' ? 'all' : 'urgent'; statusFilter = 'all'">
+      <div class="sup-kpi-meta">
+        <span>High / Urgent</span>
+        <strong class="c-rose">{{ urgentCount }}</strong>
+      </div>
+      <div class="sup-kpi-icon rose">
+        <lucide-icon [name]="AlertIcon" class="w-4 h-4"></lucide-icon>
+      </div>
+    </button>
+
+    <button type="button" class="sup-kpi-card" [class.active]="statusFilter === 'resolved'"
+            (click)="statusFilter = 'resolved'; priorityFilter = 'all'">
+      <div class="sup-kpi-meta">
+        <span>Resolved</span>
+        <strong class="c-teal">{{ resolvedCount }}</strong>
+      </div>
+      <div class="sup-kpi-icon teal">
+        <lucide-icon [name]="CheckIcon" class="w-4 h-4"></lucide-icon>
+      </div>
     </button>
   </div>
 
-  <!-- ── STATS STRIP ──────────────────────────────────── -->
-  <div class="stats-strip">
-    <div class="stat-card">
-      <div class="stat-icon total">
-        <lucide-icon [name]="MessageIcon" class="w-4 h-4"></lucide-icon>
-      </div>
-      <div class="stat-body">
-        <span class="stat-label">Total Messages</span>
-        <strong class="stat-value">{{ messages.length }}</strong>
-      </div>
-    </div>
-
-    <div class="stat-card">
-      <div class="stat-icon open">
-        <lucide-icon [name]="InboxIcon" class="w-4 h-4"></lucide-icon>
-      </div>
-      <div class="stat-body">
-        <span class="stat-label">Open</span>
-        <strong class="stat-value">{{ openCount }}</strong>
-      </div>
-    </div>
-
-    <div class="stat-card">
-      <div class="stat-icon forwarded">
-        <lucide-icon [name]="ForwardIcon" class="w-4 h-4"></lucide-icon>
-      </div>
-      <div class="stat-body">
-        <span class="stat-label">{{ isSuperAdmin ? 'Escalated' : 'Forwarded' }}</span>
-        <strong class="stat-value">{{ forwardedCount }}</strong>
-      </div>
-    </div>
-  </div>
-
-  <!-- ── INLINE ALERTS ────────────────────────────────── -->
-  <div *ngIf="actionMessage" class="alert alert-success">
+  <!-- ── ALERTS ── -->
+  <div *ngIf="actionMessage" class="sup-alert success">
     <lucide-icon [name]="CheckIcon" class="w-4 h-4"></lucide-icon>
-    {{ actionMessage }}
+    <span>{{ actionMessage }}</span>
   </div>
-  <div *ngIf="error" class="alert alert-error">
-    {{ error }}
+  <div *ngIf="error" class="sup-alert error">
+    <lucide-icon [name]="AlertIcon" class="w-4 h-4"></lucide-icon>
+    <span>{{ error }}</span>
   </div>
 
-  <!-- ── SEND REQUEST PANEL ───────────────────────────── -->
-  <section *ngIf="canSubmitRequest" class="panel request-panel">
-    <div class="panel-head">
-      <div class="panel-icon-wrap primary-icon">
-        <lucide-icon [name]="SendIcon" class="w-5 h-5"></lucide-icon>
-      </div>
-      <div>
-        <h3>Send a Support Request</h3>
-        <p>Describe your issue and your tenant admin will respond shortly.</p>
-      </div>
+  <!-- ── FILTER TOOLBAR ── -->
+  <div class="sup-toolbar">
+    <div class="sup-search-wrap">
+      <lucide-icon [name]="SearchIcon" class="sup-search-icon w-4 h-4"></lucide-icon>
+      <input type="text"
+             class="sup-search-input"
+             [(ngModel)]="searchQuery"
+             placeholder="Search by subject, message, user, category, or context…" />
     </div>
 
-    <form class="request-form" (ngSubmit)="submitSupportRequest()">
-      <div class="form-row">
-        <label class="form-field">
-          <span class="field-label">Subject</span>
-          <input
-            name="subject"
-            [(ngModel)]="subject"
-            placeholder="What do you need help with?"
-            maxlength="140"
-          />
-        </label>
+    <div class="sup-filter-pills">
+      <button type="button" class="sup-pill-btn" [class.active]="statusFilter === 'all'" (click)="statusFilter = 'all'">All</button>
+      <button type="button" class="sup-pill-btn" [class.active]="statusFilter === 'open'" (click)="statusFilter = 'open'">Open</button>
+      <button type="button" class="sup-pill-btn" [class.active]="statusFilter === 'in_progress'" (click)="statusFilter = 'in_progress'">In Progress</button>
+      <button type="button" class="sup-pill-btn" [class.active]="statusFilter === 'replied'" (click)="statusFilter = 'replied'">Replied</button>
+      <button type="button" class="sup-pill-btn" [class.active]="statusFilter === 'resolved'" (click)="statusFilter = 'resolved'">Resolved</button>
+    </div>
 
-        <label class="form-field">
-          <span class="field-label">Category</span>
-          <select name="category" [(ngModel)]="category">
-            <option *ngFor="let option of categories" [value]="option">{{ option }}</option>
-          </select>
-        </label>
+    <select class="sup-select-sm" [(ngModel)]="priorityFilter" aria-label="Priority filter">
+      <option value="all">All Priorities</option>
+      <option value="urgent">Urgent</option>
+      <option value="high">High</option>
+      <option value="normal">Normal</option>
+      <option value="low">Low</option>
+    </select>
+
+    <select *ngIf="isSuperAdmin && availableTenants.length > 1" class="sup-select-sm" [(ngModel)]="tenantFilter" aria-label="Tenant filter">
+      <option value="all">All Tenants</option>
+      <option *ngFor="let t of availableTenants" [value]="t">{{ t }}</option>
+    </select>
+  </div>
+
+  <!-- ── SPLIT-PANE TICKET WORKSPACE ── -->
+  <div class="sup-workspace" *ngIf="!loading || messages.length > 0">
+
+    <!-- LEFT: TICKET QUEUE -->
+    <aside class="sup-queue-pane">
+      <div class="sup-queue-head">
+        <span>{{ isManager ? 'Ticket Queue' : 'My Tickets' }}</span>
+        <span class="sup-count-badge">{{ filteredMessages.length }}</span>
       </div>
 
-      <label class="form-field">
-        <span class="field-label">Message</span>
-        <textarea
-          name="message"
-          [(ngModel)]="message"
-          placeholder="Describe the issue, request, or support needed in detail."
-          rows="5"
-        ></textarea>
-      </label>
+      <div *ngIf="!filteredMessages.length" class="sup-empty-mini">
+        <lucide-icon [name]="InboxIcon" class="w-6 h-6"></lucide-icon>
+        <strong>No matching tickets</strong>
+        <p>{{ canSubmitRequest ? 'Create a new ticket or clear your filters.' : 'Escalated or tenant tickets will appear here.' }}</p>
+      </div>
 
-      <div class="form-actions">
-        <button
-          type="submit"
-          class="btn btn-primary"
-          [disabled]="busyAction?.id === 'new' || !subject.trim() || !message.trim()"
-        >
-          <lucide-icon [name]="SendIcon" class="w-4 h-4"></lucide-icon>
-          {{ busyAction?.id === 'new' ? 'Sending...' : 'Send Request' }}
+      <div class="sup-queue-list" *ngIf="filteredMessages.length > 0">
+        <button *ngFor="let item of filteredMessages; trackBy: trackMessage"
+                type="button"
+                class="sup-queue-item"
+                [class.selected]="selectedMessage?.id === item.id"
+                [attr.data-priority]="item.priority || 'normal'"
+                (click)="selectMessage(item)">
+          <div class="sup-qi-top">
+            <span class="sup-prio-dot" [attr.data-priority]="item.priority || 'normal'"></span>
+            <span class="sup-qi-subject">{{ item.subject }}</span>
+            <span class="sup-qi-time">{{ item.relativeTimeText }}</span>
+          </div>
+          <p class="sup-qi-snippet">{{ item.message }}</p>
+          <div class="sup-qi-meta">
+            <span class="sup-chip-cat">{{ item.category }}</span>
+            <span class="sup-chip-status" [attr.data-status]="item.status">{{ item.statusLabelText }}</span>
+            <span *ngIf="item.forwarded" class="sup-chip-fwd">Escalated</span>
+            <span *ngIf="isSuperAdmin && item.tenant_id" class="sup-chip-tenant">{{ item.tenant_id }}</span>
+            <span class="sup-qi-replies" *ngIf="(item.reply_count || 0) > 0 || item.admin_reply">
+              <lucide-icon [name]="MessageIcon" class="w-3 h-3"></lucide-icon>
+              {{ item.reply_count || 1 }}
+            </span>
+          </div>
         </button>
       </div>
-    </form>
-  </section>
+    </aside>
 
-  <!-- ── INBOX / MY REQUESTS ──────────────────────────── -->
-  <section class="panel inbox-panel">
-    <div class="panel-head split-head">
-      <div class="panel-head-left">
-        <div class="panel-icon-wrap secondary-icon">
-          <lucide-icon [name]="isManager ? ShieldIcon : InboxIcon" class="w-5 h-5"></lucide-icon>
+    <!-- RIGHT: TICKET DETAIL & CONVERSATION THREAD -->
+    <main class="sup-detail-pane">
+      <div *ngIf="!selectedMessage" class="sup-empty-detail">
+        <div class="sup-empty-icon">
+          <lucide-icon [name]="MessageIcon" class="w-7 h-7"></lucide-icon>
         </div>
-        <div>
-          <h3>{{ isManager ? 'Support Inbox' : 'My Requests' }}</h3>
-          <p>
-            {{
-              isManager
-                ? 'Handle messages in order, reply when needed, and escalate only important requests.'
-                : 'Track your submitted requests and admin replies.'
-            }}
-          </p>
-        </div>
+        <h3>Select a ticket to view</h3>
+        <p>{{ canSubmitRequest ? 'Pick a ticket from the left or open a new support request.' : 'Pick a ticket from the queue to triage, reply, or escalate.' }}</p>
+        <button *ngIf="canSubmitRequest" type="button" class="sup-btn-primary" (click)="openCreateModal()">
+          <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
+          <span>Create Ticket</span>
+        </button>
       </div>
-    </div>
 
-    <!-- Loading -->
-    <div *ngIf="loading" class="empty-state">
-      <div class="empty-icon">
-        <lucide-icon [name]="RefreshIcon" class="w-6 h-6 spin"></lucide-icon>
-      </div>
-      <strong>Loading support messages...</strong>
-      <p>Fetching the latest saved requests.</p>
-    </div>
-
-    <!-- Empty -->
-    <div *ngIf="!loading && !messages.length" class="empty-state">
-      <div class="empty-icon">
-        <lucide-icon [name]="InboxIcon" class="w-6 h-6"></lucide-icon>
-      </div>
-      <strong>No support messages yet.</strong>
-      <p>{{ canSubmitRequest ? 'Send a request above when you need help.' : 'New tenant requests will appear here.' }}</p>
-    </div>
-
-    <!-- Message List -->
-    <div *ngIf="!loading && messages.length" class="message-list">
-      <article *ngFor="let item of messages; trackBy: trackMessage" class="message-card">
-
-        <!-- Card Header -->
-        <div class="card-header">
-          <div class="card-title-group">
-            <div class="msg-icon">
-              <lucide-icon [name]="MessageIcon" class="w-4 h-4"></lucide-icon>
+      <ng-container *ngIf="selectedMessage as item">
+        <!-- Detail Header -->
+        <div class="sup-detail-head">
+          <div class="sup-dh-left">
+            <div class="sup-dh-badges">
+              <span class="sup-chip-status lg" [attr.data-status]="item.status">{{ item.statusLabelText }}</span>
+              <span class="sup-chip-prio" [attr.data-priority]="item.priority || 'normal'">{{ item.priorityLabelText }}</span>
+              <span class="sup-chip-cat">{{ item.category }}</span>
+              <span *ngIf="item.tenant_id" class="sup-chip-tenant">{{ item.tenant_id }}</span>
+              <span *ngIf="item.forwarded" class="sup-chip-fwd">Forwarded by {{ item.forwarded_by || 'tenant_admin' }}</span>
             </div>
-            <div class="card-title-text">
-              <h4>{{ item.subject }}</h4>
-              <div class="card-meta">
-                <span class="meta-tag">{{ item.category }}</span>
-                <span class="meta-sep">·</span>
-                <span>{{ item.sender_username }}</span>
-                <span class="meta-sep">·</span>
-                <span class="meta-role">{{ item.sender_role }}</span>
-              </div>
+            <h3>{{ item.subject }}</h3>
+            <div class="sup-dh-sub">
+              <span>Opened by <strong>{{ item.sender_username }}</strong> ({{ item.sender_role }})</span>
+              <span>·</span>
+              <span>Created {{ item.formattedCreatedAt }}</span>
+              <span *ngIf="item.context_ref">· Context: <code class="sup-ctx-code">{{ item.context_ref }}</code></span>
             </div>
           </div>
 
-          <div class="badge-group">
-            <span
-              class="status-badge"
-              [class.badge-replied]="item.status === 'replied'"
-              [class.badge-forwarded]="item.forwarded"
-              [class.badge-pending]="item.status === 'sending' || item.status === 'syncing'"
-              [class.badge-reviewed]="item.status === 'reviewed'"
-            >
-              <div class="status-indicator" [attr.data-status]="item.status">
-              {{ item.statusLabelText }}
-              </div>
-            </span>
-            <span *ngIf="item.tenant_id" class="tenant-chip">{{ item.tenant_id }}</span>
+          <!-- Triage Actions -->
+          <div class="sup-dh-actions">
+            <ng-container *ngIf="isManager">
+              <select class="sup-select-sm"
+                      [ngModel]="item.status"
+                      (ngModelChange)="setTicketStatus(item, $event)"
+                      [disabled]="isBusy(item)"
+                      aria-label="Ticket status">
+                <option value="open">Open</option>
+                <option value="reviewed">Reviewed</option>
+                <option value="in_progress">In Progress</option>
+                <option value="replied">Replied</option>
+                <option value="resolved">Resolved</option>
+                <option value="closed">Closed</option>
+              </select>
+
+              <select class="sup-select-sm"
+                      [ngModel]="item.priority || 'normal'"
+                      (ngModelChange)="setTicketPriority(item, $event)"
+                      [disabled]="isBusy(item)"
+                      aria-label="Ticket priority">
+                <option value="low">Low</option>
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+
+              <button *ngIf="isTenantAdmin && !item.forwarded"
+                      type="button"
+                      class="sup-btn-warn"
+                      (click)="showForwardModal = !showForwardModal"
+                      [disabled]="isBusy(item)">
+                <lucide-icon [name]="ForwardIcon" class="w-4 h-4"></lucide-icon>
+                <span>Escalate</span>
+              </button>
+
+              <button type="button"
+                      class="sup-btn-danger"
+                      (click)="deleteMessage(item)"
+                      [disabled]="isBusy(item)"
+                      title="Delete ticket">
+                <lucide-icon [name]="TrashIcon" class="w-4 h-4"></lucide-icon>
+              </button>
+            </ng-container>
+
+            <ng-container *ngIf="!isManager">
+              <button *ngIf="item.status !== 'resolved' && item.status !== 'closed'"
+                      type="button"
+                      class="sup-btn-teal"
+                      (click)="setTicketStatus(item, 'resolved')"
+                      [disabled]="isBusy(item)">
+                <lucide-icon [name]="CheckIcon" class="w-4 h-4"></lucide-icon>
+                <span>Mark Resolved</span>
+              </button>
+              <button *ngIf="item.status === 'resolved'"
+                      type="button"
+                      class="sup-btn-secondary"
+                      (click)="setTicketStatus(item, 'open')"
+                      [disabled]="isBusy(item)">
+                <span>Reopen Ticket</span>
+              </button>
+            </ng-container>
           </div>
         </div>
 
-        <!-- Message Body -->
-        <div class="card-body">
-          <p class="message-body">{{ item.message }}</p>
-        </div>
-
-        <!-- Admin Reply -->
-        <div *ngIf="item.admin_reply" class="reply-box">
-          <div class="reply-box-header">
-            <lucide-icon [name]="ReplyIcon" class="w-3 h-3"></lucide-icon>
-            <span>Reply from <strong>{{ item.replied_by || 'admin' }}</strong></span>
-            <small>{{ item.formattedRepliedAt }}</small>
+        <!-- Inline Escalation Note Box (Tenant Admin) -->
+        <div *ngIf="showForwardModal && isTenantAdmin && !item.forwarded" class="sup-forward-box">
+          <div class="sup-fwd-title">
+            <lucide-icon [name]="ForwardIcon" class="w-4 h-4"></lucide-icon>
+            <span>Escalate to Super Admin</span>
           </div>
-          <p class="reply-text">{{ item.admin_reply }}</p>
+          <input type="text"
+                 class="sup-input"
+                 [(ngModel)]="escalationNote"
+                 placeholder="Optional internal escalation note for Super Admin (hidden from requester)…" />
+          <div class="sup-fwd-actions">
+            <button type="button" class="sup-btn-secondary" (click)="showForwardModal = false">Cancel</button>
+            <button type="button" class="sup-btn-warn" (click)="forwardMessage(item)" [disabled]="isBusy(item, 'forward')">
+              {{ isBusy(item, 'forward') ? 'Escalating…' : 'Confirm Escalation' }}
+            </button>
+          </div>
         </div>
 
-        <!-- Forward Note -->
-        <div *ngIf="item.forwarded" class="forward-note">
-          <lucide-icon [name]="ForwardIcon" class="w-3 h-3"></lucide-icon>
-          Forwarded to super admin by {{ item.forwarded_by || 'tenant admin' }}
-        </div>
-
-        <!-- Card Footer -->
-        <div class="card-footer">
-          <div class="card-timestamps">
-            <span>Created {{ item.formattedCreatedAt }}</span>
-            <span class="ts-sep">·</span>
-            <span>Updated {{ item.formattedUpdatedAt }}</span>
+        <!-- Conversation Thread -->
+        <div class="sup-thread-scroll">
+          <!-- Original Request Bubble -->
+          <div class="sup-bubble requester">
+            <div class="sup-bubble-head">
+              <strong>{{ item.sender_username }}</strong>
+              <span class="sup-role-tag">{{ item.sender_role }}</span>
+              <span class="sup-bubble-time">{{ item.formattedCreatedAt }}</span>
+            </div>
+            <p class="sup-bubble-body">{{ item.message }}</p>
           </div>
 
-          <div *ngIf="isManager" class="card-actions">
-            <button
-              type="button"
-              class="btn btn-ghost"
-              (click)="reviewMessage(item)"
-              [disabled]="isBusy(item) || item.status === 'reviewed'"
-              title="Mark as reviewed"
-            >
-              <lucide-icon [name]="CheckIcon" class="w-4 h-4"></lucide-icon>
-              {{ isBusy(item, 'review') ? 'Reviewing...' : 'Reviewed' }}
-            </button>
+          <!-- Loading Thread -->
+          <div *ngIf="threadLoading" class="sup-thread-loading">
+            <lucide-icon [name]="RefreshIcon" class="w-4 h-4 spin"></lucide-icon>
+            <span>Loading conversation…</span>
+          </div>
 
-            <button
-              type="button"
-              class="btn btn-primary"
-              (click)="toggleReply(item)"
-              [disabled]="isBusy(item)"
-              title="Reply to this message"
-            >
-              <lucide-icon [name]="ReplyIcon" class="w-4 h-4"></lucide-icon>
-              Reply
-            </button>
-
-            <button
-              *ngIf="isTenantAdmin"
-              type="button"
-              class="btn btn-forward"
-              (click)="forwardMessage(item)"
-              [disabled]="isBusy(item) || !!item.forwarded"
-              title="Escalate to super admin"
-            >
-              <lucide-icon [name]="ForwardIcon" class="w-4 h-4"></lucide-icon>
-              {{ isBusy(item, 'forward') ? 'Forwarding...' : item.forwarded ? 'Forwarded' : 'Forward' }}
-            </button>
-
-            <button
-              type="button"
-              class="btn btn-danger"
-              (click)="deleteMessage(item)"
-              [disabled]="isBusy(item)"
-              title="Delete this message"
-            >
-              <lucide-icon [name]="TrashIcon" class="w-4 h-4"></lucide-icon>
-              {{ isBusy(item, 'delete') ? 'Deleting...' : 'Delete' }}
-            </button>
+          <!-- Thread Replies -->
+          <div *ngFor="let r of threadReplies"
+               class="sup-bubble"
+               [class.internal]="r.is_internal"
+               [class.staff]="!r.is_internal && (r.author_role === 'tenant_admin' || r.author_role === 'super_admin' || r.author_role === 'admin')"
+               [class.requester]="!r.is_internal && r.author_role !== 'tenant_admin' && r.author_role !== 'super_admin' && r.author_role !== 'admin'">
+            <div class="sup-bubble-head">
+              <strong>{{ r.author_username }}</strong>
+              <span class="sup-role-tag">{{ r.author_role }}</span>
+              <span *ngIf="r.is_internal" class="sup-internal-tag">
+                <lucide-icon [name]="LockIcon" class="w-3 h-3"></lucide-icon>
+                Internal Note
+              </span>
+              <span class="sup-bubble-time">{{ formatDate(r.created_at) }}</span>
+            </div>
+            <p class="sup-bubble-body">{{ r.body }}</p>
           </div>
         </div>
 
         <!-- Reply Composer -->
-        <div *ngIf="activeReplyId === item.id" class="reply-composer">
-          <div class="composer-label">
-            <lucide-icon [name]="ReplyIcon" class="w-4 h-4"></lucide-icon>
-            Write your reply
-          </div>
-          <textarea
-            [(ngModel)]="replyDrafts[item.id]"
-            [name]="'reply-' + item.id"
-            rows="4"
-            placeholder="Write a clear, helpful response for this support request..."
-          ></textarea>
-          <div class="composer-actions">
-            <button
-              type="button"
-              class="btn btn-primary"
-              (click)="sendReply(item)"
-              [disabled]="isBusy(item, 'reply')"
-            >
-              <lucide-icon [name]="SendIcon" class="w-4 h-4"></lucide-icon>
-              {{ isBusy(item, 'reply') ? 'Sending...' : 'Send Reply' }}
+        <div *ngIf="canReplyToTicket(item)" class="sup-composer">
+          <div *ngIf="isManager" class="sup-canned-bar">
+            <span class="sup-canned-label">Quick replies:</span>
+            <button *ngFor="let c of cannedReplies" type="button" class="sup-canned-chip" (click)="applyCannedReply(c)">
+              {{ c }}
             </button>
-            <button type="button" class="btn btn-ghost" (click)="toggleReply(item)">Cancel</button>
+          </div>
+
+          <textarea class="sup-composer-input"
+                    [(ngModel)]="replyDraft"
+                    rows="3"
+                    [placeholder]="replyIsInternal ? 'Write an internal note (visible only to Tenant Admin & Super Admin)…' : 'Write a reply in this thread…'"></textarea>
+
+          <div class="sup-composer-footer">
+            <label *ngIf="isManager" class="sup-internal-toggle">
+              <input type="checkbox" [(ngModel)]="replyIsInternal" />
+              <lucide-icon [name]="LockIcon" class="w-3.5 h-3.5"></lucide-icon>
+              <span>Internal note</span>
+            </label>
+            <button type="button"
+                    class="sup-btn-primary ml-auto"
+                    (click)="sendThreadReply(item)"
+                    [disabled]="isBusy(item, 'reply') || !replyDraft.trim()">
+              <lucide-icon [name]="SendIcon" class="w-4 h-4"></lucide-icon>
+              <span>{{ isBusy(item, 'reply') ? 'Sending…' : (replyIsInternal ? 'Add Internal Note' : 'Send Reply') }}</span>
+            </button>
           </div>
         </div>
+      </ng-container>
+    </main>
 
-      </article>
+  </div>
+
+  <!-- ── CREATE TICKET MODAL ── -->
+  <div *ngIf="showCreateModal" class="sup-modal-backdrop" (click)="closeCreateModal()">
+    <div class="sup-modal" (click)="$event.stopPropagation()">
+      <div class="sup-modal-head">
+        <div>
+          <h3>{{ isTenantAdmin ? 'New Platform Support Ticket' : 'New Support Ticket' }}</h3>
+          <p>{{ isTenantAdmin ? 'Send a direct request to the platform Super Admin.' : 'Describe your issue or select a quick template below.' }}</p>
+        </div>
+        <button type="button" class="sup-modal-close" (click)="closeCreateModal()" aria-label="Close">
+          <lucide-icon [name]="XIcon" class="w-4 h-4"></lucide-icon>
+        </button>
+      </div>
+
+      <div class="sup-modal-body">
+        <div class="sup-template-bar">
+          <span class="sup-canned-label">
+            <lucide-icon [name]="SparklesIcon" class="w-3.5 h-3.5"></lucide-icon>
+            Quick Templates:
+          </span>
+          <button *ngFor="let tpl of quickTemplates" type="button" class="sup-template-chip" (click)="applyTemplate(tpl)">
+            {{ tpl.label }}
+          </button>
+        </div>
+
+        <div class="sup-form-grid">
+          <label class="sup-field" style="grid-column: 1 / -1">
+            <span>Subject</span>
+            <input type="text" class="sup-input" [(ngModel)]="subject" maxlength="140" placeholder="Short summary of the issue or request" />
+          </label>
+          <label class="sup-field">
+            <span>Category</span>
+            <select class="sup-input" [(ngModel)]="category">
+              <option *ngFor="let c of categories" [value]="c">{{ c }}</option>
+            </select>
+          </label>
+          <label class="sup-field">
+            <span>Priority</span>
+            <select class="sup-input" [(ngModel)]="priority">
+              <option *ngFor="let p of priorities" [value]="p.value">{{ p.label }}</option>
+            </select>
+          </label>
+          <label class="sup-field" style="grid-column: 1 / -1">
+            <span>Context Reference <small>(optional — Host, Sensor ID, or Alert ID)</small></span>
+            <input type="text" class="sup-input" [(ngModel)]="contextRef" maxlength="200" placeholder="e.g. sensor:provigil-scout-01 or alert:94821" />
+          </label>
+          <label class="sup-field" style="grid-column: 1 / -1">
+            <span>Description</span>
+            <textarea class="sup-textarea" [(ngModel)]="message" rows="5" placeholder="Provide details, timestamps, or steps to reproduce…"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sup-modal-foot">
+        <button type="button" class="sup-btn-secondary" (click)="closeCreateModal()">Cancel</button>
+        <button type="button"
+                class="sup-btn-primary"
+                (click)="submitSupportRequest()"
+                [disabled]="busyAction?.id === 'new' || !subject.trim() || !message.trim()">
+          <lucide-icon [name]="SendIcon" class="w-4 h-4"></lucide-icon>
+          <span>{{ busyAction?.id === 'new' ? 'Submitting…' : 'Submit Ticket' }}</span>
+        </button>
+      </div>
     </div>
-  </section>
+  </div>
 
 </section>

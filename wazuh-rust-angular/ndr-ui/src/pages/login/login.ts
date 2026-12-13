@@ -19,6 +19,8 @@ export class Login {
   loading = false;
   error = '';
   showPassword = false;
+  explored = false;
+  private blinkTimer: ReturnType<typeof setTimeout> | null = null;
 
   // ── Forgot Password Modal ────────────────────────────────────────────────
   showForgotModal = false;
@@ -54,6 +56,29 @@ export class Login {
     if (this.auth.isLoggedIn()) {
       this.router.navigate([this.auth.getDefaultRoute()]);
     }
+  }
+
+  explorePlatform(emblemEl?: HTMLElement) {
+    this.explored = true;
+    if (emblemEl) {
+      this.triggerEmblemBlink(emblemEl);
+    }
+    setTimeout(() => {
+      const input = document.getElementById('login-username') as HTMLInputElement | null;
+      input?.focus();
+    }, 360);
+  }
+
+  triggerEmblemBlink(el: HTMLElement) {
+    if (this.blinkTimer) {
+      clearTimeout(this.blinkTimer);
+    }
+    el.classList.remove('is-blinking');
+    void el.offsetWidth;
+    el.classList.add('is-blinking');
+    this.blinkTimer = setTimeout(() => {
+      el.classList.remove('is-blinking');
+    }, 640);
   }
 
   // ── Forgot Password Methods ──────────────────────────────────────────────

@@ -268,8 +268,8 @@
 /* ── 2. Top Cyber SOC Mission Control Telemetry Ribbon ───────────── */
 .ov-cockpit-ribbon {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(clamp(195px, 18vw, 250px), 1fr));
+  gap: var(--gap-grid, 16px);
   margin-bottom: 24px;
 }
 

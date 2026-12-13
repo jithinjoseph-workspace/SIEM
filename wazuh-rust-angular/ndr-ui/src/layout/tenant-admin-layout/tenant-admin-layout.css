@@ -6,7 +6,7 @@
 
 /* ── Topbar & Global Alignment ───────────────────────────────────── */
 body:has(.crm-sidebar) .topbar {
-  padding-left: 240px !important;
+  padding-left: calc(var(--sidebar-w, 240px) + var(--space-page, 24px)) !important;
   background: #050507 !important;
   border-bottom: 1px solid rgba(152, 10, 187, 0.25) !important;
 }
@@ -23,13 +23,14 @@ body:has(.crm-sidebar) .crm-sidebar {
 .crm-sidebar {
   display: flex;
   flex-direction: column;
-  width: 240px;
+  width: var(--sidebar-w, 240px);
   flex-shrink: 0;
   background: #050507;
   border-right: 1px solid rgba(152, 10, 187, 0.30);
   box-shadow: 4px 0 28px rgba(0, 0, 0, 0.85), 2px 0 18px rgba(152, 10, 187, 0.12);
   overflow-y: auto;
   overflow-x: hidden;
+  transition: width 0.2s ease;
 }
 
 .crm-sidebar::-webkit-scrollbar {
@@ -275,14 +276,33 @@ body:has(.crm-sidebar) .crm-sidebar {
 
 /* ── Main Shell ──────────────────────────────────────────────────── */
 .crm-main-shell {
-  min-height: calc(100vh + 240px);
-  padding: 24px 36px 80px 276px;
+  min-height: 100dvh;
+  padding: var(--space-page, 24px) var(--space-page, 32px) 64px calc(var(--sidebar-w, 240px) + var(--space-page, 28px));
   background-color: #000000;
   background-image: radial-gradient(ellipse 80% 40% at 60% 0%, rgba(152, 10, 187, 0.12), transparent 65%);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   color: #ffffff;
   box-sizing: border-box;
   width: 100%;
+  transition: padding 0.2s ease;
+}
+
+@media (max-width: 768px) {
+  body:has(.crm-sidebar) .topbar {
+    padding-left: 16px !important;
+  }
+  .crm-sidebar {
+    display: none;
+  }
+  .crm-main-shell {
+    padding: 16px 14px 48px;
+  }
+  .crm-hero-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 16px;
+  }
 }
 
 /* ── Cockpit Hero Card ───────────────────────────────────────────── */

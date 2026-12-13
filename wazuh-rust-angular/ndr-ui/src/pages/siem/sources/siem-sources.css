@@ -138,8 +138,8 @@ p {
 /* ── KPI SUMMARY STRIP ── */
 .sources-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(clamp(200px, 24vw, 280px), 1fr));
+  gap: var(--gap-grid, 16px);
 }
 
 .sources-kpi-card {

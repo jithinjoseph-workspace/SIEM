@@ -132,8 +132,8 @@
 ═══════════════════════════════════════════════════════════════════════════ */
 .case-stats-bar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(clamp(190px, 18vw, 250px), 1fr));
+  gap: var(--gap-grid, 12px);
   margin-bottom: 20px;
 }
 .stat-card {

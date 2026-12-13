@@ -4,14 +4,15 @@
 
 .sidebar-shell {
   display: flex;
-  width: 240px;
-  min-width: 240px;
+  width: var(--sidebar-w, 240px);
+  min-width: var(--sidebar-w, 240px);
   height: 100%;
   flex-direction: column;
   position: relative;
   background: #0d1420;
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   overflow: hidden;
+  transition: width 0.2s ease;
 }
 
 /* ── Circuit grid texture ─────────────────────────────────── */

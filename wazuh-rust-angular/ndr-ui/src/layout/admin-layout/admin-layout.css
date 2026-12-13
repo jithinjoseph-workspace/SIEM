@@ -863,11 +863,12 @@
 .sa-sidebar {
   display: flex;
   flex-direction: column;
-  width: 220px;
+  width: var(--sa-sidebar-w, 220px);
   flex-shrink: 0;
   background: #080C14;
   border-right: 1px solid rgba(79,140,255,0.10);
   overflow-y: auto;
+  transition: width 0.2s ease;
 }
 
 /* ── Brand block ──────────────────────────────────────────── */
@@ -1589,7 +1590,7 @@
 
 /* ── BASE SHELL & GLOBAL OVERRIDES ────────────────────────────────── */
 body:has(.sa-sidebar) .topbar {
-  padding-left: 220px !important;
+  padding-left: var(--sa-sidebar-w, 220px) !important;
 }
 
 body:has(.sa-sidebar) .sa-sidebar {
@@ -1601,8 +1602,8 @@ body:has(.sa-sidebar) .sa-sidebar {
 }
 
 .sa-shell {
-  min-height: calc(100vh + 240px);
-  padding: 24px 32px 80px 252px;
+  min-height: 100dvh;
+  padding: var(--space-page, 24px) var(--space-page, 32px) 64px calc(var(--sa-sidebar-w, 220px) + var(--space-page, 28px));
   background-color: #020408;
   background-image:
     radial-gradient(circle at 10% 20%, rgba(59,130,246,0.10) 0%, transparent 45%),

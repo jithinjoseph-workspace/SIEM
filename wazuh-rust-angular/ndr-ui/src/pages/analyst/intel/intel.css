@@ -85,8 +85,8 @@
 /* ── 5-stat bar ──────────────────────────────────────────────── */
 .intel-stats-bar {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(clamp(165px, 15vw, 210px), 1fr));
+  gap: var(--gap-grid, 12px);
   margin-bottom: 20px;
 }
 

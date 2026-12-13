@@ -21,13 +21,13 @@
   margin-bottom: 16px;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
-  background: #171b37;
+  background: #0a0a0f;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
 }
 .sensor-strip div {
   display: flex; min-height: 62px; align-items: center;
   justify-content: space-between; gap: 16px;
-  background: #171b37; padding: 0 24px;
+  background: #0a0a0f; padding: 0 24px;
 }
 .sensor-strip span {
   color: #8a94b2; font-size: 11px; font-weight: 800;
@@ -48,7 +48,7 @@
   display: inline-flex; min-height: 40px; align-items: center; gap: 8px;
   padding: 0 18px;
   border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 10px;
-  background: #101426; color: #8a94b2;
+  background: #0d0d14; color: #8a94b2;
   cursor: pointer; font: inherit; font-size: 12px; font-weight: 700;
   white-space: nowrap;
   transition: all 160ms ease;
@@ -58,9 +58,9 @@
   color: #ffffff;
 }
 .setup-tabs button.active {
-  background: #141a33;
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: #140d1c;
+  color: #e879f9;
+  border: 1px solid rgba(232, 121, 249, 0.5);
   box-shadow: none;
 }
 
@@ -74,7 +74,7 @@
 .panel {
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
-  background: #171b37;
+  background: #0a0a0f;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
   padding: 24px;
 }
@@ -87,8 +87,8 @@
 .panel-icon {
   display: grid; width: 40px; height: 40px; flex: 0 0 40px;
   place-items: center;
-  border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 8px;
-  background: rgba(56, 189, 248, 0.12); color: #38bdf8;
+  border: 1px solid rgba(232, 121, 249, 0.3); border-radius: 8px;
+  background: rgba(232, 121, 249, 0.12); color: #e879f9;
 }
 .panel-icon.secondary {
   border-color: rgba(103, 168, 255, 0.22);
@@ -112,15 +112,15 @@
   outline: none; padding: 0 40px 0 13px;
 }
 .setup-grid select:focus {
-  border-color: rgba(56, 189, 248, 0.45);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.1);
+  border-color: rgba(232, 121, 249, 0.45);
+  box-shadow: 0 0 0 3px rgba(232, 121, 249, 0.1);
 }
 
 .selected-chip {
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; margin: 14px 0;
-  border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 7px;
-  background: rgba(56, 189, 248, 0.08); padding: 11px 12px;
+  border: 1px solid rgba(232, 121, 249, 0.25); border-radius: 7px;
+  background: rgba(232, 121, 249, 0.08); padding: 11px 12px;
 }
 .selected-chip span {
   color: #8d98ad; font-size: 11px; font-weight: 800; text-transform: uppercase;
@@ -143,8 +143,8 @@
 .primary-action { background: #6366f1; color: #ffffff; }
 .secondary-action {
   width: 100%;
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  background: rgba(22, 31, 51, 0.84); color: #38bdf8;
+  border: 1px solid rgba(232, 121, 249, 0.3);
+  background: rgba(22, 31, 51, 0.84); color: #e879f9;
 }
 .secondary-action.compact {
   width: auto; min-height: 32px; padding: 4px 12px;
@@ -208,7 +208,7 @@
   width: 44px; height: 44px; border-radius: 10px;
   display: flex; align-items: center; justify-content: center;
 }
-.kpi-icon-box.blue   { background: rgba(14,165,233,0.1);  color: #0ea5e9; border: 1px solid rgba(14,165,233,0.2); }
+.kpi-icon-box.blue   { background: rgba(152, 10, 187,0.1);  color: #d946ef; border: 1px solid rgba(152, 10, 187,0.2); }
 .kpi-icon-box.green  { background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3); }
 .kpi-icon-box.red    { background: rgba(239,68,68,0.1);   color: #ef4444; border: 1px solid rgba(239,68,68,0.2); }
 .kpi-icon-box.purple { background: rgba(139,92,246,0.1);  color: #8b5cf6; border: 1px solid rgba(139,92,246,0.2); }
@@ -218,7 +218,7 @@
 .kpi-bottom-glow {
   position: absolute; bottom: 0; left: 20px; right: 20px; height: 2px; border-radius: 2px;
 }
-.kpi-bottom-glow.blue   { background: #0ea5e9; box-shadow: none; }
+.kpi-bottom-glow.blue   { background: #d946ef; box-shadow: none; }
 .kpi-bottom-glow.green  { background: #10b981; box-shadow: none; }
 .kpi-bottom-glow.red    { background: #ef4444; box-shadow: none; }
 .kpi-bottom-glow.purple { background: #8b5cf6; box-shadow: none; }
@@ -240,7 +240,7 @@
   background: rgba(255,255,255,0.05); padding: 8px; border-radius: 8px;
 }
 .install-label {
-  font-size: 11px; font-weight: 800; color: #38bdf8; letter-spacing: 0.1em;
+  font-size: 11px; font-weight: 800; color: #e879f9; letter-spacing: 0.1em;
 }
 .install-desc { color: #8B9CB8; font-size: 13px; }
 
@@ -403,7 +403,7 @@
 .action-btn:disabled { opacity: 0.35; cursor: not-allowed; transform: none !important; }
 .green-btn:hover:not(:disabled) { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.35); color: #10b981; transform: translateY(-1px); }
 .red-btn:hover:not(:disabled)   { background: rgba(239,68,68,0.12);  border-color: rgba(239,68,68,0.3);  color: #ef4444; transform: translateY(-1px); }
-.blue-btn:hover:not(:disabled)  { background: rgba(14,165,233,0.12); border-color: rgba(14,165,233,0.3); color: #0ea5e9; transform: translateY(-1px); }
+.blue-btn:hover:not(:disabled)  { background: rgba(152, 10, 187,0.12); border-color: rgba(152, 10, 187,0.3); color: #d946ef; transform: translateY(-1px); }
 /* Revoke sits on its own row, quieter than Start/Stop/Restart until hovered,
    so a destructive action is never one mis-click away from Restart. */
 .sensor-revoke-row { padding-top: 10px; }
@@ -488,7 +488,7 @@
 }
 .green-btn lucide-icon { color: #10b981; }
 .red-btn   lucide-icon { color: #ef4444; }
-.blue-btn  lucide-icon { color: #0ea5e9; }
+.blue-btn  lucide-icon { color: #d946ef; }
 
 /* ── MODALS ── */
 .modal-backdrop {
@@ -530,7 +530,7 @@
   background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.1);
   padding: 9px 10px; border-radius: 7px; color: #fff; width: 100%; font-size: 13px;
 }
-.step-content input:focus { outline: none; border-color: rgba(56, 189, 248, 0.5); }
+.step-content input:focus { outline: none; border-color: rgba(232, 121, 249, 0.5); }
 
 .secret-block, .command-block {
   display: flex; align-items: center; justify-content: space-between;
@@ -556,3 +556,20 @@
 }
 .warning-box { color: #ef4444; font-size: 12px; margin-bottom: 10px; }
 .modal-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+/* ── Obsidian Black & #980abb Neon Orchid Theme Overrides ────────── */
+.panel,
+.kpi-card,
+.install-banner,
+.sensor-card-v2 {
+  background: #0a0a0f !important;
+  border: 1px solid rgba(152, 10, 187, 0.36) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.88), 0 0 24px rgba(152, 10, 187, 0.14) !important;
+}
+
+.panel:hover,
+.kpi-card:hover,
+.sensor-card-v2:hover {
+  border-color: rgba(152, 10, 187, 0.72) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.94), 0 0 32px rgba(152, 10, 187, 0.28) !important;
+}

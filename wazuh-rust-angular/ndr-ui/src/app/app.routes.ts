@@ -178,7 +178,9 @@ export const routes: Routes = [
     loadComponent: () => import('../layout/tenant-admin-layout/tenant-admin-layout')
       .then(m => m.TenantAdminLayout),
     children: [
-      { path: '',               redirectTo: 'users', pathMatch: 'full' },
+      { path: '',               redirectTo: 'overview', pathMatch: 'full' },
+      { path: 'overview',       loadComponent: () => import('../pages/tenant-admin/overview/overview').then(m => m.TenantOverview),
+                                 providers: [provideCharts(withDefaultRegisterables())] },
       { path: 'users',          loadComponent: () => import('../pages/tenant-admin/users/users').then(m => m.UsersSection),
                                  providers: [provideCharts(withDefaultRegisterables())] },
       { path: 'trusted-domains',loadComponent: () => import('../pages/tenant-admin/trusted-domains/trusted-domains').then(m => m.TrustedDomains) },

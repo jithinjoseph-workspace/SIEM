@@ -72,7 +72,7 @@
   gap: 12px;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 14px;
-  background: #171b37;
+  background: #0a0a0f;
   padding: 12px 18px;
   box-shadow: 0 8px 24px rgba(0,0,0,0.3);
 }
@@ -84,9 +84,9 @@
   flex: 0 0 36px;
   place-items: center;
   border-radius: 10px;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  color: #38bdf8;
+  background: rgba(232, 121, 249, 0.12);
+  border: 1px solid rgba(232, 121, 249, 0.28);
+  color: #e879f9;
 }
 
 .settings-status.saving > span {
@@ -117,7 +117,7 @@
   margin-bottom: 20px;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
-  background: #171b37;
+  background: #0a0a0f;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
   position: relative;
 }
@@ -146,7 +146,7 @@
 }
 
 .threshold-strip strong {
-  color: #38bdf8;
+  color: #e879f9;
   font-size: 18px;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
@@ -163,7 +163,7 @@
 
 /* Panel cards — modal deep-navy blue style */
 .panel {
-  background: #171b37;
+  background: #0a0a0f;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
@@ -633,7 +633,7 @@ input[type="range"]::-moz-range-thumb {
 
 .ai-field small code {
   font-family: var(--font-mono);
-  color: #38bdf8;
+  color: #e879f9;
 }
 
 .ai-input,
@@ -652,8 +652,8 @@ input[type="range"]::-moz-range-thumb {
 
 .ai-input:focus,
 .ai-select:focus {
-  border-color: rgba(56, 189, 248, 0.5);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12);
+  border-color: rgba(232, 121, 249, 0.5);
+  box-shadow: 0 0 0 3px rgba(232, 121, 249, 0.12);
 }
 
 .ai-select {
@@ -700,10 +700,10 @@ input[type="range"]::-moz-range-thumb {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  border: 1px solid rgba(232, 121, 249, 0.35);
   border-radius: 4px;
-  background: rgba(56, 189, 248, 0.1);
-  color: #38bdf8;
+  background: rgba(232, 121, 249, 0.1);
+  color: #e879f9;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -892,7 +892,7 @@ input[type="range"]::-moz-range-thumb {
   text-transform: uppercase;
 }
 
-.uc-all    { border: 1px solid rgba(56, 189, 248, 0.3); background: rgba(56, 189, 248, 0.12); color: #38bdf8; }
+.uc-all    { border: 1px solid rgba(232, 121, 249, 0.3); background: rgba(232, 121, 249, 0.12); color: #e879f9; }
 .uc-chat   { border: 1px solid rgba(103,168,255,0.22); background: rgba(103,168,255,0.08); color: #67a8ff; }
 .uc-threat { border: 1px solid rgba(245,215,110,0.22); background: rgba(245,215,110,0.08); color: #f5d76e; }
 
@@ -1027,3 +1027,245 @@ input[type="range"]::-moz-range-thumb {
   background: transparent; color: inherit; font: inherit;
 }
 .mail-form select option { color: #0f172a; }
+
+/* ── Obsidian Black & #980abb Neon Orchid Theme Overrides ────────── */
+.panel,
+.save-panel,
+.threshold-card,
+.loading-panel {
+  background: #0a0a0f !important;
+  border: 1px solid rgba(152, 10, 187, 0.36) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.88), 0 0 24px rgba(152, 10, 187, 0.14) !important;
+}
+
+.panel:hover,
+.threshold-card:hover {
+  border-color: rgba(152, 10, 187, 0.72) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.94), 0 0 32px rgba(152, 10, 187, 0.28) !important;
+}
+
+/* ── Balanced Layout, Solid #980abb & Multi-Accent Polish ───────── */
+.settings-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.key-banner-panel {
+  margin-top: 16px;
+}
+
+.key-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.key-banner-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.key-pill-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px 0 14px;
+  background: #050508;
+  border: 1px solid rgba(152, 10, 187, 0.34);
+  border-radius: 10px;
+}
+
+.key-pill-box code {
+  font-family: var(--font-mono, monospace);
+  font-size: 12.5px;
+  color: #f0abfc;
+}
+
+.key-toggle-btn {
+  cursor: pointer;
+  background: rgba(152, 10, 187, 0.20) !important;
+  border: 1px solid rgba(232, 121, 249, 0.42) !important;
+  color: #f0abfc !important;
+}
+
+.settings-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+  align-items: stretch;
+}
+
+.threshold-card.inner-flat {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.panel-icon {
+  background: rgba(152, 10, 187, 0.18) !important;
+  border: 1px solid rgba(232, 121, 249, 0.42) !important;
+  color: #f0abfc !important;
+  box-shadow: none !important;
+}
+
+.panel-icon.secondary {
+  background: rgba(129, 140, 248, 0.16) !important;
+  border-color: rgba(129, 140, 248, 0.38) !important;
+  color: #a5b4fc !important;
+}
+
+.panel-icon.teal {
+  background: rgba(45, 212, 191, 0.14) !important;
+  border-color: rgba(45, 212, 191, 0.36) !important;
+  color: #5eead4 !important;
+}
+
+.label-text {
+  color: #cbd5e1 !important;
+}
+
+.label-value {
+  color: #f0abfc !important;
+  background: rgba(152, 10, 187, 0.16) !important;
+  border: 1px solid rgba(232, 121, 249, 0.35) !important;
+}
+
+.countries-textarea,
+.mail-form input[type="number"],
+.mail-form input[type="text"],
+.mail-form select,
+.report-filters input[type="text"] {
+  width: 100%;
+  background: #050508 !important;
+  border: 1px solid rgba(152, 10, 187, 0.34) !important;
+  border-radius: 10px !important;
+  color: #ffffff !important;
+  padding: 9px 12px !important;
+  font-size: 13px !important;
+  box-shadow: none !important;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.countries-textarea:focus,
+.mail-form input[type="number"]:focus,
+.mail-form input[type="text"]:focus,
+.mail-form select:focus,
+.report-filters input[type="text"]:focus {
+  border-color: #e879f9 !important;
+  box-shadow: 0 0 0 3px rgba(152, 10, 187, 0.22) !important;
+}
+
+.mail-form select option {
+  background: #0a0a0f;
+  color: #ffffff;
+}
+
+.toggle-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #111119;
+  border: 1px solid rgba(152, 10, 187, 0.24);
+  cursor: pointer;
+}
+
+.styled-check {
+  width: 17px;
+  height: 17px;
+  accent-color: #980abb;
+  cursor: pointer;
+}
+
+.mail-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mail-two-col > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inline-download-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inline-download-row select {
+  flex: 1;
+}
+
+.section-divider {
+  height: 1px;
+  background: rgba(152, 10, 187, 0.24);
+  margin: 6px 0;
+}
+
+.save-action-row {
+  justify-content: flex-end !important;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.save-action {
+  background: #980abb !important;
+  border: 1px solid rgba(232, 121, 249, 0.55) !important;
+  border-radius: 10px !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 4px 16px rgba(152, 10, 187, 0.36) !important;
+}
+
+.save-action:hover:not(:disabled) {
+  background: #b010d8 !important;
+  box-shadow: 0 6px 22px rgba(152, 10, 187, 0.55) !important;
+}
+
+.save-action.secondary-btn {
+  background: #111119 !important;
+  border: 1px solid rgba(152, 10, 187, 0.38) !important;
+  color: #e2e8f0 !important;
+  box-shadow: none !important;
+}
+
+.save-action.secondary-btn:hover:not(:disabled) {
+  background: #1a1224 !important;
+  border-color: #e879f9 !important;
+  color: #ffffff !important;
+}
+
+.feedback.success {
+  border: 1px solid rgba(45, 212, 191, 0.36) !important;
+  background: rgba(45, 212, 191, 0.12) !important;
+  color: #5eead4 !important;
+}
+
+@media (max-width: 1080px) {
+  .settings-pair-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .mail-two-col,
+  .inline-download-row {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

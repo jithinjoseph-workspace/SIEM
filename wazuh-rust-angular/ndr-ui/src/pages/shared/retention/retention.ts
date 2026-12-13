@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { LucideAngularModule, Database, Archive, RotateCcw, RefreshCw, HardDrive, Clock } from 'lucide-angular';
 
 /**
  * Retention & Archive (specs/provigil-retention.md R3, R4).
@@ -12,10 +13,17 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 @Component({
   selector: 'app-retention',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule],
   templateUrl: './retention.html',
+  styleUrl: './retention.css',
 })
 export class Retention implements OnInit, OnDestroy {
+  DatabaseIcon  = Database;
+  ArchiveIcon   = Archive;
+  RestoreIcon   = RotateCcw;
+  RefreshIcon   = RefreshCw;
+  DriveIcon     = HardDrive;
+  ClockIcon     = Clock;
   private http = inject(HttpClient);
   readonly admin = !!inject(ActivatedRoute).snapshot.data['admin'];
   readonly tables = ['siem_events', 'siem_alerts', 'ndr_events', 'ndr_hits'];

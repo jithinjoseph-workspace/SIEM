@@ -4,36 +4,45 @@
    ========================================================================== */
 
 
-/* ── DESIGN TOKENS ──────────────────────────────────────────────── */
-:root {
-  /* Surfaces — Midnight Navy Scheme (No pure pitch black) */
-  --s0: #0d1021;   /* page / base               */
-  --s1: #171b37;   /* card fill / panels        */
-  --s2: #1e2348;   /* raised / active element   */
-  --s3: #252b57;   /* hover                     */
-  --s4: #2d3468;   /* selected / spotlight      */
-  --inset: #101426; /* recessed / input bg       */
+/* ── DESIGN TOKENS (Scoped to Tenant Admin Shell) ───────────────── */
+.crm-shell-container,
+.tenant-admin-shell,
+body:has(.crm-sidebar) {
+  /* Surfaces — Obsidian Black Scheme */
+  --s0: #000000;   /* page / base               */
+  --s1: #0a0a0f;   /* card fill / panels        */
+  --s2: #12121b;   /* raised / active element   */
+  --s3: #1a1224;   /* hover                     */
+  --s4: #261536;   /* selected / spotlight      */
+  --inset: #07070b; /* recessed / input bg       */
 
-  /* Borders */
-  --b1: rgba(255,255,255,0.06);  /* ghost — barely visible     */
-  --b2: rgba(255,255,255,0.09);   /* default card borders       */
-  --b3: rgba(255,255,255,0.15);   /* strong / focus ring base   */
-  --b4: rgba(255,255,255,0.24);   /* max contrast border        */
+  /* Borders — Luminous #980abb Orchid */
+  --b1: rgba(152,10,187,0.16);   /* ghost                    */
+  --b2: rgba(152,10,187,0.34);   /* default card borders     */
+  --b3: rgba(152,10,187,0.62);   /* strong / focus ring base */
+  --b4: rgba(217,70,239,0.85);   /* max contrast border      */
+
+  /* Primary Tenant-Admin Accent — #980abb Orchid */
+  --accent:      #980abb;
+  --accent-l:    #e879f9;
+  --accent-bg:   rgba(152,10,187,0.16);
+  --accent-br:   rgba(152,10,187,0.45);
+  --accent-glow: 0 0 24px rgba(152,10,187,0.28);
 
   /* Brand — Electric Sky Cyan & Cyber Indigo */
-  --blue:    #00f2fe;
-  --blue-d:  #0284c7;
-  --blue-l:  #38bdf8;
-  --blue-xl: #bae6fd;
-  --blue-bg: rgba(0,242,254,0.10);
-  --blue-br: rgba(0,242,254,0.25);
+  --blue:    #e879f9;
+  --blue-d:  #980abb;
+  --blue-l:  #e879f9;
+  --blue-xl: #f5d0fe;
+  --blue-bg: rgba(232, 121, 249,0.10);
+  --blue-br: rgba(232, 121, 249,0.25);
   --blue-glow: none;
 
-  /* Violet */
-  --violet:    #7C3AED;
-  --violet-l:  #A78BFA;
-  --violet-bg: rgba(124,58,237,0.12);
-  --violet-br: rgba(124,58,237,0.28);
+  /* Violet / Orchid */
+  --violet:    #980abb;
+  --violet-l:  #e879f9;
+  --violet-bg: rgba(152,10,187,0.16);
+  --violet-br: rgba(152,10,187,0.45);
 
   /* Cyber Emerald */
   --emerald:    #10b981;
@@ -55,10 +64,10 @@
   --amber-br: rgba(245,158,11,0.28);
 
   /* Typography */
-  --tx1: #FFFFFF;   /* headings, primary values — near white */
-  --tx2: #8B9CB8;   /* labels, secondary                     */
-  --tx3: #64748b;   /* muted, metadata                       */
-  --tx4: #475569;   /* disabled, placeholders                */
+  --tx1: #FFFFFF;   /* headings, primary values — pure white */
+  --tx2: #CBD5E1;   /* labels, secondary                     */
+  --tx3: #94A3B8;   /* muted, metadata                       */
+  --tx4: #64748B;   /* disabled, placeholders                */
 
   /* Radius */
   --r-sm: 8px;
@@ -66,15 +75,17 @@
   --r-lg: 16px;
   --r-xl: 20px;
 
-  /* Shadows */
-  --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 8px 32px rgba(0,0,0,0.7);
-  --shadow-hover: 0 1px 0 rgba(255,255,255,0.06) inset, 0 20px 52px rgba(0,0,0,0.85);
-  --shadow-modal: 0 0 0 1px rgba(255,255,255,0.07) inset, 0 32px 80px rgba(0,0,0,0.95);
+  /* Shadows — Deep Black + #980abb Ambient Glow */
+  --shadow-card: 0 1px 0 rgba(255,255,255,0.04) inset, 0 10px 32px rgba(0,0,0,0.85), 0 0 22px rgba(152,10,187,0.14);
+  --shadow-hover: 0 1px 0 rgba(255,255,255,0.08) inset, 0 20px 52px rgba(0,0,0,0.92), 0 0 32px rgba(152,10,187,0.32);
+  --shadow-modal: 0 0 0 1px rgba(152,10,187,0.35) inset, 0 32px 80px rgba(0,0,0,0.95), 0 0 48px rgba(152,10,187,0.22);
 }
 
 /* ── BASE SHELL ─────────────────────────────────────────────────── */
 body:has(.tenant-admin-shell) .topbar {
   padding-left: 264px !important;
+  background: #050507 !important;
+  border-bottom: 1px solid rgba(152,10,187,0.25) !important;
 }
 
 body:has(.tenant-admin-shell) .sidebar-shell {
@@ -88,8 +99,8 @@ body:has(.tenant-admin-shell) .sidebar-shell {
 .tenant-admin-shell {
   min-height: calc(100vh + 240px);
   padding: 24px 48px 80px 288px;
-  background-color: #0d1021 !important;
-  background-image: none !important;
+  background-color: #000000 !important;
+  background-image: radial-gradient(ellipse 80% 40% at 60% 0%, rgba(152,10,187,0.12), transparent 65%) !important;
   font-family: 'Inter', system-ui, sans-serif;
   color: #ffffff;
   -webkit-font-smoothing: antialiased;
@@ -173,13 +184,14 @@ h2 {
 .primary-action {
   height: 38px;
   padding: 0 18px;
-  background: linear-gradient(145deg, var(--blue) 0%, var(--blue-d) 100%);
-  color: #fff;
-  box-shadow: 0 1px 0 rgba(255,255,255,0.14) inset, 0 4px 18px rgba(37,99,235,0.40);
+  background: linear-gradient(135deg, #980abb 0%, #6b0785 100%);
+  border: 1px solid rgba(232, 121, 249, 0.55);
+  color: #ffffff;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.16) inset, 0 4px 18px rgba(152,10,187,0.42);
 }
 .primary-action:hover {
-  background: linear-gradient(145deg, var(--blue-l) 0%, var(--blue) 100%);
-  box-shadow: 0 1px 0 rgba(255,255,255,0.2) inset, 0 12px 32px rgba(37,99,235,0.60);
+  background: linear-gradient(135deg, #b010d8 0%, #7e099c 100%);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.22) inset, 0 10px 28px rgba(152,10,187,0.62);
   transform: translateY(-2px);
 }
 .primary-action:disabled { opacity: 0.32; cursor: not-allowed; transform: none; box-shadow: none; }
@@ -798,7 +810,7 @@ input[type="checkbox"]:checked::after {
   height: 82vh;
   min-height: 540px;
   display: flex; flex-direction: column;
-  background: #171b37;
+  background: #0a0a0f;
   border-radius: 20px;
   border: 1px solid rgba(255,255,255,0.08);
   box-shadow: 0 32px 80px rgba(0,0,0,0.85);
@@ -825,7 +837,7 @@ input[type="checkbox"]:checked::after {
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   position: relative;
   z-index: 30;
-  background: #171b37;
+  background: #0a0a0f;
 }
 
 .modal-head-left { display: flex; align-items: center; gap: 14px; }
@@ -835,16 +847,16 @@ input[type="checkbox"]:checked::after {
   position: relative; flex-shrink: 0;
   width: 42px; height: 42px;
   border-radius: 12px;
-  background: #161e38;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: #140d1c;
+  border: 1px solid rgba(232, 121, 249, 0.35);
   display: flex; align-items: center; justify-content: center;
-  color: #38bdf8;
+  color: #e879f9;
   box-shadow: none;
 }
 .modal-avatar.hexagon {
   width: 40px; height: 40px;
   background: transparent;
-  color: #38bdf8;
+  color: #e879f9;
   display: flex; align-items: center; justify-content: center;
   clip-path: none;
   border-radius: 0;
@@ -857,12 +869,12 @@ input[type="checkbox"]:checked::after {
 .modal-kicker {
   display: flex; align-items: center;
   font-size: 11px; font-weight: 600;
-  color: #38bdf8;
+  color: #e879f9;
   margin-bottom: 3px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
-.modal-kicker span.text-blue-400 { color: #38bdf8; }
+.modal-kicker span.text-blue-400 { color: #e879f9; }
 
 .modal-head h3 {
   margin: 0 0 2px;
@@ -876,7 +888,7 @@ input[type="checkbox"]:checked::after {
 /* Close Button */
 .modal-close-btn {
   width: 34px; height: 34px; flex-shrink: 0;
-  background: #101426;
+  background: #0d0d14;
   border: 1px solid rgba(255,255,255,0.08);
   border-radius: 8px;
   color: #8a94b2; cursor: pointer;
@@ -902,7 +914,7 @@ input[type="checkbox"]:checked::after {
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   display: flex; flex-direction: column;
   overflow-y: auto;
-  background: #101426;
+  background: #0d0d14;
   scrollbar-width: none;
 }
 .modal-sidebar::-webkit-scrollbar { display: none; }
@@ -926,9 +938,9 @@ input[type="checkbox"]:checked::after {
 }
 .sidebar-section-label .section-icon svg { width: 15px; height: 15px; }
 .sidebar-section-label .section-icon.blue {
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  color: #38bdf8;
+  background: rgba(232, 121, 249, 0.12);
+  border: 1px solid rgba(232, 121, 249, 0.25);
+  color: #e879f9;
 }
 .sidebar-section-label .section-icon.violet {
   background: rgba(168, 85, 247, 0.12);
@@ -957,15 +969,15 @@ input[type="checkbox"]:checked::after {
 .input-wrap {
   position: relative; display: flex; align-items: center;
   gap: 6px; padding-left: 10px;
-  background: #0d1021;
+  background: #000000;
   border: 1px solid rgba(255,255,255,0.08);
   border-radius: 8px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
   box-shadow: inset 0 1px 3px rgba(0,0,0,0.40);
 }
 .input-wrap:focus-within {
-  border-color: rgba(56, 189, 248, 0.60);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+  border-color: rgba(232, 121, 249, 0.60);
+  box-shadow: 0 0 0 3px rgba(232, 121, 249, 0.15);
 }
 .input-wrap.is-error { border-color: #ef4444; }
 
@@ -1003,7 +1015,7 @@ input[type="checkbox"]:checked::after {
 .role-card:hover { background: rgba(255,255,255,0.04); }
 
 .role-card-dot { width: 8px; height: 8px; border-radius: 50%; }
-.role-card--blue .role-card-dot { background: #38bdf8; }
+.role-card--blue .role-card-dot { background: #e879f9; }
 .role-card--violet .role-card-dot { background: #a855f7; }
 .role-card--slate .role-card-dot { background: #8a94b2; }
 
@@ -1018,20 +1030,20 @@ input[type="checkbox"]:checked::after {
 
 /* Selected role card */
 .role-card--selected {
-  background: #171b37;
-  border-color: rgba(56, 189, 248, 0.45);
+  background: #0a0a0f;
+  border-color: rgba(232, 121, 249, 0.45);
   position: relative;
 }
 .role-card--selected::before {
   content: ''; position: absolute; left: 0; top: 6px; bottom: 6px;
   width: 3px; border-radius: 0 2px 2px 0;
-  background: linear-gradient(180deg, #38bdf8, #6366f1);
+  background: linear-gradient(180deg, #e879f9, #6366f1);
 }
-.role-card--selected.role-card--blue::before   { background: #38bdf8; }
+.role-card--selected.role-card--blue::before   { background: #e879f9; }
 .role-card--selected.role-card--violet::before { background: #a855f7; }
 .role-card--selected.role-card--slate::before  { background: #8a94b2; }
-.role-card--selected .role-check-ring { background: #38bdf8; }
-.role-card--selected.role-card--blue .role-check-ring { background: #38bdf8; }
+.role-card--selected .role-check-ring { background: #e879f9; }
+.role-card--selected.role-card--blue .role-check-ring { background: #e879f9; }
 .role-card--selected.role-card--violet .role-check-ring { background: #a855f7; }
 .role-card--selected.role-card--slate  .role-check-ring { background: #8a94b2; }
 
@@ -1051,7 +1063,7 @@ input[type="checkbox"]:checked::after {
 }
 .status-btn:hover { background: rgba(255,255,255,0.04); }
 .status-btn.active-status {
-  background: #171b37;
+  background: #0a0a0f;
   border-color: rgba(16, 185, 129, 0.4);
   color: #ffffff;
 }
@@ -1064,18 +1076,18 @@ input[type="checkbox"]:checked::after {
   display: flex; flex-direction: column;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(56, 189, 248, 0.25) transparent;
-  background: #171b37;
+  scrollbar-color: rgba(232, 121, 249, 0.25) transparent;
+  background: #0a0a0f;
 }
 .modal-permissions::-webkit-scrollbar { width: 4px; }
 .modal-permissions::-webkit-scrollbar-track { background: transparent; }
-.modal-permissions::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.25); border-radius: 4px; }
-.modal-permissions::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.45); }
+.modal-permissions::-webkit-scrollbar-thumb { background: rgba(232, 121, 249, 0.25); border-radius: 4px; }
+.modal-permissions::-webkit-scrollbar-thumb:hover { background: rgba(232, 121, 249, 0.45); }
 
 .permissions-header {
   display: flex; justify-content: space-between; align-items: center;
   position: sticky; top: 0; z-index: 20;
-  background: #171b37;
+  background: #0a0a0f;
   padding: 14px 22px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -1084,10 +1096,10 @@ input[type="checkbox"]:checked::after {
 }
 .permissions-header-left strong {
   font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
-  color: #38bdf8;
+  color: #e879f9;
 }
 .perm-count-badge { font-size: 12px; color: #8a94b2; }
-.perm-count-num { color: #38bdf8; font-weight: 700; }
+.perm-count-num { color: #e879f9; font-weight: 700; }
 
 /* Scroll container for categories */
 .permissions-scroll-area {
@@ -1107,24 +1119,24 @@ input[type="checkbox"]:checked::after {
 }
 
 .perm-category-label {
-  font-size: 10px; font-weight: 700; color: #38bdf8;
+  font-size: 10px; font-weight: 700; color: #e879f9;
   letter-spacing: 0.14em; text-transform: uppercase;
   display: flex; align-items: center; gap: 10px;
   flex: 1;
 }
 .perm-category-label::before {
   content: ''; width: 20px; height: 1px;
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0.60), transparent);
+  background: linear-gradient(90deg, rgba(232, 121, 249, 0.60), transparent);
 }
 .perm-category-label::after {
   content: ''; flex: 1; height: 1px;
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0.20), transparent);
+  background: linear-gradient(90deg, rgba(232, 121, 249, 0.20), transparent);
 }
 
 .perm-category-toggle-btn {
-  background: rgba(56, 189, 248, 0.08);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  color: #38bdf8;
+  background: rgba(232, 121, 249, 0.08);
+  border: 1px solid rgba(232, 121, 249, 0.25);
+  color: #e879f9;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -1140,11 +1152,11 @@ input[type="checkbox"]:checked::after {
 }
 
 .perm-category-toggle-btn:hover {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(232, 121, 249, 0.2);
+  border-color: rgba(232, 121, 249, 0.55);
   color: #fff;
   transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(56, 189, 248, 0.2);
+  box-shadow: 0 2px 8px rgba(232, 121, 249, 0.2);
 }
 
 .perm-toggle-dot {
@@ -1167,7 +1179,7 @@ input[type="checkbox"]:checked::after {
 
 /* Permission card */
 .perm-btn {
-  background: #101426;
+  background: #0d0d14;
   border: 1px solid rgba(255,255,255,0.06);
   box-shadow: 0 2px 6px rgba(0,0,0,0.25);
   border-radius: 10px;
@@ -1193,7 +1205,7 @@ input[type="checkbox"]:checked::after {
   transform: scale(0.99) translateY(0);
 }
 .perm-btn:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid #e879f9;
   outline-offset: 2px;
 }
 
@@ -1208,9 +1220,9 @@ input[type="checkbox"]:checked::after {
 }
 .perm-icon-box svg { width: 14px; height: 14px; }
 .perm-btn:hover .perm-icon-box {
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.15);
-  border-color: rgba(56, 189, 248, 0.3);
+  color: #e879f9;
+  background: rgba(232, 121, 249, 0.15);
+  border-color: rgba(232, 121, 249, 0.3);
   box-shadow: none;
 }
 
@@ -1236,16 +1248,16 @@ input[type="checkbox"]:checked::after {
 /* Selected permission card */
 .perm-btn.selected {
   background: #151c38;
-  border-color: rgba(56, 189, 248, 0.50);
+  border-color: rgba(232, 121, 249, 0.50);
   box-shadow: 0 4px 16px rgba(0,0,0,0.30);
 }
 .perm-btn.selected::before {
   display: none;
 }
 .perm-btn.selected .perm-icon-box {
-  background: #101426;
-  border-color: rgba(56, 189, 248, 0.4);
-  color: #38bdf8;
+  background: #0d0d14;
+  border-color: rgba(232, 121, 249, 0.4);
+  color: #e879f9;
 }
 .perm-btn.selected .perm-text strong {
   color: #FFFFFF;
@@ -1265,7 +1277,7 @@ input[type="checkbox"]:checked::after {
   padding: 14px 24px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   flex-shrink: 0;
-  background: #171b37;
+  background: #0a0a0f;
   position: relative;
   z-index: 30;
 }
@@ -1276,7 +1288,7 @@ input[type="checkbox"]:checked::after {
   font-size: 11px; color: #8a94b2; font-weight: 500;
   display: flex; align-items: center; gap: 4px;
 }
-.prog-count { color: #38bdf8; font-weight: 600; }
+.prog-count { color: #e879f9; font-weight: 600; }
 .progress-bar {
   width: 140px; height: 3px;
   background: rgba(255,255,255,0.08);
@@ -1379,7 +1391,7 @@ input.field-invalid { border-color: var(--rose) !important; }
   display: flex;
   gap: 8px;
   padding: 6px;
-  background: #101426;
+  background: #0d0d14;
   border: 1px solid rgba(255,255,255,0.06);
   border-radius: 14px;
   width: fit-content;
@@ -1411,9 +1423,9 @@ input.field-invalid { border-color: var(--rose) !important; }
 
 .section-tab.active {
   color: #ffffff;
-  background: #141a33;
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  box-shadow: none;
+  background: linear-gradient(135deg, rgba(152, 10, 187, 0.42) 0%, rgba(152, 10, 187, 0.18) 100%);
+  border: 1px solid rgba(232, 121, 249, 0.65);
+  box-shadow: 0 4px 18px rgba(152, 10, 187, 0.32);
   text-shadow: none;
 }
 
@@ -1571,7 +1583,7 @@ input.field-invalid { border-color: var(--rose) !important; }
 
 /* ── Premium Assignment Table ── */
 .sa-table {
-  background: #171b37;
+  background: #0a0a0f;
   border: 1px solid rgba(255,255,255,0.05);
   border-radius: 20px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
@@ -1695,17 +1707,17 @@ input.field-invalid { border-color: var(--rose) !important; }
   font-size: 12px;
   font-weight: 600;
   font-family: 'Inter', sans-serif;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #e879f9;
+  background: rgba(232, 121, 249, 0.12);
+  border: 1px solid rgba(232, 121, 249, 0.3);
   border-radius: 8px;
   white-space: nowrap;
   transition: all 0.2s ease;
   box-shadow: none;
 }
 .sa-chip:hover {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(232, 121, 249, 0.18);
+  border-color: rgba(232, 121, 249, 0.4);
   transform: translateY(-1px);
 }
 .sa-chip-remove {
@@ -1946,7 +1958,7 @@ input.field-invalid { border-color: var(--rose) !important; }
 .panel-head p { font-size: 0.73rem; color: var(--tx3); margin: 0; }
 .tc-label { display: block; font-size: 0.7rem; font-weight: 600; color: var(--tx3); margin-bottom: 0.25rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .tc-input { background: var(--s2); border: 1px solid var(--b2); border-radius: 0.3rem; padding: 0.32rem 0.65rem; font-size: 0.76rem; color: var(--tx1); width: 100%; }
-.tc-input:focus { outline: none; border-color: #38bdf8; }
+.tc-input:focus { outline: none; border-color: #e879f9; }
 .tc-add-btn { padding: 0.32rem 0.9rem; border-radius: 0.3rem; font-size: 0.76rem; font-weight: 600; background: var(--s2); border: 1px solid var(--b2); color: var(--tx1); cursor: pointer; white-space: nowrap; }
 .tc-add-btn:hover:not(:disabled) { border-color: #6366f1; color: #6366f1; }
 .tc-add-btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -1976,7 +1988,7 @@ input.field-invalid { border-color: var(--rose) !important; }
 .tc-empty-suggestions strong { display: block; color: var(--tx1); font-size: 0.8rem; margin-bottom: 0.1rem; }
 .tc-empty-suggestions span { font-size: 0.71rem; }
 .tc-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
-.tc-chip { display: inline-flex; align-items: center; gap: 0.28rem; background: rgba(56,189,248,0.1); border: 1px solid rgba(56,189,248,0.25); border-radius: 0.28rem; padding: 0.2rem 0.5rem; font-size: 0.73rem; font-weight: 600; color: #38bdf8; }
+.tc-chip { display: inline-flex; align-items: center; gap: 0.28rem; background: rgba(232, 121, 249,0.1); border: 1px solid rgba(232, 121, 249,0.25); border-radius: 0.28rem; padding: 0.2rem 0.5rem; font-size: 0.73rem; font-weight: 600; color: #e879f9; }
 .tc-chip-muted { background: rgba(110,117,136,0.08); border-color: var(--b1); color: var(--tx3); }
 .tc-chip-cat { font-weight: 400; font-size: 0.65rem; opacity: 0.6; }
 .tc-chip-remove { background: none; border: none; cursor: pointer; color: var(--tx3); font-size: 0.82rem; line-height: 1; padding: 0; }
@@ -2034,3 +2046,58 @@ input.field-invalid { border-color: var(--rose) !important; }
 .force-logout-confirm-actions { display: flex; gap: 0.5rem; margin-left: auto; }
 .force-logout-confirm-btn { padding: 0.3rem 0.85rem; background: rgba(239,68,68,0.2); border: 1px solid rgba(239,68,68,0.4); border-radius: 0.35rem; color: #f87171; font-size: 0.76rem; font-weight: 600; cursor: pointer; }
 .force-logout-confirm-btn:hover { background: rgba(239,68,68,0.35); }
+
+/* ── Obsidian Black & #980abb Global Tenant-Admin Polish ─────────── */
+.crm-shell-container .enterprise-grid,
+.crm-shell-container .kpi-card,
+.crm-shell-container .modal-box,
+.crm-shell-container .drawer,
+.crm-shell-container .panel,
+.crm-shell-container .card,
+.tenant-admin-shell .enterprise-grid,
+.tenant-admin-shell .kpi-card,
+.tenant-admin-shell .modal-box,
+.tenant-admin-shell .drawer,
+.tenant-admin-shell .panel,
+.tenant-admin-shell .card {
+  background: #0a0a0f !important;
+  border: 1px solid rgba(152, 10, 187, 0.36) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.88), 0 0 24px rgba(152, 10, 187, 0.14) !important;
+}
+
+.crm-shell-container .section-tab-bar,
+.tenant-admin-shell .section-tab-bar {
+  background: #07070b !important;
+  border: 1px solid rgba(152, 10, 187, 0.32) !important;
+}
+
+.crm-shell-container .secondary-action,
+.crm-shell-container .search-box input,
+.tenant-admin-shell .secondary-action,
+.tenant-admin-shell .search-box input {
+  background: #111119 !important;
+  border: 1px solid rgba(152, 10, 187, 0.32) !important;
+  color: #f1f5f9 !important;
+}
+
+.crm-shell-container .secondary-action:hover,
+.crm-shell-container .search-box input:focus,
+.tenant-admin-shell .secondary-action:hover,
+.tenant-admin-shell .search-box input:focus {
+  border-color: rgba(232, 121, 249, 0.65) !important;
+  box-shadow: 0 0 14px rgba(152, 10, 187, 0.25) !important;
+}
+
+.crm-shell-container .primary-action,
+.tenant-admin-shell .primary-action {
+  background: linear-gradient(135deg, #980abb 0%, #6b0785 100%) !important;
+  border: 1px solid rgba(232, 121, 249, 0.55) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 20px rgba(152, 10, 187, 0.38) !important;
+}
+
+.crm-shell-container .primary-action:hover,
+.tenant-admin-shell .primary-action:hover {
+  background: linear-gradient(135deg, #b010d8 0%, #7e099c 100%) !important;
+  box-shadow: 0 8px 26px rgba(152, 10, 187, 0.58) !important;
+}

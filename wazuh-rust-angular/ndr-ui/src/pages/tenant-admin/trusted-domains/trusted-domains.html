@@ -8,7 +8,7 @@
       <p>Allowlist domains to suppress false-positive DNS beaconing alerts for your organization.</p>
     </div>
     <div class="td-header-actions">
-      <button class="td-btn-secondary" type="button" (click)="runAiSuggest()" [disabled]="tdAiLoading()">
+      <button class="td-btn-ai" type="button" (click)="runAiSuggest()" [disabled]="tdAiLoading()">
         <lucide-icon [name]="SparklesIcon" class="w-4 h-4"></lucide-icon>
         {{ tdAiLoading() ? 'Analyzing…' : 'AI Suggest' }}
       </button>
@@ -19,26 +19,41 @@
     </div>
   </div>
 
-  <!-- ── KPI STRIP ── -->
+  <!-- ── KPI CARDS ── -->
   <div class="td-kpi-strip">
-    <div>
-      <span>Your Domains</span>
-      <strong class="kpi-green">{{ tenantOwnDomains().length }}</strong>
+    <div class="td-kpi-card">
+      <div class="td-kpi-meta">
+        <span>Your Domains</span>
+        <strong class="kpi-green">{{ tenantOwnDomains().length }}</strong>
+      </div>
+      <div class="td-kpi-icon green">
+        <lucide-icon [name]="ShieldIcon" class="w-4 h-4"></lucide-icon>
+      </div>
     </div>
-    <div>
-      <span>AI Suggestions</span>
-      <strong class="kpi-amber">{{ tdAiSuggestions().length }}</strong>
+    <div class="td-kpi-card">
+      <div class="td-kpi-meta">
+        <span>AI Suggestions</span>
+        <strong class="kpi-amber">{{ tdAiSuggestions().length }}</strong>
+      </div>
+      <div class="td-kpi-icon amber">
+        <lucide-icon [name]="SparklesIcon" class="w-4 h-4"></lucide-icon>
+      </div>
     </div>
-    <div>
-      <span>Global Domains</span>
-      <strong class="kpi-violet">{{ globalDomains().length }}</strong>
+    <div class="td-kpi-card">
+      <div class="td-kpi-meta">
+        <span>Global Domains</span>
+        <strong class="kpi-orchid">{{ globalDomains().length }}</strong>
+      </div>
+      <div class="td-kpi-icon orchid">
+        <lucide-icon [name]="GlobeIcon" class="w-4 h-4"></lucide-icon>
+      </div>
     </div>
   </div>
 
   <!-- ── MAIN GRID ── -->
-  <div class="td-grid">
+  <div class="td-grid" [class.td-grid--split]="globalDomains().length > 0 || loadingTrustedDomains()">
 
-    <!-- LEFT: main content -->
+    <!-- LEFT / FULL: main content -->
     <div class="td-main">
 
       <!-- AI not configured notice -->
@@ -53,7 +68,7 @@
           <div class="td-panel-icon amber">
             <lucide-icon [name]="SparklesIcon" class="w-4 h-4"></lucide-icon>
           </div>
-          <div>
+          <div class="td-panel-title-wrap">
             <h3>AI Suggestions</h3>
             <p>Frequently queried domains that look like legitimate services — add them to stop false-positive alerts.</p>
           </div>
@@ -79,10 +94,10 @@
       <!-- Add Domain panel -->
       <section class="td-panel">
         <div class="td-panel-head">
-          <div class="td-panel-icon">
+          <div class="td-panel-icon orchid">
             <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
           </div>
-          <div>
+          <div class="td-panel-title-wrap">
             <h3>Add Domain</h3>
             <p>Exclude a domain from DNS beaconing alerts across your organization.</p>
           </div>
@@ -120,15 +135,15 @@
                      placeholder="Why this domain is trusted" />
             </div>
           </div>
-        </div>
-
-        <div class="td-form-footer">
-          <button class="td-add-btn"
-                  (click)="addTrustedDomain()"
-                  [disabled]="tdSaving() || !tdNewDomain().trim()">
-            <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
-            {{ tdSaving() ? 'Adding…' : 'Add Domain' }}
-          </button>
+          <div class="td-field td-field-btn">
+            <button class="td-add-btn"
+                    type="button"
+                    (click)="addTrustedDomain()"
+                    [disabled]="tdSaving() || !tdNewDomain().trim()">
+              <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
+              {{ tdSaving() ? 'Adding…' : 'Add Domain' }}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -138,7 +153,7 @@
           <div class="td-panel-icon green">
             <lucide-icon [name]="ShieldIcon" class="w-4 h-4"></lucide-icon>
           </div>
-          <div>
+          <div class="td-panel-title-wrap">
             <h3>Your Organization's Allowlist</h3>
             <p>Custom entries that suppress DNS beaconing alerts for your tenant.</p>
           </div>
@@ -152,7 +167,7 @@
         <div class="td-domain-list" *ngIf="!loadingTrustedDomains() && tenantOwnDomains().length > 0">
           <div *ngFor="let d of tenantOwnDomains()" class="td-domain-row">
             <div class="td-row-icon green">
-              <lucide-icon [name]="GlobeIcon" class="w-3 h-3"></lucide-icon>
+              <lucide-icon [name]="GlobeIcon" class="w-3.5 h-3.5"></lucide-icon>
             </div>
             <span class="td-domain-name">{{ d.domain }}</span>
             <span class="td-cat-badge">{{ d.category }}</span>
@@ -161,25 +176,29 @@
           </div>
         </div>
 
-        <p *ngIf="!loadingTrustedDomains() && tenantOwnDomains().length === 0" class="td-empty">
-          No entries yet. Add domains above to stop false-positive DNS beaconing alerts.
-        </p>
+        <div *ngIf="!loadingTrustedDomains() && tenantOwnDomains().length === 0" class="td-empty-box">
+          <div class="td-empty-icon">
+            <lucide-icon [name]="ShieldIcon" class="w-5 h-5"></lucide-icon>
+          </div>
+          <p class="td-empty-title">No trusted domains yet</p>
+          <p class="td-empty">Add a domain above or run <strong>AI Suggest</strong> to suppress false-positive DNS beaconing alerts.</p>
+        </div>
       </section>
 
     </div>
 
     <!-- RIGHT: Global list -->
-    <aside class="td-sidebar">
-      <section class="td-panel td-panel-violet" *ngIf="globalDomains().length > 0 || loadingTrustedDomains()">
+    <aside class="td-sidebar" *ngIf="globalDomains().length > 0 || loadingTrustedDomains()">
+      <section class="td-panel td-panel-orchid">
         <div class="td-panel-head">
-          <div class="td-panel-icon violet">
+          <div class="td-panel-icon orchid">
             <lucide-icon [name]="GlobeIcon" class="w-4 h-4"></lucide-icon>
           </div>
-          <div>
+          <div class="td-panel-title-wrap">
             <h3>Global List</h3>
             <p>Shared read-only list. Applies to all organizations.</p>
           </div>
-          <span class="td-badge violet">{{ globalDomains().length }}</span>
+          <span class="td-badge orchid">{{ globalDomains().length }}</span>
         </div>
 
         <div *ngIf="loadingTrustedDomains()" class="td-skeleton-list">

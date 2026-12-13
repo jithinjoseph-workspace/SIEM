@@ -1,4 +1,4 @@
-﻿import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Api, SensorKey } from '../../../services/api/api';
 import { ArkimeService } from '../../../services/arkime/arkime';
@@ -24,13 +24,8 @@ export class Health implements OnInit, OnDestroy {
   lastSensorSeen = '';
 
   services: any[] = [
-    { name: 'ProVigil Sentry IDS',        status: 'unknown', type: 'agent-z',       label: 'Tenant Sensor'     },
-    { name: 'ProVigil Scout EVE',    status: 'unknown', type: 'agent-s',   label: 'Tenant Sensor'     },
-    { name: 'Telemetry Pipeline', status: 'unknown', type: 'vector',     label: 'Tenant Sensor'     },
-    { name: 'PCAP Engine',     status: 'unknown', type: 'arkime',     label: 'Tenant Sensor'     },
-    { name: 'Kafka Broker',    status: 'unknown', type: 'kafka',      label: 'Platform Service'  },
-    { name: 'NDR Engine',      status: 'unknown', type: 'engine',     label: 'Platform Service'  },
-    { name: 'ClickHouse DB',   status: 'unknown', type: 'clickhouse', label: 'Platform Service'  },
+    { name: 'ProVigil Sentry', status: 'unknown', type: 'agent-z', label: 'Network Flow & Protocol Sensor' },
+    { name: 'ProVigil Scout',  status: 'unknown', type: 'agent-s', label: 'Deep Packet Inspection Sensor' },
   ];
 
   arkimeUrl = '';
@@ -65,16 +60,11 @@ export class Health implements OnInit, OnDestroy {
         this.sessions      = data.sessions     || 0;
         this.sigmaRules    = data.sigma_rules  || 0;
 
-        // Update all service statuses from services object
-        const svc = data.services || {};
-        this.updateStatus('kafka', this.normalizeStatus(svc.kafka));
-        this.updateStatus('engine', this.normalizeStatus(svc.engine || 'running'));
-        this.updateStatus('clickhouse', this.normalizeStatus(svc.clickhouse));
+        // Sensor statuses come from loadSensorHealth()
         this.cdr.detectChanges();
       },
       error: () => {
-        ['agent-z', 'agent-s', 'vector', 'kafka', 'engine', 'clickhouse']
-          .forEach(s => this.updateStatus(s, 'stopped'));
+        ['agent-z', 'agent-s'].forEach(s => this.updateStatus(s, 'stopped'));
         this.cdr.detectChanges();
       }
     });
@@ -99,20 +89,13 @@ export class Health implements OnInit, OnDestroy {
 
         this.updateStatus('agent-z', this.rollupServiceStatus(sensors, 'agent-z'));
         this.updateStatus('agent-s', this.rollupServiceStatus(sensors, 'agent-s'));
-        this.updateStatus('vector', this.rollupServiceStatus(sensors, 'vector'));
-        this.updateStatus('arkime', this.rollupServiceStatus(sensors, 'arkime'));
-        
-        const arkimeSensors = sensors.filter(s => s.arkime_url);
-        if (arkimeSensors.length > 0) {
-          this.arkimeUrl = arkimeSensors[0].arkime_url!;
-        }
         this.cdr.detectChanges();
       },
       error: (err) => {
         this.activeSensors = 0;
         this.onlineSensors = 0;
         this.lastSensorSeen = err.message || 'API Error';
-        ['agent-z', 'agent-s', 'vector', 'arkime'].forEach(service => this.updateStatus(service, 'unknown'));
+        ['agent-z', 'agent-s'].forEach(service => this.updateStatus(service, 'unknown'));
         this.cdr.detectChanges();
       }
     });

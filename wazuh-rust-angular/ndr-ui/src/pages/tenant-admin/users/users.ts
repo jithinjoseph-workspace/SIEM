@@ -13,7 +13,7 @@ import {
   UserCircle, ChevronRight, Server, FolderSearch, Bot, Cpu, Plus,
   AlertCircle, XCircle, ChevronDown, Check, RotateCcw,
   Database, ShieldAlert, ScrollText, Zap, Layers, Sparkles, TrendingUp,
-  Bug, FileCheck, Terminal, Eye, EyeOff, Copy
+  Bug, FileCheck, Terminal, Inbox, Eye, EyeOff, Copy
 } from 'lucide-angular';
 import { Api, SensorKey, SensorAssignment } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
@@ -367,7 +367,149 @@ export class UsersSection implements OnInit, OnDestroy {
     }
   };
 
-  readonly permissionOptions: PermissionOption[] = TENANT_PERMISSION_OPTIONS;
+  readonly permissionOptions: PermissionOption[] = [
+    // Shared / Overview
+    {
+      key: 'dashboard',
+      label: 'Overview (Unified CMS)',
+      description: 'Customizable main SOC overview across all licensed services',
+      icon: LayoutDashboard,
+    },
+    {
+      key: 'executive',
+      label: 'Executive & Access',
+      description: 'Management figures, user activity and access audit',
+      icon: FolderSearch,
+    },
+    {
+      key: 'ai-activity',
+      label: 'ARIA AI Activity',
+      description: 'Real-time ARIA triage & neural engine interactions',
+      icon: Bot,
+      requiredFeatures: ['ai'],
+    },
+    {
+      key: 'ai-report',
+      label: 'AI Threat Reports',
+      description: 'AI-generated executive & threat intelligence reports',
+      icon: Bot,
+      requiredFeatures: ['ai'],
+    },
+
+    // NDR pages
+    {
+      key: 'alerts',
+      label: 'NDR Alerts & Detection',
+      description: 'Network alerts, triage, attack map, and ML anomaly detection',
+      icon: Bell,
+      requiredFeatures: ['ndr', 'soar'],
+      subPages: (f) => [
+        'Alerts',
+        'Alert Triage',
+        'Attack Map',
+        'Machine Learning',
+        ...(f.includes('ndr') && !f.includes('siem') ? ['Identity (UEBA)'] : []),
+        ...(f.includes('siem') || f.includes('edr') ? ['XDR Incidents'] : []),
+      ],
+    },
+    { key: 'logs',         label: 'Network Logs',          description: 'Raw & parsed network telemetry records', icon: FileText,     requiredFeatures: ['ndr'] },
+    {
+      key: 'assets',
+      label: 'Network Assets',
+      description: 'Discovered network hosts and service inventory',
+      icon: Server,
+      requiredFeatures: ['ndr', 'soar'],
+      subPages: (f) => (!f.includes('siem') && !f.includes('edr') ? ['Asset Coverage'] : []),
+    },
+    { key: 'network-map',  label: 'Network Topology Map',  description: 'Interactive east-west & external topology', icon: Network,      requiredFeatures: ['ndr'] },
+    { key: 'live',         label: 'Live Telemetry Stream', description: 'Real-time ProVigil Scout & Sentry stream',  icon: Radio,        requiredFeatures: ['ndr'] },
+    {
+      key: 'intel',
+      label: 'Threat Intel (NDR)',
+      description: 'IOC enrichment and reputation lookup',
+      icon: Globe,
+      requiredFeatures: ['threat_intel'],
+      subPages: (f) => (f.includes('ndr') && !f.includes('siem') ? ['Threat Feeds'] : []),
+    },
+    { key: 'rules',        label: 'NDR Rules',             description: 'Network SIGMA & correlation rules',         icon: Gem,          requiredFeatures: ['ndr'] },
+    { key: 'retrospective',label: 'Retrospective Scan',    description: 'Historical rule re-scan over network logs', icon: RotateCcw,    requiredFeatures: ['ndr'] },
+    { key: 'honeypots',    label: 'Deception Honeypots',   description: 'Network decoy trap management',             icon: Shield,       requiredFeatures: ['ndr'] },
+    { key: 'soar',         label: 'SOAR & Playbooks',      description: 'Cases, automated playbooks & response',     icon: Zap,          requiredFeatures: ['soar'] },
+    { key: 'evidence',     label: 'Evidence Locker',       description: 'PCAP & forensic artifact locker',           icon: FolderSearch, requiredFeatures: ['ndr'] },
+    { key: 'health',       label: 'System Health',         description: 'Engine, sensor & pipeline health',          icon: Activity,     requiredFeatures: ['ndr'] },
+
+    // SIEM pages
+    {
+      key: 'siem',
+      label: 'Full SIEM Suite (Master Switch)',
+      description: 'Grants access to every SIEM monitoring, detection & AI page',
+      icon: Layers,
+      requiredFeatures: ['siem'],
+      isSuiteMaster: true,
+    },
+    { key: 'siem-dashboard', label: 'SIEM Overview',           description: 'Log & endpoint security events overview', icon: ShieldAlert, requiredFeatures: ['siem'] },
+    {
+      key: 'siem-alerts',
+      label: 'SIEM Alerts & Investigation',
+      description: 'Rule alerts, triage, investigation, suppressions & AI analysis',
+      icon: Bell,
+      requiredFeatures: ['siem'],
+      subPages: (f) => [
+        'Alerts',
+        'Alert Triage',
+        'Investigation',
+        'Suppressions',
+        'Security Posture',
+        'Identity (UEBA)',
+        'XDR Incidents',
+        ...(f.includes('ai') ? ['AI Copilot', 'AI Oversight'] : []),
+        ...(f.includes('threat_intel') ? ['Threat Intel', 'Threat Swarm'] : []),
+      ],
+    },
+    { key: 'siem-logs',      label: 'SIEM Telemetry Logs',     description: 'Ingested log search & live stream',       icon: ScrollText,  requiredFeatures: ['siem'] },
+    { key: 'siem-collectors', label: 'Log Collectors',         description: 'Collectors and the computers and devices sending logs through them', icon: Inbox, requiredFeatures: ['siem'] },
+    {
+      key: 'siem-rules',
+      label: 'SIEM & Sigma Rules',
+      description: 'Detection rules, Sigma studio & retrospective scans',
+      icon: Gem,
+      requiredFeatures: ['siem'],
+      subPages: () => ['Rules', 'Sigma Detection', 'Retrospective'],
+    },
+    { key: 'siem-parsers',   label: 'Dynamic Parsers',         description: 'Learned log decoders & custom parsers',   icon: Cpu,         requiredFeatures: ['siem'] },
+    { key: 'siem-logtest',   label: 'Logtest Console',         description: 'Interactive rule & decoder testing',      icon: Terminal,    requiredFeatures: ['siem'] },
+    {
+      key: 'siem-mitre',
+      label: 'MITRE ATT&CK & Predictions',
+      description: 'ATT&CK matrix, Red Swarm & threat forecasting',
+      icon: Shield,
+      requiredFeatures: ['siem'],
+      subPages: () => ['MITRE ATT&CK', 'Red Swarm', 'Threat Predictions'],
+    },
+
+    // EDR pages (all display labels use EDR terminology; backend keys remain siem-* for compatibility)
+    {
+      key: 'edr',
+      label: 'Full EDR Suite (Master Switch)',
+      description: 'Grants access to every EDR page except endpoint deployment',
+      icon: Server,
+      requiredFeatures: ['edr'],
+      isSuiteMaster: true,
+    },
+    {
+      key: 'siem-agents',
+      label: 'EDR Endpoint Fleet & Risk',
+      description: 'Managed endpoints, coverage, deception & risk fabric',
+      icon: Server,
+      requiredFeatures: ['edr'],
+      subPages: () => ['Endpoint Fleet', 'Asset Coverage', 'Deception', 'Intent Radar', 'Risk Fabric'],
+    },
+    { key: 'siem-agent-deploy',    label: 'EDR Endpoint Deployment',       description: 'Enroll and deploy new endpoint agents',   icon: Server,      requiredFeatures: ['edr'] },
+    { key: 'siem-vulnerabilities', label: 'EDR Vulnerabilities (CVE)',     description: 'CVE detections & patch posture per host', icon: Bug,         requiredFeatures: ['edr'] },
+    { key: 'siem-compliance',      label: 'EDR Compliance Audit',          description: 'Endpoint configuration assessment',       icon: ShieldCheck, requiredFeatures: ['edr'] },
+    { key: 'siem-fim',             label: 'EDR File Integrity (FIM)',      description: 'Real-time endpoint file integrity events',icon: FileCheck,   requiredFeatures: ['edr'] },
+    { key: 'siem-active-response', label: 'EDR Active Response',           description: 'Host containment & IP block actions',     icon: Zap,         requiredFeatures: ['edr'] },
+  ];
 
   // ── License-aware permission computed signals ──────────────────────────────
   readonly hasXdrFeature = computed(() => {
@@ -375,9 +517,62 @@ export class UsersSection implements OnInit, OnDestroy {
     return f.includes('siem') || f.includes('edr');
   });
 
-  readonly permissionCategories = computed<PermissionCategory[]>(() =>
-    buildPermissionCategories(this._tenantFeatures())
-  );
+  readonly permissionCategories = computed<PermissionCategory[]>(() => {
+    const feats = this._tenantFeatures();
+    const hasNdr = feats.includes('ndr');
+    const hasSiem = feats.includes('siem');
+    const hasEdr = feats.includes('edr');
+
+    const licensed = this.permissionOptions.filter(p => {
+      if (!p.requiredFeatures || p.requiredFeatures.length === 0) return true;
+      return p.requiredFeatures.some(f => feats.includes(f));
+    });
+
+    const cats: { id: 'shared' | 'ndr' | 'siem' | 'edr'; title: string; accent: 'cyan' | 'emerald' | 'sky' | 'violet'; keys: string[] }[] = [
+      {
+        id: 'shared',
+        title: 'OVERVIEW & SHARED',
+        accent: 'cyan',
+        keys: ['dashboard', 'executive', 'ai-activity', 'ai-report'],
+      },
+      {
+        id: 'ndr',
+        title: 'NDR · THREATS, NETWORK & DETECTION',
+        accent: 'emerald',
+        keys: hasNdr
+          ? ['alerts', 'logs', 'assets', 'network-map', 'live', 'intel', 'rules', 'retrospective', 'honeypots', 'soar', 'evidence', 'health']
+          : [],
+      },
+      {
+        id: 'siem',
+        title: 'SIEM · LOGS, DETECTION & AI',
+        accent: 'sky',
+        keys: hasSiem
+          ? ['siem', 'siem-dashboard', 'siem-alerts', 'siem-logs', 'siem-collectors', 'siem-rules', 'siem-parsers', 'siem-logtest', 'siem-mitre', ...(hasNdr ? [] : ['soar'])]
+          : [],
+      },
+      {
+        id: 'edr',
+        title: 'EDR · ENDPOINTS, RISK & RESPONSE',
+        accent: 'violet',
+        keys: hasEdr
+          ? ['edr', 'siem-agents', 'siem-agent-deploy', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response']
+          : [],
+      },
+    ];
+
+    return cats
+      .map(cat => ({
+        id: cat.id,
+        title: cat.title,
+        accent: cat.accent,
+        options: cat.keys
+          .map(k => licensed.find(p => p.key === k))
+          .filter((p): p is PermissionOption => Boolean(p))
+          .map(p => ({ ...p, resolvedSubPages: p.subPages ? p.subPages(feats) : [] })),
+      }))
+      .filter(cat => cat.options.length > 0);
+  });
 
   readonly filteredPermissionCategories = computed<PermissionCategory[]>(() => {
     const filter = this.permServiceFilter();
@@ -974,10 +1169,21 @@ export class UsersSection implements OnInit, OnDestroy {
     const nums = '23456789';
     const syms = '!@#$%^&*';
     const all = upper + lower + nums + syms;
-    const pick = (src: string) => src[Math.floor(Math.random() * src.length)];
+    const pick = (src: string) => {
+      const below = (n: number): number => {
+        const v = crypto.getRandomValues(new Uint32Array(1))[0];
+        return v < Math.floor(2 ** 32 / n) * n ? v % n : below(n);
+      };
+      return src[below(src.length)];
+    };
     const chars = [pick(upper), pick(lower), pick(nums), pick(syms)];
     for (let i = 0; i < 10; i++) chars.push(pick(all));
-    this.userForm.password = chars.sort(() => Math.random() - 0.5).join('');
+    for (let i = chars.length - 1; i > 0; i--) {
+      const v = crypto.getRandomValues(new Uint32Array(1))[0];
+      const j = v % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    this.userForm.password = chars.join('');
     this.passwordTouched.set(true);
     this.showPassword.set(true);
   }

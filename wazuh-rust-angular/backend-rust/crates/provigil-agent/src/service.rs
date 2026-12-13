@@ -35,6 +35,52 @@ pub static RUNNING: AtomicBool = AtomicBool::new(true);
 #[cfg(windows)]
 const RECOVERY_ACTIONS: &str = "restart/5000/restart/10000/restart/60000";
 
+/// The recovery actions cover a crash, never a start that timed out: on a PC busy at boot Windows
+/// gives up after 30-45 s and the agent stays off. This task starts it again, only in the first
+/// hour after a boot, so an administrator's later stop stays a stop.
+#[cfg(windows)]
+const BOOT_TASK: &str = "ProVigil agent boot check";
+/// In the task's description: a task without it (an older definition) is registered again.
+#[cfg(windows)]
+const BOOT_TASK_VERSION: &str = "ProVigil boot check 1";
+
+/// The task, as Task Scheduler XML. It deletes itself when the service is gone (any uninstaller).
+#[cfg(windows)]
+fn boot_task_xml() -> String {
+    format!(
+        r#"<?xml version="1.0"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>{BOOT_TASK_VERSION}: starts the ProVigil agent when it did not start with Windows.</Description></RegistrationInfo>
+  <Triggers><BootTrigger><Repetition><Interval>PT5M</Interval><Duration>PT1H</Duration></Repetition><Delay>PT3M</Delay></BootTrigger></Triggers>
+  <Principals><Principal id="A"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT4M</ExecutionTimeLimit></Settings>
+  <Actions Context="A"><Exec><Command>%SystemRoot%\System32\cmd.exe</Command><Arguments>/d /c "%SystemRoot%\System32\sc.exe query {SERVICE_NAME} &gt;nul || (%SystemRoot%\System32\schtasks.exe /Delete /F /TN "{BOOT_TASK}" &amp; exit) &amp; %SystemRoot%\System32\sc.exe start {SERVICE_NAME}"</Arguments></Exec></Actions>
+</Task>
+"#
+    )
+}
+
+/// Registers the boot task when it is missing or older.
+#[cfg(windows)]
+fn ensure_boot_task() -> Result<(), String> {
+    let schtasks = |args: &[&str]| std::process::Command::new("schtasks.exe").args(args).output().map_err(|e| e.to_string());
+    let found = schtasks(&["/Query", "/TN", BOOT_TASK, "/XML"])?;
+    if found.status.success() && String::from_utf8_lossy(&found.stdout).contains(BOOT_TASK_VERSION) {
+        return Ok(());
+    }
+    // in the agent's own folder: only administrators can write there, the task runs as SYSTEM
+    let file = std::env::current_dir().map_err(|e| e.to_string())?.join("data").join("boot-check.xml");
+    std::fs::write(&file, boot_task_xml()).map_err(|e| e.to_string())?;
+    let made = schtasks(&["/Create", "/F", "/TN", BOOT_TASK, "/XML", &file.to_string_lossy()]);
+    let _ = std::fs::remove_file(&file);
+    let made = made?;
+    if !made.status.success() {
+        return Err(String::from_utf8_lossy(&made.stderr).trim().to_string());
+    }
+    info!("Boot check registered: Windows starts the agent again when it did not start with the PC");
+    Ok(())
+}
+
 #[cfg(windows)]
 define_windows_service!(ffi_service_main, win_service_main);
 
@@ -91,6 +137,12 @@ fn run_service_internal() -> Result<(), windows_service::Error> {
     status_handle.set_service_status(running_status)?;
 
     info!("ProVigil Windows Agent service is now in RUNNING state.");
+    // here, not in the installers: the MSI, the scripts and upgrades of older agents all get it
+    std::thread::spawn(|| {
+        if let Err(e) = ensure_boot_task() {
+            tracing::warn!(error = %e, "Boot check not registered");
+        }
+    });
 
     // Run the agent async loop in a dedicated multi-threaded runtime
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -205,6 +257,7 @@ pub fn uninstall_service() -> Result<(), String> {
         .args(["-NoProfile", "-NonInteractive", "-Command", &format!("Stop-Service -Name '{}' -Force -ErrorAction SilentlyContinue; Remove-Service -Name '{}' -ErrorAction SilentlyContinue", SERVICE_NAME, SERVICE_NAME)])
         .output();
     let _ = Command::new("sc.exe").args(["delete", SERVICE_NAME]).output();
+    let _ = Command::new("schtasks.exe").args(["/Delete", "/F", "/TN", BOOT_TASK]).output();
 
     info!("ProVigil Windows Service uninstalled successfully.");
     Ok(())
@@ -255,6 +308,21 @@ pub fn is_running() -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The XML is well formed (its `&`, `>` escaped) and runs only after a boot, as SYSTEM.
+    #[cfg(windows)]
+    #[test]
+    fn boot_task_is_valid() {
+        let xml = super::boot_task_xml();
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("t.xml");
+        std::fs::write(&f, &xml).unwrap();
+        let script = format!("$x = [xml](Get-Content -Raw '{}'); $x.Task.Triggers.ChildNodes.Name; $x.Task.Principals.Principal.UserId; $x.Task.Actions.Exec.Arguments", f.display());
+        let o = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", &script]).output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout).into_owned();
+        assert!(out.contains("BootTrigger") && out.contains("S-1-5-18"), "{out} {}", String::from_utf8_lossy(&o.stderr));
+        assert!(out.contains(r"sc.exe query ProVigilSvc >nul || (") && out.contains(r"& %SystemRoot%\System32\sc.exe start ProVigilSvc"), "{out}");
+    }
+
     /// The installed service has the recovery actions `install_service` sets, read back with
     /// `sc qfailure` (needs the agent installed; changes nothing).
     #[cfg(windows)]

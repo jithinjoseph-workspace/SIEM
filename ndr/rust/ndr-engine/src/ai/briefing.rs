@@ -442,7 +442,9 @@ mod tests {
             name: name.into(), provider_type: "openai".into(), api_key: key.into(), model: "test-model".into(),
             base_url: format!("{base}/{path}"), endpoint_path: String::new(), msg_format: String::new(), priority: prio,
         };
-        let providers = vec![p("bad", "bad", "k-bad", 1), p("nokey", "good", "", 2), p("good", "good", "k-good", 3)];
+        // no key and no address of its own: skipped (one with its own address is a self-hosted model and is called)
+        let nokey = AiProvider { base_url: String::new(), ..p("nokey", "good", "", 2) };
+        let providers = vec![p("bad", "bad", "k-bad", 1), nokey, p("good", "good", "k-good", 3)];
         let reply = ask(&providers, &facts()).await;
         assert_eq!(reply, "Look at 10.0.5.5 first.", "trimmed answer from the first provider that works");
 

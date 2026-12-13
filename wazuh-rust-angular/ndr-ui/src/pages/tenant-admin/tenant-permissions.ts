@@ -1,6 +1,6 @@
 import {
   Activity, Bell, Bot, Bug, Cpu, FileCheck, FileText, FolderSearch,
-  Gem, Globe, Layers, LayoutDashboard, Network, Radio, RotateCcw,
+  Gem, Globe, Inbox, Layers, LayoutDashboard, Network, Radio, RotateCcw,
   ScrollText, Server, Shield, ShieldAlert, ShieldCheck, Terminal, Zap
 } from 'lucide-angular';
 
@@ -121,6 +121,7 @@ export const TENANT_PERMISSION_OPTIONS: PermissionOption[] = [
     ],
   },
   { key: 'siem-logs',      label: 'SIEM Telemetry Logs',     description: 'Ingested log search & live stream',       icon: ScrollText,  requiredFeatures: ['siem'] },
+  { key: 'siem-collectors', label: 'Log Collectors',         description: 'Collectors and the computers and devices sending logs through them', icon: Inbox, requiredFeatures: ['siem'] },
   {
     key: 'siem-rules',
     label: 'SIEM & Sigma Rules',
@@ -194,7 +195,7 @@ export function buildPermissionCategories(feats: string[]): PermissionCategory[]
       title: 'SIEM · LOGS, DETECTION & AI',
       accent: 'sky',
       keys: hasSiem
-        ? ['siem', 'siem-dashboard', 'siem-alerts', 'siem-logs', 'siem-rules', 'siem-parsers', 'siem-logtest', 'siem-mitre', ...(hasNdr ? [] : ['soar'])]
+        ? ['siem', 'siem-dashboard', 'siem-alerts', 'siem-logs', 'siem-collectors', 'siem-rules', 'siem-parsers', 'siem-logtest', 'siem-mitre', ...(hasNdr ? [] : ['soar'])]
         : [],
     },
     {

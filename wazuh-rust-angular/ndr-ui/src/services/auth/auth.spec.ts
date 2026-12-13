@@ -1,16 +1,35 @@
 import { TestBed } from '@angular/core/testing';
 
-import { Auth } from './auth';
+import { AuthService, EDR_PERMISSIONS } from './auth';
 
-describe('Auth', () => {
-  let service: Auth;
+describe('AuthService', () => {
+  let service: AuthService;
 
   beforeEach(() => {
     TestBed.configureTestingModule({});
-    service = TestBed.inject(Auth);
+    service = TestBed.inject(AuthService);
   });
 
   it('should be created', () => {
     expect(service).toBeTruthy();
+  });
+
+  it('keeps SIEM and EDR pages apart', () => {
+    const as = (permissions: string[], features: string[]) =>
+      vi.spyOn(service, 'getUser').mockReturnValue({ role: 'analyst', permissions, features } as any);
+    as(['siem'], ['siem', 'edr']);
+    expect(service.hasPermission('siem-collectors')).toBe(true);
+    for (const p of EDR_PERMISSIONS) expect(service.hasPermission(p), p).toBe(false);
+    as(['edr'], ['siem', 'edr']);
+    expect(service.hasPermission('siem-agents')).toBe(true);
+    expect(service.hasPermission('siem-agent-deploy'), 'granted on its own').toBe(false);
+    for (const p of ['siem-collectors', 'siem-alerts', 'siem-logs']) expect(service.hasPermission(p), p).toBe(false);
+    // given by name, but the client has no EDR licence
+    as(['siem-agents', 'siem-collectors'], ['siem']);
+    expect(service.licensedFor('siem-agents')).toBe(false);
+    expect(service.licensedFor('siem-collectors')).toBe(true);
+    expect(service.siemHomeRoute()).toBe('/analyst/siem-collectors');
+    as(['assets'], ['ndr']);
+    expect(service.licensedFor('siem-agents|assets'), 'shared with NDR').toBe(true);
   });
 });

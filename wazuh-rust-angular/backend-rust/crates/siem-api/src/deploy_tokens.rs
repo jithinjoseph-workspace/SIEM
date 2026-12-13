@@ -212,6 +212,10 @@ pub async fn create(State(state): State<AppState>, Extension(ctx): Extension<Aut
     if label.is_empty() {
         return bad(StatusCode::BAD_REQUEST, "Give the deployment a name (for example \"Head office, November\")");
     }
+    // every computer would be refused at enrollment: say it here instead
+    if let Err(m) = crate::agreement::check(&state, &tenant).await {
+        return bad(StatusCode::FORBIDDEN, &m);
+    }
     let days = p["days"].as_u64().unwrap_or(DEFAULT_DAYS);
     let max = p["max"].as_u64().unwrap_or(0);
     if !(1..=MAX_DAYS).contains(&days) || !(1..=MAX_ENROLLMENTS as u64).contains(&max) {

@@ -80,9 +80,10 @@ source "qemu" "collector" {
   memory           = var.memory
   headless         = true
   http_directory   = "http"
-  boot_wait        = "5s"
+  # the boot menu waits 30 s; on a busy build PC it is not up yet after 5 s and the keys are lost
+  boot_wait        = "15s"
   boot_command = [
-    "c<wait>",
+    "c<wait3>",
     "linux /casper/vmlinuz --- autoinstall ds='nocloud-net;s=http://{{ .HTTPIP }}:{{ .HTTPPort }}/'<enter><wait>",
     "initrd /casper/initrd<enter><wait>",
     "boot<enter>",

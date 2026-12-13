@@ -628,8 +628,10 @@ pub fn keepalive_body(identity: &AgentIdentity, labels: &[Label], agent_ip: Opti
 
 /// The keepalive answer's entry that lets this agent send its file integrity baseline now.
 const FIM_STATE_ALLOWED: &str = "fim_state_allowed";
-/// Event batches hold this many events at most (fewer after a batch too large for the manager).
-const BATCH: usize = 100;
+/// Event batches hold this many events at most (and `buffer::BATCH_BYTES`; fewer after a batch too
+/// large for the manager). One batch is sent at a time: with 100 a busy collector stayed at about
+/// 1,000 events/s.
+const BATCH: usize = 1000;
 /// Keepalives refused in a row (401, 404, 410) before the agent enrolls again.
 const REFUSALS: u32 = 3;
 /// Command results kept while the manager cannot be reached.
@@ -931,6 +933,7 @@ impl AgentTransport {
                 Err(format!("Ingest rejected: {e}"))
             }
         };
+        self.buffer.batch_done();
         // after the re-queue: a switch sends these events to the next manager
         self.done(m, grpc, &r).await;
         result

@@ -111,6 +111,17 @@ pub(crate) fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str
     s[start..].find(close).map(|end| &s[start..start + end])
 }
 
+/// The log's own record number in a bookmark.
+fn record_id(bookmark: &str) -> Option<u64> {
+    between(bookmark, "RecordId='", "'")?.parse().ok()
+}
+
+/// Records passed over between two positions `n` events apart (a whole log numbers them without
+/// gaps; a cleared log starts again at a lower number).
+fn skipped(before: Option<u64>, now: Option<u64>, n: u64) -> Option<u64> {
+    now?.checked_sub(before? + n).filter(|&gap| gap > 0)
+}
+
 /// Bytes `c` takes inside a JSON string as serde_json writes it.
 fn escaped_len(c: char) -> usize {
     match c {
@@ -167,13 +178,14 @@ struct Reader {
 #[cfg(windows)]
 pub(crate) mod win {
     use super::*;
-    use std::collections::HashSet;
+    use std::collections::{HashSet, VecDeque};
+    use std::io::Write;
     use std::ptr::{null, null_mut};
     use std::time::Instant;
     use serde_json::json;
     use tracing::{debug, error, info, warn};
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_EVT_CHANNEL_NOT_FOUND, ERROR_EVT_INVALID_QUERY,
+        CloseHandle, GetLastError, ERROR_EVT_CHANNEL_NOT_FOUND, ERROR_EVT_INVALID_QUERY, ERROR_EVT_QUERY_RESULT_STALE,
         ERROR_INSUFFICIENT_BUFFER, ERROR_NO_MORE_ITEMS, ERROR_TIMEOUT, HANDLE, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::EventLog::*;
@@ -326,7 +338,8 @@ pub(crate) mod win {
         debug!(channel = ch, "Event channel closed");
     }
 
-    /// After the saved bookmark when the API accepts it, else new events only.
+    /// After the saved bookmark when the API accepts it; else new events only, and for a collector
+    /// the whole log: its events are nowhere else, and the server recognises those it has.
     fn subscribe(r: &Reader) -> Result<Subscription, u32> {
         let signal = Signal(unsafe { CreateEventW(null(), 1, 1, null()) });
         if signal.0.is_null() {
@@ -340,7 +353,11 @@ pub(crate) mod win {
             let h = unsafe { EvtSubscribe(0, sig, channel.as_ptr(), query_ptr, bookmark, null(), None, flags) };
             if h == 0 { Err(last_error()) } else { Ok(Evt(h)) }
         };
+        let mut from = EvtSubscribeToFutureEvents;
         if let Ok(xml) = std::fs::read_to_string(&r.file) {
+            if r.channel == FORWARDED_CHANNEL {
+                from = EvtSubscribeStartAtOldestRecord;
+            }
             let bookmark = Evt(unsafe { EvtCreateBookmark(wide(&xml).as_ptr()) });
             if bookmark.0 == 0 {
                 debug!(channel = %r.channel, "Saved bookmark not usable; new events only");
@@ -357,17 +374,51 @@ pub(crate) mod win {
             return Err(last_error());
         }
         // the API wants no bookmark here; this one only records the position from now on
-        let sub = open(0, EvtSubscribeToFutureEvents)?;
+        if from == EvtSubscribeStartAtOldestRecord {
+            warn!(channel = %r.channel, "Saved position not usable (a power cut, or the log ran over it); reading the whole log again");
+        }
+        let sub = open(0, from)?;
         Ok(Subscription { sub, bookmark, signal })
     }
 
+    /// Positions read but not saved yet: the events pushed by then, and the bookmark.
+    type Pending = VecDeque<(u64, String)>;
+
     /// Reads until stopped (`Ok`) or the subscription breaks (`Err` with the Windows error).
     fn read(r: &Reader, s: &Subscription, providers: &mut Providers) -> Result<(), u32> {
+        let mut pending = Pending::new();
+        let out = read_batches(r, s, providers, &mut pending);
+        // still in memory here, and a clean stop writes the queue to disk: nothing to read again
+        save_up_to(r, &mut pending, u64::MAX);
+        out
+    }
+
+    /// Saves the newest position whose events are among the first `done` pushed.
+    fn save_up_to(r: &Reader, pending: &mut Pending, done: u64) {
+        let mut last = None;
+        while pending.front().is_some_and(|(n, _)| *n <= done) {
+            last = pending.pop_front();
+        }
+        if let Some((_, b)) = last {
+            if let Err(e) = save(&r.file, &b) {
+                warn!(channel = %r.channel, error = %e, "Bookmark not saved");
+            }
+        }
+    }
+
+    fn read_batches(r: &Reader, s: &Subscription, providers: &mut Providers, pending: &mut Pending) -> Result<(), u32> {
+        // a collector's queue can hold many computers' events: its position is saved once they are
+        // delivered, so a crash loses none (what is sent twice, the server recognises). An agent's
+        // own logs are saved as read: the server does not look for duplicates there.
+        let safe = || if r.channel == FORWARDED_CHANNEL { r.buffer.progress().1 } else { u64::MAX };
+        let mut saved = Instant::now();
+        let mut record = None;
         let mut batch = [0 as EVT_HANDLE; 64];
         while (r.running)() {
             // EvtNext only when signalled (unsignalled it fails with ERROR_INVALID_OPERATION);
             // a broken subscription signals too, and EvtNext then returns its error
             if unsafe { WaitForSingleObject(s.signal.0, 1000) } != WAIT_OBJECT_0 {
+                save_up_to(r, pending, safe());
                 continue;
             }
             unsafe { ResetEvent(s.signal.0) };
@@ -376,26 +427,47 @@ pub(crate) mod win {
                 let mut n = 0u32;
                 if unsafe { EvtNext(s.sub.0, batch.len() as u32, batch.as_mut_ptr(), 0, 0, &mut n) } == 0 {
                     match last_error() {
+                        // events handed out with the error are read like any others
+                        ERROR_NO_MORE_ITEMS | ERROR_TIMEOUT if n > 0 => {}
                         ERROR_NO_MORE_ITEMS | ERROR_TIMEOUT => break,
                         e => return Err(e),
                     }
                 }
                 let events: Vec<Evt> = batch[..n as usize].iter().map(|&h| Evt(h)).collect();
-                for ev in &events {
-                    send(r, s, ev, providers);
+                r.buffer.push_all(events.iter().filter_map(|ev| to_json(r, s, ev, providers)).collect());
+                if let Some(b) = render(s.bookmark.0, EvtRenderBookmark) {
+                    let at = record_id(&b);
+                    if let Some(gap) = skipped(record, at, u64::from(n)).filter(|_| r.channel == FORWARDED_CHANNEL) {
+                        // the position stays before the gap: the next subscription reads it again
+                        // (or goes on after it, when the log ran over those events)
+                        warn!(channel = %r.channel, events = gap, "Events skipped while reading; reading them again");
+                        return Err(ERROR_EVT_QUERY_RESULT_STALE);
+                    }
+                    record = at;
+                    pending.push_back((r.buffer.progress().0, b));
+                }
+                // once a second: a file write per event (which antivirus scans each time) held a
+                // collector to about 200 events/s
+                if saved.elapsed() >= Duration::from_secs(1) {
+                    save_up_to(r, pending, safe());
+                    saved = Instant::now();
                 }
             }
         }
         Ok(())
     }
 
-    fn send(r: &Reader, s: &Subscription, ev: &Evt, providers: &mut Providers) {
+    fn to_json(r: &Reader, s: &Subscription, ev: &Evt, providers: &mut Providers) -> Option<Value> {
+        unsafe { EvtUpdateBookmark(s.bookmark.0, ev.0) };
         match render(ev.0, EvtRenderEventXml) {
-            None => warn!(channel = %r.channel, error = last_error(), "Event not rendered; skipped"),
+            None => {
+                warn!(channel = %r.channel, error = last_error(), "Event not rendered; skipped");
+                None
+            }
             Some(xml) => {
                 let message = provider_name(&xml).and_then(|p| providers.message(p, ev.0));
                 match build_payload(message.as_deref(), &clean_xml(&xml)) {
-                    Some(payload) => r.buffer.push(json!({
+                    Some(payload) => Some(json!({
                         "event_type": r.kind,
                         "timestamp": chrono::Utc::now().to_rfc3339(),
                         "agent": r.agent,
@@ -403,18 +475,15 @@ pub(crate) mod win {
                         "channel": r.channel,
                         "message": payload,
                     })),
-                    None => warn!(
-                        channel = %r.channel,
-                        record_id = between(&xml, "<EventRecordID>", "</EventRecordID>").unwrap_or("?"),
-                        "Event XML over 63000 bytes; event dropped"
-                    ),
+                    None => {
+                        warn!(
+                            channel = %r.channel,
+                            record_id = between(&xml, "<EventRecordID>", "</EventRecordID>").unwrap_or("?"),
+                            "Event XML over 63000 bytes; event dropped"
+                        );
+                        None
+                    }
                 }
-            }
-        }
-        unsafe { EvtUpdateBookmark(s.bookmark.0, ev.0) };
-        if let Some(b) = render(s.bookmark.0, EvtRenderBookmark) {
-            if let Err(e) = save(&r.file, &b) {
-                warn!(channel = %r.channel, error = %e, "Bookmark not saved");
             }
         }
     }
@@ -425,7 +494,11 @@ pub(crate) mod win {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = file.with_extension("tmp");
-        std::fs::write(&tmp, xml)?;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(xml.as_bytes())?;
+        // on the disk before the rename: a power cut otherwise leaves the new name with zeros in it
+        f.sync_all()?;
+        drop(f);
         std::fs::rename(&tmp, file)
     }
 }
@@ -468,6 +541,16 @@ mod tests {
         // XML alone too long: dropped
         assert!(build_payload(Some("m"), &"x".repeat(MAX_PAYLOAD)).is_none());
         assert!(build_payload(None, &"x".repeat(MAX_PAYLOAD)).is_none());
+    }
+
+    #[test]
+    fn a_gap_in_the_log_is_seen() {
+        let at = record_id("<BookmarkList>\r\n  <Bookmark Channel='ForwardedEvents' RecordId='9122540' IsCurrent='true'/>\r\n</BookmarkList>");
+        assert_eq!(at, Some(9_122_540));
+        assert_eq!(skipped(Some(9_122_476), at, 64), None);
+        assert_eq!(skipped(Some(9_122_413), at, 64), Some(63));
+        assert_eq!(skipped(None, at, 64), None, "the first batch");
+        assert_eq!(skipped(at, Some(5), 5), None, "the log was cleared");
     }
 
     #[test]

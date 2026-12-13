@@ -154,5 +154,22 @@ goes on every PC for SIEM (log collection) and for EDR. The licence picks its pa
   (`tenancy.rs` `AGENT_PREFIXES`, permission `siem-agents` granted by either suite); the agent's
   EDR parts (inventory, FIM, SCA, rootcheck, vulnerabilities, live response, tamper) need EDR.
   Without EDR the agent page shows only Groups and Upgrade, and Agent Fleet sits in the SIEM menu.
+  Changed 2026-12-13, see "SIEM and EDR pages apart" below.
 - To check with the Linux agent's developer: whether `siem-agent-linux` honours `modules`; until
   then the gateway's filter holds it to the licence.
+
+### SIEM and EDR pages apart (2026-12-13)
+
+Since SIEM is agentless (collectors), the shared agent permission opened EDR pages to SIEM users.
+
+- **`siem-collectors`** (new): the Collectors page and `/api/v1/siem/collector*`. In the `siem` suite.
+- **`siem-agents`** is EDR only: fleet, asset coverage, deception, intent radar, risk fabric. In the
+  `edr` suite, no longer in `siem`. Intent, risk and deception APIs now need it (before: any user
+  signed in). `siem-agent-deploy` shows under EDR and is still given on its own.
+- **`GET /api/v1/agents`** answers either permission; without `siem-agents` it lists only collectors
+  and the computers sending through them (`collectors.rs` `keep_collected`).
+- **Console.** A page opens only when its product is in the client's licence too (`auth-guard.ts`,
+  `auth.ts` `licensedFor`). SIEM-only clients no longer have Agent Fleet in the menu.
+- **Existing users.** Users with the `siem` suite get Collectors by themselves. A user who had only
+  `siem-agents` for it needs `siem-collectors` from their tenant admin.
+- **Open:** a SIEM-only client has no page to remove a retired collector (it was Agent Fleet).

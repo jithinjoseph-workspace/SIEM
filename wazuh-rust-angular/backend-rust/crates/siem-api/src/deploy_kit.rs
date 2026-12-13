@@ -5,7 +5,7 @@
 
 use std::io::Write;
 
-use axum::extract::{Extension, Json};
+use axum::extract::{Extension, Json, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{json, Map, Value};
@@ -120,7 +120,7 @@ fn zip(files: &[(String, Vec<u8>)], deploy: &Value) -> Result<Vec<u8>, String> {
 
 /// `POST /api/v1/deploy/kit` `{token, host, options: {sysmon, audit_policy, ps_logging}}` (tenant
 /// admin): the kit as a zip, for a deployment token of this tenant that can still enroll.
-pub async fn kit(Extension(ctx): Extension<AuthCtx>, Json(p): Json<Value>) -> Response {
+pub async fn kit(State(state): State<crate::AppState>, Extension(ctx): Extension<AuthCtx>, Json(p): Json<Value>) -> Response {
     let tenant = ctx.scope();
     if !ctx.can_manage(&tenant) {
         return crate::tenancy::forbidden();
@@ -135,10 +135,19 @@ pub async fn kit(Extension(ctx): Extension<AuthCtx>, Json(p): Json<Value>) -> Re
         Ok(_) => return bad(StatusCode::NOT_FOUND, "Unknown deployment token"),
         Err(e) => return bad(StatusCode::BAD_REQUEST, &e),
     };
+    if let Err(m) = crate::agreement::check(&state, &tenant).await {
+        return bad(StatusCode::FORBIDDEN, &m);
+    }
+    let agreement = crate::agreement::for_kit(&state, &tenant).await;
     let options = p["options"].clone();
     let built = tokio::task::spawn_blocking(move || {
-        let f = files(options["sysmon"].as_bool().unwrap_or(false))?;
-        zip(&f, &deploy_json(&t.label, &host, &token, &t.groups, &options, &f))
+        let mut f = files(options["sysmon"].as_bool().unwrap_or(false))?;
+        let mut deploy = deploy_json(&t.label, &host, &token, &t.groups, &options, &f);
+        if let Some((record, text)) = agreement {
+            deploy["agreement"] = record;
+            f.push(("AGREEMENT.txt".into(), crlf(&text)));
+        }
+        zip(&f, &deploy)
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()));

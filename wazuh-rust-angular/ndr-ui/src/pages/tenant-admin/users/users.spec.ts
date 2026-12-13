@@ -72,6 +72,8 @@ describe('UsersSection (Identity & Access Studio)', () => {
     expect(shared.options.map(o => o.key)).toContain('ai-activity');
     expect(ndr.options.map(o => o.key)).not.toContain('setup');
     expect(siem.options.map(o => o.key)).not.toContain('siem-sources');
+    expect(siem.options.map(o => o.key)).toContain('siem-collectors');
+    expect(edr.options.map(o => o.key)).not.toContain('siem-collectors');
     expect(siem.options.map(o => o.key)).not.toContain('siem-agents');
     expect(siem.options.map(o => o.key)).not.toContain('siem-agent-deploy');
 
@@ -102,6 +104,18 @@ describe('UsersSection (Identity & Access Studio)', () => {
     component.clonePermissionsFromUser('u1');
     expect(component.hasPermission('dashboard')).toBe(true);
     expect(component.hasPermission('siem-alerts')).toBe(true);
+  });
+
+  it('generates a password with every kind of character, from secure random numbers', () => {
+    const spy = vi.spyOn(Math, 'random');
+    component.generateTempPassword();
+    const a = component.userForm.password;
+    expect(a.length).toBe(14);
+    for (const kind of [/[A-Z]/, /[a-z]/, /[0-9]/, /[!@#$%^&*]/]) expect(a).toMatch(kind);
+    component.generateTempPassword();
+    expect(component.userForm.password).not.toBe(a);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it('enforces strict username and email validation', () => {

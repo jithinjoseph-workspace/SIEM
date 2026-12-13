@@ -42,7 +42,8 @@
     <div class="sources-kpi-card">
       <div class="kpi-meta">
         <span>M365 Connector</span>
-        <strong [class]="ms()?.configured ? 'kpi-teal' : 'kpi-amber'">{{ ms()?.configured ? 'Configured' : 'Standby' }}</strong>
+        <strong [class]="ms()?.configured ? 'kpi-teal' : 'kpi-amber'">{{ ms()?.configured ? 'Configured' : 'Standby'
+          }}</strong>
       </div>
       <div class="kpi-icon amber">
         <lucide-icon [name]="WarnIcon" class="w-4 h-4"></lucide-icon>
@@ -147,30 +148,36 @@
         <h3>Microsoft 365 Connector</h3>
         <p>Entra ID sign-ins, audit logs, and Microsoft Defender alerts (polled every 5 minutes).</p>
       </div>
-      <span class="section-count" [class]="m.configured ? 'teal' : 'amber'">{{ m.configured ? 'Connected' : 'Setup' }}</span>
+      <span class="section-count" [class]="m.configured ? 'teal' : 'amber'">{{ m.configured ? 'Connected' : 'Setup'
+        }}</span>
     </div>
 
     <p class="section-guide">
       Register an app in Entra ID (App registrations → New registration), grant application permissions
-      <code>{{ m.permissions.join(', ') }}</code> with admin consent, and create a client secret. Sign-in logs require Entra ID P1 or P2.
+      <code>{{ m.permissions.join(', ') }}</code> with admin consent, and create a client secret. Sign-in logs require
+      Entra ID P1 or P2.
     </p>
 
     <div class="ms-form">
       <label class="form-label">Directory (tenant) ID
-        <input class="ingest-input" [(ngModel)]="msForm.azure_tenant" placeholder="GUID or contoso.onmicrosoft.com" maxlength="100" />
+        <input class="ingest-input" [(ngModel)]="msForm.azure_tenant" placeholder="GUID or contoso.onmicrosoft.com"
+          maxlength="100" />
       </label>
       <label class="form-label">Application (client) ID
         <input class="ingest-input" [(ngModel)]="msForm.client_id" placeholder="GUID" maxlength="36" />
       </label>
       <label class="form-label">Client secret
-        <input class="ingest-input" type="password" [(ngModel)]="msForm.client_secret" [placeholder]="m.has_secret ? 'stored: leave empty to keep it' : 'secret value'" autocomplete="off" />
+        <input class="ingest-input" type="password" [(ngModel)]="msForm.client_secret"
+          [placeholder]="m.has_secret ? 'stored: leave empty to keep it' : 'secret value'" autocomplete="off" />
       </label>
       <label class="ms-check"><input type="checkbox" [(ngModel)]="msForm.enabled" /> Reading enabled</label>
     </div>
 
     <div class="ingest-form">
-      <button class="btn-refresh" type="button" (click)="testMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Test Connection</button>
-      <button class="btn-add" type="button" (click)="saveMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Save Configuration</button>
+      <button class="btn-refresh" type="button" (click)="testMs()"
+        [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Test Connection</button>
+      <button class="btn-add" type="button" (click)="saveMs()"
+        [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Save Configuration</button>
       <button *ngIf="m.configured" class="btn-delete" type="button" (click)="removeMs()">Remove</button>
     </div>
 
@@ -180,7 +187,8 @@
       <div *ngFor="let s of m.sources" class="ingest-row">
         <div class="source-status-dot" [class]="s.last_error ? 'status-err' : 'status-ok'"></div>
         <div class="ingest-name">{{ msSourceLabel(s.source) }}</div>
-        <div class="muted">{{ s.fetched }} read · up to {{ s.cursor || '—' }}<span *ngIf="s.last_ok"> · last success {{ s.last_ok * 1000 | date:'dd MMM HH:mm' }}</span></div>
+        <div class="muted">{{ s.fetched }} read · up to {{ s.cursor || '—' }}<span *ngIf="s.last_ok"> · last success {{
+            s.last_ok * 1000 | date:'dd MMM HH:mm' }}</span></div>
         <div *ngIf="s.last_error" class="ms-err">{{ s.last_error }}</div>
       </div>
     </div>
@@ -201,19 +209,18 @@
       </div>
       <div class="modal-body">
         <div class="setup-section-label">Hosts (Windows, Linux, macOS)</div>
-        <p class="muted">Install the ProVigil agent to stream event logs, file integrity, inventory, and SCA results.
-          Use <a routerLink="/analyst/agents" (click)="closeModal()">Agent Fleet → Deploy New Agent</a> or
+        <p class="muted">Hosts forward their logs to a ProVigil collector, with nothing installed on them. The tenant admin sets the collector up under
           <a routerLink="/tenant-admin/agent-deployment" (click)="closeModal()">Agent Deployment</a>.</p>
-
-        <div class="setup-section-label">Firewalls, switches &amp; appliances</div>
-        <p class="muted">Register the device under <a routerLink="/tenant-admin/syslog-devices" (click)="closeModal()">Syslog Devices</a>
-          to receive its dedicated syslog port and TLS client certificate.</p>
-
-        <div class="setup-section-label">Beats, Windows Event Collector &amp; REST</div>
+        <div class="setup-section-label">Firewalls, switches, appliances</div>
+        <p class="muted">Register the device under <a routerLink="/tenant-admin/syslog-devices"
+            (click)="closeModal()">Syslog Devices</a> (tenant admin):
+          it gets the port to send to and, for TLS, a client certificate, so its logs land in your tenant.</p>
+        <div class="setup-section-label">Beats, Windows Event Collector, REST</div>
         <ng-container *ngIf="canIngest(); else adminOnly">
           <p class="muted">Winlogbeat, Filebeat, WEC, or custom HTTP clients can send logs using an ingest key.</p>
           <div *ngIf="!created()" class="ingest-form">
-            <input class="ingest-input" [(ngModel)]="newName" placeholder="Source name, e.g. Winlogbeat on DC1" aria-label="Source name" maxlength="100" />
+            <input class="ingest-input" [(ngModel)]="newName" placeholder="Source name, e.g. Winlogbeat on DC1"
+              aria-label="Source name" maxlength="100" />
             <button class="btn-add" type="button" (click)="createKey()" [disabled]="!newName.trim()">Create key</button>
           </div>
           <div *ngIf="ingestError()" class="error-banner">{{ ingestError() }}</div>
@@ -225,10 +232,13 @@
             <pre class="snippet">{{ winlogbeatConfig(c.key) }}</pre>
             <p class="muted">REST (one log line; <code>source_type</code> syslog, cef, wec or generic):</p>
             <pre class="snippet">{{ restExample(c.key) }}</pre>
-            <p class="muted">Windows Event Collector: POST the event XML to <code>https://{{ host }}/api/siem/wec</code> with the same Authorization header.</p>
+            <p class="muted">Windows Event Collector: POST the event XML to <code>https://{{ host }}/api/siem/wec</code>
+              with the same Authorization header.</p>
           </div>
         </ng-container>
-        <ng-template #adminOnly><p class="muted">Ask your tenant admin to create an ingest key on this page.</p></ng-template>
+        <ng-template #adminOnly>
+          <p class="muted">Ask your tenant admin to create an ingest key on this page.</p>
+        </ng-template>
       </div>
       <div class="modal-footer">
         <button class="btn-add" type="button" (click)="closeModal()">Close</button>

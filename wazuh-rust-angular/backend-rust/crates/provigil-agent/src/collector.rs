@@ -342,7 +342,9 @@ mod tests {
             RUN.load(Ordering::SeqCst)
         }
         let free = || TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let (up, tp) = (free(), free());
+        // Windows reserves port ranges per protocol: a free TCP port may be refused for UDP
+        let up = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let tp = free();
         let buffer = Arc::new(EventBuffer::new(1000));
         let c = CollectorConfig { forwarded_events: false, syslog_udp_port: up, syslog_tcp_port: tp, syslog_allow: vec!["127.0.0.1".into()], syslog_tls_port: 0, enabled: true, ..Default::default() };
         let threads = spawn(&c, Duration::from_secs(5), Path::new("bookmarks"), buffer.clone(), json!({"id": "007"}), running);

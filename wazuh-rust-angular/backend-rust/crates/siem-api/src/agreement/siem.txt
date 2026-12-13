@@ -1,0 +1,6 @@
+
+{{N}}. LOG COLLECTION (SIEM MODULE)
+{{N}}.1 The Customer's computers, servers and network devices send copies of their logs to a ProVigil collector, which passes them on to the ProVigil server.
+{{N}}.2 The logs can include: sign-ins and failed sign-ins, account and group changes, programs started with their command lines, PowerShell commands and scripts, services and scheduled tasks, remote desktop sessions, antivirus and firewall events, and the logs that servers, firewalls and other devices send.
+{{N}}.3 Collecting these logs can require changes to the computers' settings, such as event forwarding, audit policy and larger log sizes.
+{{N}}.4 Log collection only reads. It does not block programs or change files on the computers that send their logs.

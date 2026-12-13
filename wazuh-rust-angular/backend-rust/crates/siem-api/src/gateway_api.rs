@@ -2,7 +2,9 @@
 //! that stays here. On `SIEM_API_INTERNAL_ADDR` (127.0.0.1:9102), each call with
 //! `GATEWAY_INTERNAL_TOKEN`; the gateway has checked the agent's key and tenant already.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -85,19 +87,33 @@ async fn events(State(state): State<AppState>, Json(v): Json<Value>) -> Response
 /// agent gathered from other computers (the gateway proved the key and the SIEM licence).
 async fn forwarded(State(state): State<AppState>, Json(v): Json<Value>) -> Response {
     let s = |k: &str| v[k].as_str().unwrap_or_default();
-    let (agent, tenant) = (s("agent_id"), s("tenant_id"));
-    if agent.is_empty() || tenant.is_empty() {
+    let agent = s("agent_id").to_string();
+    if agent.is_empty() || s("tenant_id").is_empty() {
         return refused(StatusCode::BAD_REQUEST, "agent_id and tenant_id needed");
     }
-    let events = v["events"].as_array().map(Vec::as_slice).unwrap_or_default();
     // answered once handed to the rule engine and stored: a refusal keeps the batch on the collector
-    match crate::log_intake::analyse_forwarded(&state, tenant, agent, s("name"), events).await {
+    match take_forwarded(state, v).await {
         Ok(n) => Json(json!({ "status": "ok", "accepted": n })).into_response(),
         Err(e) => {
             tracing::warn!(collector = agent, error = %e, "Collector batch not taken; the collector keeps it");
             refused(StatusCode::SERVICE_UNAVAILABLE, &e)
         }
     }
+}
+
+/// Hands a collector's batch over to the end even when the gateway stops waiting: a request cut off
+/// half way left events marked as delivered that never were, and the collector's second try was then
+/// taken for duplicates. One batch of a collector at a time, so a second try sees how the first ended.
+async fn take_forwarded(state: AppState, v: Value) -> Result<usize, String> {
+    static TURNS: std::sync::Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>> = std::sync::Mutex::new(BTreeMap::new());
+    let turn = TURNS.lock().unwrap().entry(v["agent_id"].as_str().unwrap_or_default().to_string()).or_default().clone();
+    let work = tokio::spawn(async move {
+        let _turn = turn.lock().await;
+        let s = |k: &str| v[k].as_str().unwrap_or_default();
+        let events = v["events"].as_array().map(Vec::as_slice).unwrap_or_default();
+        crate::log_intake::analyse_forwarded(&state, s("tenant_id"), s("agent_id"), s("name"), events).await
+    });
+    work.await.unwrap_or_else(|e| Err(e.to_string()))
 }
 
 /// `POST /internal/gateway/deploy_report`: `{token, from, rows}`, a mass deployment's results.
@@ -237,7 +253,13 @@ mod tests {
         state.agent_keys.set_for_test("acme", "tk-acme");
         let app = app(state.clone(), "secret".into());
         assert_eq!(call(&app, "/internal/gateway/enroll", "wrong", json!({})).await.0, 401);
-        let (code, a) = call(&app, "/internal/gateway/enroll", "secret", json!({ "request": { "name": "gw-pc", "os_type": "windows" }, "tenant_key": "tk-acme", "peer": "10.0.0.1" })).await;
+        // no new computer before the client accepted the agreement
+        let pc = json!({ "request": { "name": "gw-pc", "os_type": "windows" }, "tenant_key": "tk-acme", "peer": "10.0.0.1" });
+        let (code, a) = call(&app, "/internal/gateway/enroll", "secret", pc.clone()).await;
+        assert_eq!(code, 403, "{a}");
+        assert!(a.to_string().contains("agreement") && state.enrolled.read().unwrap().is_empty(), "{a}");
+        crate::agreement::accept_for_test("acme");
+        let (code, a) = call(&app, "/internal/gateway/enroll", "secret", pc).await;
         assert_eq!((code, a["tenant_id"].as_str()), (200, Some("acme")), "{a}");
         assert!(a["raw_key"].as_str().is_some_and(|k| !k.is_empty()));
         let (code, _) = call(&app, "/internal/gateway/enroll", "secret", json!({ "request": { "name": "x" }, "tenant_key": "nope" })).await;
@@ -253,6 +275,20 @@ mod tests {
         let (code, kresp) = call(&app, "/internal/gateway/keepalives", "secret", json!({ "items": [{ "agent_id": id, "ip": "10.0.0.5", "version": "1.0.0" }] })).await;
         assert_eq!((code, kresp["updated"].as_u64()), (200, Some(1)));
         assert_eq!(state.agents.read().unwrap().get(id).map(|a| a.status.clone()), Some(siem_core::AgentStatus::Active));
+    }
+
+    #[tokio::test]
+    async fn a_collector_batch_cut_off_by_the_gateway_is_still_handed_over_once() {
+        let state = crate::test_state::state().await;
+        let ev = |n: u32| json!({ "event_type": "forwarded_windows", "message": json!({ "Event": format!("<Event><System><EventID>12</EventID><EventRecordID>{n}</EventRecordID><Channel>Sysmon</Channel><Computer>PC-CUT</Computer></System></Event>") }).to_string() });
+        let batch = json!({ "agent_id": "043", "tenant_id": "acme", "name": "wec02", "events": (0..50).map(ev).collect::<Vec<_>>() });
+        // the gateway gives up at once; the collector sends the same batch again
+        let mut first = Box::pin(take_forwarded(state.clone(), batch.clone()));
+        assert!(std::future::poll_fn(|cx| std::task::Poll::Ready(std::future::Future::poll(first.as_mut(), cx).is_pending())).await);
+        drop(first);
+        assert_eq!(take_forwarded(state, batch).await, Ok(0), "all of it had been handed over");
+        let sent = crate::log_intake::ENGINE_SENT.lock().unwrap().iter().filter(|d| String::from_utf8_lossy(d).contains("PC-CUT")).count();
+        assert_eq!(sent, 50);
     }
 
     #[tokio::test]

@@ -95,7 +95,7 @@ pub fn default_permissions(role: &str) -> Vec<String> {
         ],
         _ => vec![
             "dashboard","alerts","intel","evidence",
-            "siem-dashboard","siem-alerts","siem-logs","siem-agents","siem-parsers",
+            "siem-dashboard","siem-alerts","siem-logs","siem-collectors","siem-agents","siem-parsers",
             "siem-mitre","siem-vulnerabilities","siem-compliance","siem-fim",
             "siem-rules","siem-active-response","siem-logtest","siem-console","siem-sources",
         ],

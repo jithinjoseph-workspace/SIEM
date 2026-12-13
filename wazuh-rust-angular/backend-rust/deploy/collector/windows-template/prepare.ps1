@@ -6,6 +6,8 @@ Set-Service -Name WinRM -StartupType Automatic
 Set-Service -Name Wecsvc -StartupType Automatic
 # Forwarded Events: 4 GB, kept when full until the agent has read it
 wevtutil sl ForwardedEvents /ms:4294967296 /rt:false
+# as in install-collector.ps1: short disk pauses must not lose events
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\WMI\Autologger\EventLog-ForwardedEvents' MaximumBuffers 1024 -Type DWord
 # the build's WinRM listener over HTTP with Basic is Packer's; sysprep removes the build account
 Set-Content -Path 'C:\ProVigil\README.txt' -Value @'
 ProVigil Windows collector template.

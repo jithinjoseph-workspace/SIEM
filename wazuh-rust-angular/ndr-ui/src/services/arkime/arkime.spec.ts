@@ -1,13 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 
-import { Arkime } from './arkime';
+import { ArkimeService } from './arkime';
 
-describe('Arkime', () => {
-  let service: Arkime;
+describe('ArkimeService', () => {
+  let service: ArkimeService;
 
   beforeEach(() => {
     TestBed.configureTestingModule({});
-    service = TestBed.inject(Arkime);
+    service = TestBed.inject(ArkimeService);
   });
 
   it('should be created', () => {

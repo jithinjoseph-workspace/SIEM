@@ -31,7 +31,9 @@
     </p>
   </div>
 
-  @if (hasSiem) {
+  <app-deploy-agreement class="block" (covered)="canAdd.set($event)"></app-deploy-agreement>
+
+  @if (hasSiem && canAdd()) {
   <section class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5 space-y-4" aria-labelledby="collectors-h">
     <div>
       <h3 id="collectors-h" class="text-base font-semibold text-white">Collectors: logs without installing on every computer</h3>
@@ -85,14 +87,14 @@
   }
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    @if (hasEdr) {
+    @if (hasEdr && canAdd()) {
     <div class="lg:col-span-2 bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5">
       <h3 class="text-base font-semibold text-white mb-4">Enroll a new agent</h3>
       <app-agent-deploy></app-agent-deploy>
     </div>
     }
 
-    <div class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5 space-y-3 self-start" [ngClass]="{ 'lg:col-span-3': !hasEdr }">
+    <div class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5 space-y-3 self-start" [ngClass]="{ 'lg:col-span-3': !hasEdr || !canAdd() }">
       <div class="flex items-center gap-2">
         <h3 class="text-base font-semibold text-white">{{ hasEdr ? 'Your agents' : 'Your collectors' }}</h3>
         <button type="button" (click)="load()" class="ml-auto text-xs text-fuchsia-300 hover:underline">Refresh</button>

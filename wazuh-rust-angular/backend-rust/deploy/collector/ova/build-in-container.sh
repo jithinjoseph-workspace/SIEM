@@ -27,5 +27,6 @@ PACKER_LOG=0 packer build -color=false \
   -var iso_url="$rel/$iso" -var iso_checksum="file:$rel/SHA256SUMS" collector.pkr.hcl
 
 o=output/provigil-collector-$ver
-cp "$o"/provigil-collector-"$ver".{ova,vhdx,qcow2} "$o"/SHA256SUMS /out/
+cp "$o"/provigil-collector-"$ver".{ova,vhdx,qcow2} /out/
+grep -v "\.raw$" "$o"/SHA256SUMS > /out/SHA256SUMS
 echo "BUILD DONE"; ls -la /out

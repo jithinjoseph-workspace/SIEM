@@ -310,12 +310,12 @@ export class UsersSection implements OnInit, OnDestroy {
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: '#101426', titleColor: '#ffffff', bodyColor: '#8a94b2',
-        borderColor: 'rgba(255,255,255,0.08)', borderWidth: 1, padding: 12,
+        backgroundColor: '#07070b', titleColor: '#ffffff', bodyColor: '#cbd5e1',
+        borderColor: 'rgba(152,10,187,0.45)', borderWidth: 1, padding: 12,
         cornerRadius: 8, displayColors: true, boxWidth: 8, boxHeight: 8,
       }
     },
-    elements: { arc: { borderWidth: 4, borderColor: '#171b37', borderRadius: 4, hoverOffset: 6 } }
+    elements: { arc: { borderWidth: 4, borderColor: '#0a0a0f', borderRadius: 4, hoverOffset: 6 } }
   };
 
   readonly lineChartOptions: any = {
@@ -1103,10 +1103,10 @@ export class UsersSection implements OnInit, OnDestroy {
       labels: ['Analyst', 'Senior Analyst', 'Viewer'],
       datasets: [{
         data: [analyst, senior, viewer],
-        backgroundColor: ['#00f2fe', '#a855f7', '#6366f1'],
-        hoverBackgroundColor: ['#38bdf8', '#c084fc', '#818cf8'],
+        backgroundColor: ['#e879f9', '#980abb', '#6366f1'],
+        hoverBackgroundColor: ['#f0abfc', '#c026d3', '#818cf8'],
         borderWidth: 4,
-        borderColor: '#171b37',
+        borderColor: '#0a0a0f',
         hoverOffset: 6
       }]
     });
@@ -1117,10 +1117,10 @@ export class UsersSection implements OnInit, OnDestroy {
       labels: ['Active', 'Disabled'],
       datasets: [{
         data: [active, disabled],
-        backgroundColor: ['#10b981', '#1e2640'],
-        hoverBackgroundColor: ['#34d399', '#2e3859'],
+        backgroundColor: ['#10b981', '#1a1224'],
+        hoverBackgroundColor: ['#34d399', '#2b183a'],
         borderWidth: 4,
-        borderColor: '#171b37',
+        borderColor: '#0a0a0f',
         hoverOffset: 6
       }]
     });

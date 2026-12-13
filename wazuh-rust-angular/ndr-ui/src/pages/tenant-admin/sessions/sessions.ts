@@ -346,9 +346,9 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
 
     // ── 1. Outer Atmospheric Halo Glow ──
     const atmoGrad = ctx.createRadialGradient(W / 2, H / 2, currentR * 0.85, W / 2, H / 2, currentR * 1.26);
-    atmoGrad.addColorStop(0, 'rgba(34, 211, 238, 0.22)');
-    atmoGrad.addColorStop(0.4, 'rgba(6, 182, 212, 0.08)');
-    atmoGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
+    atmoGrad.addColorStop(0, 'rgba(152, 10, 187, 0.30)');
+    atmoGrad.addColorStop(0.4, 'rgba(232, 121, 249, 0.10)');
+    atmoGrad.addColorStop(1, 'rgba(5, 5, 7, 0)');
 
     ctx.beginPath();
     ctx.arc(W / 2, H / 2, currentR * 1.25, 0, Math.PI * 2);
@@ -357,9 +357,9 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
 
     // ── 2. Earth Deep Cyber Ocean Sphere ──
     const oceanGrad = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, currentR * 1.05);
-    oceanGrad.addColorStop(0, '#09152b');
-    oceanGrad.addColorStop(0.65, '#050d1b');
-    oceanGrad.addColorStop(1, '#02050c');
+    oceanGrad.addColorStop(0, '#140a20');
+    oceanGrad.addColorStop(0.65, '#08050d');
+    oceanGrad.addColorStop(1, '#020204');
 
     ctx.beginPath();
     pCtx({ type: 'Sphere' } as any);
@@ -369,7 +369,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     // ── 3. Subtle Latitude & Longitude Graticule Lines ──
     ctx.beginPath();
     pCtx(this.graticule);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.08)';
     ctx.lineWidth = 0.5;
     ctx.stroke();
 
@@ -377,9 +377,9 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     if (this.landFeature) {
       ctx.beginPath();
       pCtx(this.landFeature);
-      ctx.fillStyle = '#0f223d';
+      ctx.fillStyle = '#1b0e29';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.42)';
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.48)';
       ctx.lineWidth = 0.8;
       ctx.stroke();
     }
@@ -388,7 +388,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     if (this.countryBorders) {
       ctx.beginPath();
       pCtx(this.countryBorders);
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.2)';
+      ctx.strokeStyle = 'rgba(152, 10, 187, 0.28)';
       ctx.lineWidth = 0.45;
       ctx.stroke();
     }
@@ -396,7 +396,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     // ── 6. Earth Horizon Rim Glow ──
     ctx.beginPath();
     pCtx({ type: 'Sphere' } as any);
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.62)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -435,14 +435,14 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
 
       ctx.beginPath();
       ctx.arc(xy[0], xy[1], rPulse, 0, Math.PI * 2);
-      ctx.strokeStyle = isHovered ? `rgba(244, 63, 94, ${alphaPulse})` : `rgba(34, 211, 238, ${alphaPulse})`;
+      ctx.strokeStyle = isHovered ? `rgba(244, 63, 94, ${alphaPulse})` : `rgba(45, 212, 191, ${alphaPulse})`;
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
       // Outer Anchor Halo
       ctx.beginPath();
       ctx.arc(xy[0], xy[1], isHovered ? 6.5 : 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = isHovered ? 'rgba(244, 63, 94, 0.4)' : 'rgba(34, 211, 238, 0.35)';
+      ctx.fillStyle = isHovered ? 'rgba(244, 63, 94, 0.4)' : 'rgba(45, 212, 191, 0.35)';
       ctx.fill();
 
       // Pinpoint Core Dot
@@ -458,14 +458,14 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
       const bx = xy[0] + 7;
       const by = xy[1] - 7;
 
-      ctx.fillStyle = isHovered ? 'rgba(30, 10, 20, 0.9)' : 'rgba(6, 12, 23, 0.82)';
-      ctx.strokeStyle = isHovered ? 'rgba(244, 63, 94, 0.6)' : 'rgba(34, 211, 238, 0.35)';
+      ctx.fillStyle = isHovered ? 'rgba(30, 10, 20, 0.9)' : 'rgba(10, 10, 15, 0.90)';
+      ctx.strokeStyle = isHovered ? 'rgba(244, 63, 94, 0.6)' : 'rgba(45, 212, 191, 0.35)';
       ctx.lineWidth = 0.8;
       this.drawRoundedRect(ctx, bx - 3, by - 9, textWidth + 6, 12, 3);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = isHovered ? '#fb7185' : '#22d3ee';
+      ctx.fillStyle = isHovered ? '#fb7185' : '#2dd4bf';
       ctx.fillText(label, bx, by);
     });
 
@@ -501,7 +501,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
         first = true;
       }
     }
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.28)';
     ctx.lineWidth = 1.0;
     ctx.setLineDash([3, 4]);
     ctx.stroke();
@@ -515,8 +515,8 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
       if (pxy) {
         ctx.beginPath();
         ctx.arc(pxy[0], pxy[1], 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = '#38bdf8';
-        ctx.shadowColor = '#00f2fe';
+        ctx.fillStyle = '#e879f9';
+        ctx.shadowColor = '#980abb';
         ctx.shadowBlur = 6;
         ctx.fill();
         ctx.shadowBlur = 0;

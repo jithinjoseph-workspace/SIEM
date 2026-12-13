@@ -7,6 +7,8 @@
 /* ── Topbar & Global Alignment ───────────────────────────────────── */
 body:has(.crm-sidebar) .topbar {
   padding-left: 240px !important;
+  background: #050507 !important;
+  border-bottom: 1px solid rgba(152, 10, 187, 0.25) !important;
 }
 
 body:has(.crm-sidebar) .crm-sidebar {
@@ -23,8 +25,9 @@ body:has(.crm-sidebar) .crm-sidebar {
   flex-direction: column;
   width: 240px;
   flex-shrink: 0;
-  background: #0f1222;
-  border-right: 1px solid rgba(255, 255, 255, 0.04);
+  background: #050507;
+  border-right: 1px solid rgba(152, 10, 187, 0.30);
+  box-shadow: 4px 0 28px rgba(0, 0, 0, 0.85), 2px 0 18px rgba(152, 10, 187, 0.12);
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -167,7 +170,7 @@ body:has(.crm-sidebar) .crm-sidebar {
 }
 
 .crm-nav-section:nth-child(2) .crm-category-header {
-  color: #38bdf8; /* Electric Cyan: Defense & Config */
+  color: #e879f9; /* Electric Cyan: Defense & Config */
 }
 
 .crm-nav-section:nth-child(3) .crm-category-header {
@@ -187,30 +190,32 @@ body:has(.crm-sidebar) .crm-sidebar {
   padding: 9px 16px;
   margin: 1px 12px;
   border-radius: 10px;
-  color: #8a94b2;
+  color: #a1a1aa;
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
+  border: 1px solid transparent;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .crm-nav-link:hover {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(152, 10, 187, 0.14);
+  border-color: rgba(152, 10, 187, 0.28);
   transform: translateX(2px);
 }
 
 .crm-nav-link.active {
-  background: #141a33 !important;
+  background: linear-gradient(90deg, rgba(152, 10, 187, 0.42) 0%, rgba(152, 10, 187, 0.16) 100%) !important;
   color: #ffffff !important;
-  border: 1px solid rgba(56, 189, 248, 0.35) !important;
-  border-left: 3px solid #38bdf8 !important;
+  border: 1px solid rgba(152, 10, 187, 0.72) !important;
+  border-left: 3px solid #e879f9 !important;
   font-weight: 600;
-  box-shadow: none !important;
+  box-shadow: 0 4px 18px rgba(152, 10, 187, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }
 
 .crm-nav-link.active .crm-link-icon {
-  color: #38bdf8 !important;
+  color: #f0abfc !important;
 }
 
 .crm-link-icon {
@@ -234,16 +239,17 @@ body:has(.crm-sidebar) .crm-sidebar {
   letter-spacing: 0.08em;
   padding: 2px 7px;
   border-radius: 9999px;
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: #38bdf8;
+  background: rgba(232, 121, 249, 0.15);
+  border: 1px solid rgba(232, 121, 249, 0.35);
+  color: #e879f9;
 }
 
 /* ── Main Shell ──────────────────────────────────────────────────── */
 .crm-main-shell {
   min-height: calc(100vh + 240px);
   padding: 24px 36px 80px 276px;
-  background-color: #0d1021; /* Sleek Dark Navy-Black from Reference Dashboard */
+  background-color: #000000;
+  background-image: radial-gradient(ellipse 80% 40% at 60% 0%, rgba(152, 10, 187, 0.12), transparent 65%);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   color: #ffffff;
   box-sizing: border-box;
@@ -256,10 +262,10 @@ body:has(.crm-sidebar) .crm-sidebar {
   justify-content: space-between;
   align-items: center;
   padding: 18px 26px;
-  background: #171b37;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: #0a0a0f;
+  border: 1px solid rgba(152, 10, 187, 0.38);
   border-radius: 20px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.85), 0 0 24px rgba(152, 10, 187, 0.16);
   margin-bottom: 24px;
 }
 
@@ -273,9 +279,10 @@ body:has(.crm-sidebar) .crm-sidebar {
   width: 44px;
   height: 44px;
   border-radius: 14px;
-  background: #161e38;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: #38bdf8;
+  background: rgba(152, 10, 187, 0.18);
+  border: 1px solid rgba(152, 10, 187, 0.55);
+  color: #f0abfc;
+  box-shadow: 0 0 18px rgba(152, 10, 187, 0.28);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -292,7 +299,7 @@ body:has(.crm-sidebar) .crm-sidebar {
   font-family: var(--font-mono, 'JetBrains Mono', monospace);
   font-size: 9.5px;
   font-weight: 800;
-  color: #38bdf8;
+  color: #e879f9;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
@@ -317,8 +324,8 @@ body:has(.crm-sidebar) .crm-sidebar {
   gap: 18px;
   padding: 9px 18px;
   border-radius: 12px;
-  background: #101426;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: #111119;
+  border: 1px solid rgba(152, 10, 187, 0.32);
 }
 
 .crm-status-info {
@@ -403,9 +410,9 @@ body:has(.crm-sidebar) .crm-sidebar {
   padding: 12px 20px;
   margin-bottom: 22px;
   border-radius: 14px;
-  background: #171b37;
-  border: 1px solid rgba(168, 85, 247, 0.35);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  background: #0a0a0f;
+  border: 1px solid rgba(152, 10, 187, 0.45);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.8), 0 0 20px rgba(152, 10, 187, 0.18);
 }
 
 .crm-update-icon {

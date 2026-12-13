@@ -261,8 +261,8 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: '#101426', titleColor: '#ffffff', bodyColor: '#8a94b2',
-        borderColor: 'rgba(255,255,255,0.08)', borderWidth: 1, padding: 12, cornerRadius: 8
+        backgroundColor: '#07070b', titleColor: '#ffffff', bodyColor: '#cbd5e1',
+        borderColor: 'rgba(152,10,187,0.45)', borderWidth: 1, padding: 12, cornerRadius: 8
       }
     },
     scales: {
@@ -287,8 +287,8 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: '#101426', titleColor: '#ffffff', bodyColor: '#8a94b2',
-        borderColor: 'rgba(255,255,255,0.08)', borderWidth: 1, padding: 12, cornerRadius: 8
+        backgroundColor: '#07070b', titleColor: '#ffffff', bodyColor: '#cbd5e1',
+        borderColor: 'rgba(152,10,187,0.45)', borderWidth: 1, padding: 12, cornerRadius: 8
       }
     },
     scales: {
@@ -606,11 +606,11 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
         {
           label: 'Accounts Created',
           data: counts,
-          borderColor: '#00f2fe',
+          borderColor: '#e879f9',
           backgroundColor: 'transparent',
           fill: false,
-          pointBackgroundColor: '#00f2fe',
-          pointBorderColor: '#171b37',
+          pointBackgroundColor: '#e879f9',
+          pointBorderColor: '#0a0a0f',
           pointBorderWidth: 2
         }
       ]
@@ -630,7 +630,7 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
             const keys = new Set(c.options.map(o => o.key));
             return list.filter(u => u.role === 'analyst' && hasAnyOf(u, keys)).length;
           }),
-          backgroundColor: '#06b6d4',
+          backgroundColor: '#e879f9',
           borderRadius: 6
         },
         {
@@ -639,7 +639,7 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
             const keys = new Set(c.options.map(o => o.key));
             return list.filter(u => u.role === 'senior_analyst' && hasAnyOf(u, keys)).length;
           }),
-          backgroundColor: '#8b5cf6',
+          backgroundColor: '#7c3aed',
           borderRadius: 6
         }
       ]
@@ -816,7 +816,7 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
 
     const positions: number[] = [];
     const colors: number[] = [];
-    const cLink = new THREE.Color(0x38bdf8);
+    const cLink = new THREE.Color(0xd946ef);
     const userPos = this.meshUserPositions;
     const sensorPos = this.meshSensorPositions;
     for (const a of this.sensorAssignments()) {
@@ -945,7 +945,7 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
       this.ring1 = ring1;
 
       const ring2Geo = new THREE.TorusGeometry(3.4, 0.02, 16, 80);
-      const ring2Mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.4 });
+      const ring2Mat = new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0.4 });
       const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
       ring2.rotation.y = Math.PI / 3;
       ring2.rotation.x = Math.PI / 5;
@@ -953,13 +953,13 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
       this.ring2 = ring2;
 
       const pRingGeo = new THREE.RingGeometry(0.8, 0.95, 36);
-      const pRingMat = new THREE.MeshBasicMaterial({ color: 0x00f2fe, transparent: true, opacity: 0, side: THREE.DoubleSide });
+      const pRingMat = new THREE.MeshBasicMaterial({ color: 0xe879f9, transparent: true, opacity: 0, side: THREE.DoubleSide });
       const pRing = new THREE.Mesh(pRingGeo, pRingMat);
       group.add(pRing);
       this.pulseRing = pRing;
 
-      const cAnalyst = new THREE.Color(0x00f2fe);
-      const cSenior  = new THREE.Color(0xa855f7);
+      const cAnalyst = new THREE.Color(0xe879f9);
+      const cSenior  = new THREE.Color(0x980abb);
       const cViewer  = new THREE.Color(0x6366f1);
       const cOnline  = new THREE.Color(0x10b981);
       const cOffline = new THREE.Color(0xf59e0b);

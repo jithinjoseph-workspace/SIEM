@@ -88,7 +88,7 @@
   min-height: 38px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
-  background: #171b37;
+  background: #0a0a0f;
   color: #8a94b2;
   font: inherit;
   font-size: 12px;
@@ -121,7 +121,7 @@
   margin-bottom: 16px;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
-  background: #171b37;
+  background: #0a0a0f;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
   position: relative;
 }
@@ -224,7 +224,7 @@
    PANELS
 ───────────────────────────────────────────────────────── */
 .panel {
-  background: #171b37;
+  background: #0a0a0f;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.3);
@@ -891,7 +891,7 @@ textarea:focus {
 :host-context(html[data-theme="light"]) .panel {
   background: #ffffff;
   border-color: rgba(148, 163, 184, 0.18);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 12px 30px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 1px 3px rgba(10, 10, 15, 0.06), 0 12px 30px rgba(10, 10, 15, 0.05);
 }
 
 :host-context(html[data-theme="light"]) .panel-head {
@@ -992,4 +992,17 @@ textarea:focus {
   border-color: rgba(37, 99, 235, 0.15);
   background: rgba(37, 99, 235, 0.06);
   color: #2563eb;
+}
+
+/* ── Obsidian Black & #980abb Neon Orchid Theme Overrides ────────── */
+.stats-strip,
+.panel {
+  background: #0a0a0f !important;
+  border: 1px solid rgba(152, 10, 187, 0.36) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.88), 0 0 24px rgba(152, 10, 187, 0.14) !important;
+}
+
+.panel:hover {
+  border-color: rgba(152, 10, 187, 0.72) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.94), 0 0 32px rgba(152, 10, 187, 0.28) !important;
 }

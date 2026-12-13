@@ -155,23 +155,23 @@
           <svg class="sparkline-svg" viewBox="0 0 320 52" preserveAspectRatio="none">
             <defs>
               <linearGradient id="ingestGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#00f2fe" stop-opacity="0.36" />
-                <stop offset="65%" stop-color="#00f2fe" stop-opacity="0.08" />
-                <stop offset="100%" stop-color="#00f2fe" stop-opacity="0.0" />
+                <stop offset="0%" stop-color="#e879f9" stop-opacity="0.38" />
+                <stop offset="65%" stop-color="#980abb" stop-opacity="0.12" />
+                <stop offset="100%" stop-color="#980abb" stop-opacity="0.0" />
               </linearGradient>
             </defs>
 
-            <line x1="0" y1="13" x2="320" y2="13" stroke="rgba(56, 189, 248, 0.08)" stroke-dasharray="3 3" />
-            <line x1="0" y1="26" x2="320" y2="26" stroke="rgba(56, 189, 248, 0.08)" stroke-dasharray="3 3" />
-            <line x1="0" y1="39" x2="320" y2="39" stroke="rgba(56, 189, 248, 0.08)" stroke-dasharray="3 3" />
+            <line x1="0" y1="13" x2="320" y2="13" stroke="rgba(232, 121, 249, 0.10)" stroke-dasharray="3 3" />
+            <line x1="0" y1="26" x2="320" y2="26" stroke="rgba(232, 121, 249, 0.10)" stroke-dasharray="3 3" />
+            <line x1="0" y1="39" x2="320" y2="39" stroke="rgba(232, 121, 249, 0.10)" stroke-dasharray="3 3" />
 
-            <line class="spark-scanline" x1="0" y1="0" x2="0" y2="52" stroke="rgba(0, 242, 254, 0.5)" stroke-width="1" stroke-dasharray="2 2" />
+            <line class="spark-scanline" x1="0" y1="0" x2="0" y2="52" stroke="rgba(232, 121, 249, 0.55)" stroke-width="1" stroke-dasharray="2 2" />
             <path [attr.d]="sparklineAreaPath()" fill="url(#ingestGradient)" />
-            <path [attr.d]="sparklineSvgPath()" fill="none" stroke="#00f2fe" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <path [attr.d]="sparklineSvgPath()" fill="none" stroke="#e879f9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
 
             <g *ngIf="sparklineLastPoint() as pt">
-              <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="8" fill="rgba(0, 242, 254, 0.25)" class="spark-beacon-ping" />
-              <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="3" fill="#00f2fe" />
+              <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="8" fill="rgba(232, 121, 249, 0.28)" class="spark-beacon-ping" />
+              <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="3" fill="#e879f9" />
               <circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="1.2" fill="#ffffff" />
             </g>
           </svg>
@@ -482,8 +482,8 @@
           <span class="legend-line"></span> Sensor access
         </span>
         <span class="topology-legend-sep"></span>
-        <span class="topology-legend-item"><span class="legend-swatch" style="background:#00f2fe"></span>Analyst</span>
-        <span class="topology-legend-item"><span class="legend-swatch" style="background:#a855f7"></span>Senior</span>
+        <span class="topology-legend-item"><span class="legend-swatch" style="background:#e879f9"></span>Analyst</span>
+        <span class="topology-legend-item"><span class="legend-swatch" style="background:#980abb"></span>Senior</span>
         <span class="topology-legend-item"><span class="legend-swatch" style="background:#6366f1"></span>Viewer</span>
         <span class="topology-legend-item"><span class="legend-swatch" style="background:#10b981"></span>Online</span>
         <span class="topology-legend-item"><span class="legend-swatch" style="background:#f59e0b"></span>Offline</span>

@@ -51,7 +51,7 @@
       <!-- Title Area -->
       <div class="soc-title-area">
         <div class="soc-title-icon-badge">
-          <lucide-icon [name]="ActivityIcon" class="w-5 h-5 text-cyan-400"></lucide-icon>
+          <lucide-icon [name]="ActivityIcon" class="w-5 h-5 text-fuchsia-400"></lucide-icon>
         </div>
         <div>
           <h1 class="soc-page-title">Active Sessions</h1>
@@ -124,7 +124,7 @@
                   [class.active]="isAutoRotating"
                   (click)="toggleAutoRotation()"
                   [title]="isAutoRotating ? 'Pause Rotation' : 'Resume Rotation'">
-            <lucide-icon [name]="GlobeIcon" class="w-3.5 h-3.5" [class.text-cyan-400]="isAutoRotating"></lucide-icon>
+            <lucide-icon [name]="GlobeIcon" class="w-3.5 h-3.5" [class.text-fuchsia-400]="isAutoRotating"></lucide-icon>
           </button>
         </div>
 
@@ -138,7 +138,7 @@
              [style.left.px]="tooltipPos.x"
              [style.top.px]="tooltipPos.y">
           <div class="soc-tooltip-row soc-tt-shared">
-            <lucide-icon [name]="MapPinIcon" class="w-3.5 h-3.5 text-cyan-400"></lucide-icon>
+            <lucide-icon [name]="MapPinIcon" class="w-3.5 h-3.5 text-fuchsia-400"></lucide-icon>
             <span class="soc-tt-val">{{ countryFlag(hoveredPin()?.country || '') }} {{ hoveredPin()?.city }}, {{ hoveredPin()?.country }}</span>
           </div>
           <div class="soc-tooltip-row soc-tt-shared">
@@ -157,7 +157,7 @@
               </div>
             </div>
             <div class="soc-tooltip-row">
-              <lucide-icon [name]="LaptopIcon" class="w-3.5 h-3.5 text-sky-400"></lucide-icon>
+              <lucide-icon [name]="LaptopIcon" class="w-3.5 h-3.5 text-indigo-400"></lucide-icon>
               <span class="soc-tt-val">{{ s.device }}</span>
             </div>
             <div class="soc-tooltip-row">
@@ -179,7 +179,7 @@
   <section class="soc-sessions-management-section" [class.collapsed]="!showSessionsDrawer()">
     <div class="soc-sessions-management-header">
       <div class="soc-sm-title-group">
-        <lucide-icon [name]="ServerIcon" class="w-4 h-4 text-cyan-400"></lucide-icon>
+        <lucide-icon [name]="ServerIcon" class="w-4 h-4 text-fuchsia-400"></lucide-icon>
         <h3>Live Connected Sessions ({{ activeSessions().length }})</h3>
         <span class="soc-sm-subtitle">Manage authenticated access tokens &amp; remote termination</span>
       </div>

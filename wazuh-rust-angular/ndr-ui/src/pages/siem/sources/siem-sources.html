@@ -1,19 +1,52 @@
 <section class="siem-sources-shell">
 
+  <!-- ── PAGE HEADER ── -->
   <div class="sources-header">
     <div>
       <div class="eyebrow">SIEM — Log Sources</div>
       <h2>Source Management</h2>
-      <p>Your ProVigil agents and syslog devices, with the events each sent in the last 5 minutes.</p>
+      <p>Your ProVigil agents, syslog devices, ingest keys, and cloud connectors with live 5-minute ingestion rates.</p>
     </div>
     <div class="header-actions">
-      <button class="btn-refresh" (click)="load()">
+      <button class="btn-refresh" type="button" (click)="load()" title="Refresh sources">
         <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
+        <span>Refresh</span>
       </button>
-      <button class="btn-add" (click)="openModal()">
+      <button class="btn-add" type="button" (click)="openModal()">
         <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
-        Add Source
+        <span>Add Source</span>
       </button>
+    </div>
+  </div>
+
+  <!-- ── KPI SUMMARY CARDS ── -->
+  <div class="sources-kpi-strip">
+    <div class="sources-kpi-card">
+      <div class="kpi-meta">
+        <span>Active Sources</span>
+        <strong class="kpi-teal">{{ sources().length }}</strong>
+      </div>
+      <div class="kpi-icon teal">
+        <lucide-icon [name]="RadioIcon" class="w-4 h-4"></lucide-icon>
+      </div>
+    </div>
+    <div class="sources-kpi-card">
+      <div class="kpi-meta">
+        <span>Ingest Keys</span>
+        <strong class="kpi-iris">{{ ingest().length }}</strong>
+      </div>
+      <div class="kpi-icon iris">
+        <lucide-icon [name]="OkIcon" class="w-4 h-4"></lucide-icon>
+      </div>
+    </div>
+    <div class="sources-kpi-card">
+      <div class="kpi-meta">
+        <span>M365 Connector</span>
+        <strong [class]="ms()?.configured ? 'kpi-teal' : 'kpi-amber'">{{ ms()?.configured ? 'Configured' : 'Standby' }}</strong>
+      </div>
+      <div class="kpi-icon amber">
+        <lucide-icon [name]="WarnIcon" class="w-4 h-4"></lucide-icon>
+      </div>
     </div>
   </div>
 
@@ -25,64 +58,103 @@
     <span class="spinner"></span> Loading sources...
   </div>
 
-  <!-- Empty -->
-  <div *ngIf="!loading() && sources().length === 0" class="empty-state">
-    <lucide-icon [name]="RadioIcon" class="w-8 h-8 empty-icon"></lucide-icon>
-    <p>No sources configured.</p>
-    <p class="muted">Deploy an agent or register a syslog device to start ingesting logs.</p>
-    <button class="btn-add" (click)="openModal()">
-      <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
-      Add First Source
-    </button>
-  </div>
-
-  <!-- Source cards -->
-  <div *ngIf="!loading() && sources().length > 0" class="source-grid">
-    <div *ngFor="let src of sources()" class="source-card">
-
-      <div class="source-card-top">
-        <div class="source-status-dot" [class]="statusClass(src.status)"></div>
-        <div class="source-name">{{ src.name }}</div>
+  <!-- ── REGISTERED SOURCES SECTION ── -->
+  <div class="section-card" *ngIf="!loading()">
+    <div class="section-head">
+      <div class="section-icon teal">
+        <lucide-icon [name]="RadioIcon" class="w-4 h-4"></lucide-icon>
       </div>
+      <div class="section-title-wrap">
+        <h3>Connected Telemetry Sources</h3>
+        <p>Live event rates across deployed ProVigil agents and syslog appliances.</p>
+      </div>
+      <span class="section-count teal">{{ sources().length }}</span>
+    </div>
 
-      <div class="source-type-chip">{{ sourceTypeLabel(src.source_type) }}</div>
-      <div class="source-hint muted">ID {{ src.source_id }}</div>
+    <!-- Empty -->
+    <div *ngIf="sources().length === 0" class="empty-state">
+      <div class="empty-icon-box">
+        <lucide-icon [name]="RadioIcon" class="w-6 h-6"></lucide-icon>
+      </div>
+      <p class="empty-title">No sources configured yet</p>
+      <p class="muted">Deploy an agent, register a syslog device, or generate an ingest key to start ingesting logs.</p>
+      <button class="btn-add" type="button" (click)="openModal()">
+        <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
+        <span>Add First Source</span>
+      </button>
+    </div>
 
-      <div class="source-stats">
-        <div class="stat">
-          <div class="stat-value">{{ src.eps }}</div>
-          <div class="stat-label">EPS</div>
+    <!-- Source cards -->
+    <div *ngIf="sources().length > 0" class="source-grid">
+      <div *ngFor="let src of sources()" class="source-card">
+        <div class="source-card-top">
+          <div class="source-status-dot" [class]="statusClass(src.status)"></div>
+          <div class="source-name">{{ src.name }}</div>
+          <div class="source-type-chip">{{ sourceTypeLabel(src.source_type) }}</div>
         </div>
-        <div class="stat">
-          <div class="stat-value" [class]="statusClass(src.status)">{{ src.status }}</div>
-          <div class="stat-label">Status</div>
-        </div>
-        <div class="stat">
-          <div class="stat-value mono muted">{{ src.last_seen_at | date:'HH:mm:ss' }}</div>
-          <div class="stat-label">Last Seen</div>
+
+        <div class="source-hint muted">ID {{ src.source_id }}</div>
+
+        <div class="source-stats">
+          <div class="stat">
+            <div class="stat-value">{{ src.eps }}</div>
+            <div class="stat-label">EPS</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" [class]="statusClass(src.status)">{{ src.status }}</div>
+            <div class="stat-label">Status</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value mono muted">{{ src.last_seen_at | date:'HH:mm:ss' }}</div>
+            <div class="stat-label">Last Seen</div>
+          </div>
         </div>
       </div>
-
     </div>
   </div>
 
-  <!-- Log sources with ingest keys (tenant admins) -->
-  <div *ngIf="canIngest() && ingest().length > 0" class="ingest-list">
-    <div class="setup-section-label">Log sources (Beats, Windows Event Collector, REST)</div>
-    <div *ngFor="let s of ingest()" class="ingest-row">
-      <div class="source-status-dot" [class]="s.active ? 'status-ok' : 'status-err'"></div>
-      <div class="ingest-name">{{ s.name }}</div>
-      <div class="muted">{{ s.active ? 'active' : 'revoked' }} · created {{ s.created_at }}</div>
-      <button *ngIf="s.active" class="btn-delete" (click)="revoke(s)">Revoke</button>
+  <!-- ── INGEST KEY SOURCES (TENANT ADMINS) ── -->
+  <div *ngIf="canIngest() && ingest().length > 0" class="section-card">
+    <div class="section-head">
+      <div class="section-icon iris">
+        <lucide-icon [name]="OkIcon" class="w-4 h-4"></lucide-icon>
+      </div>
+      <div class="section-title-wrap">
+        <h3>Ingest Key Sources</h3>
+        <p>Beats, Windows Event Collector (WEC), and REST API log forwarders.</p>
+      </div>
+      <span class="section-count iris">{{ ingest().length }}</span>
+    </div>
+
+    <div class="ingest-list">
+      <div *ngFor="let s of ingest()" class="ingest-row">
+        <div class="source-status-dot" [class]="s.active ? 'status-ok' : 'status-err'"></div>
+        <div class="ingest-name">{{ s.name }}</div>
+        <span class="ingest-status-pill" [class.active]="s.active">{{ s.active ? 'active' : 'revoked' }}</span>
+        <div class="muted">created {{ s.created_at }}</div>
+        <button *ngIf="s.active" class="btn-delete" type="button" (click)="revoke(s)">Revoke</button>
+      </div>
     </div>
   </div>
 
-  <!-- Microsoft 365 connector (tenant admins) -->
-  <div *ngIf="ms() as m" class="ingest-list">
-    <div class="setup-section-label">Microsoft 365 (Entra ID sign-ins and audit, Defender alerts)</div>
-    <p class="muted">Register an app in Entra ID (App registrations → New registration), give it the application permissions
-      <code>{{ m.permissions.join(', ') }}</code> with admin consent, and create a client secret. Sign-in logs need Entra ID P1 or P2.
-      ProVigil reads every 5 minutes; sign-ins and audits get the Azure Sigma rules, Defender alerts become alerts as they are.</p>
+  <!-- ── MICROSOFT 365 CONNECTOR (TENANT ADMINS) ── -->
+  <div *ngIf="ms() as m" class="section-card">
+    <div class="section-head">
+      <div class="section-icon sky">
+        <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
+      </div>
+      <div class="section-title-wrap">
+        <h3>Microsoft 365 Connector</h3>
+        <p>Entra ID sign-ins, audit logs, and Microsoft Defender alerts (polled every 5 minutes).</p>
+      </div>
+      <span class="section-count" [class]="m.configured ? 'teal' : 'amber'">{{ m.configured ? 'Connected' : 'Setup' }}</span>
+    </div>
+
+    <p class="section-guide">
+      Register an app in Entra ID (App registrations → New registration), grant application permissions
+      <code>{{ m.permissions.join(', ') }}</code> with admin consent, and create a client secret. Sign-in logs require Entra ID P1 or P2.
+    </p>
+
     <div class="ms-form">
       <label class="form-label">Directory (tenant) ID
         <input class="ingest-input" [(ngModel)]="msForm.azure_tenant" placeholder="GUID or contoso.onmicrosoft.com" maxlength="100" />
@@ -93,50 +165,62 @@
       <label class="form-label">Client secret
         <input class="ingest-input" type="password" [(ngModel)]="msForm.client_secret" [placeholder]="m.has_secret ? 'stored: leave empty to keep it' : 'secret value'" autocomplete="off" />
       </label>
-      <label class="ms-check"><input type="checkbox" [(ngModel)]="msForm.enabled" /> Reading on</label>
+      <label class="ms-check"><input type="checkbox" [(ngModel)]="msForm.enabled" /> Reading enabled</label>
     </div>
+
     <div class="ingest-form">
-      <button class="btn-refresh" (click)="testMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Test</button>
-      <button class="btn-add" (click)="saveMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Save</button>
-      <button *ngIf="m.configured" class="btn-delete" (click)="removeMs()">Remove</button>
+      <button class="btn-refresh" type="button" (click)="testMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Test Connection</button>
+      <button class="btn-add" type="button" (click)="saveMs()" [disabled]="msBusy() || !msForm.azure_tenant || !msForm.client_id">Save Configuration</button>
+      <button *ngIf="m.configured" class="btn-delete" type="button" (click)="removeMs()">Remove</button>
     </div>
+
     <div *ngIf="msMessage() as r" [class]="r.ok ? 'ms-ok' : 'error-banner'">{{ r.text }}</div>
-    <div *ngFor="let s of m.sources" class="ingest-row">
-      <div class="source-status-dot" [class]="s.last_error ? 'status-err' : 'status-ok'"></div>
-      <div class="ingest-name">{{ msSourceLabel(s.source) }}</div>
-      <div class="muted">{{ s.fetched }} read · up to {{ s.cursor || '—' }}<span *ngIf="s.last_ok"> · last success {{ s.last_ok * 1000 | date:'dd MMM HH:mm' }}</span></div>
-      <div *ngIf="s.last_error" class="ms-err">{{ s.last_error }}</div>
+
+    <div class="ingest-list" *ngIf="m.sources.length > 0">
+      <div *ngFor="let s of m.sources" class="ingest-row">
+        <div class="source-status-dot" [class]="s.last_error ? 'status-err' : 'status-ok'"></div>
+        <div class="ingest-name">{{ msSourceLabel(s.source) }}</div>
+        <div class="muted">{{ s.fetched }} read · up to {{ s.cursor || '—' }}<span *ngIf="s.last_ok"> · last success {{ s.last_ok * 1000 | date:'dd MMM HH:mm' }}</span></div>
+        <div *ngIf="s.last_error" class="ms-err">{{ s.last_error }}</div>
+      </div>
     </div>
   </div>
 
-  <!-- How to add a source -->
+  <!-- ── AZURE FLOW LOGS & HISTORY IMPORT ── -->
+  <div class="external-connectors-stack">
+    <app-azure-flows></app-azure-flows>
+    <app-history-import></app-history-import>
+  </div>
+
+  <!-- ── HOW TO ADD A SOURCE MODAL ── -->
   <div *ngIf="showModal()" class="modal-backdrop" (click)="closeModal()">
-    <div class="modal" (click)="$event.stopPropagation()">
+    <div class="modal key-reveal-modal" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <span>Add Log Source</span>
-        <button class="modal-close" (click)="closeModal()" aria-label="Close">✕</button>
+        <button class="modal-close" type="button" (click)="closeModal()" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="setup-section-label">Hosts (Windows, Linux, macOS)</div>
-        <p class="muted">Install the ProVigil agent: it sends the host's event logs, file integrity, inventory and SCA results.
-          Use <a routerLink="/analyst/agents" (click)="closeModal()">Agent Fleet → Deploy New Agent</a> (needs the Deploy Agents permission) or ask your tenant admin
-          (<a routerLink="/tenant-admin/agent-deployment" (click)="closeModal()">Agent Deployment</a>).</p>
-        <div class="setup-section-label">Firewalls, switches, appliances</div>
-        <p class="muted">Register the device under <a routerLink="/tenant-admin/syslog-devices" (click)="closeModal()">Syslog Devices</a> (tenant admin):
-          it gets the port to send to and, for TLS, a client certificate, so its logs land in your tenant.</p>
-        <div class="setup-section-label">Beats, Windows Event Collector, REST</div>
+        <p class="muted">Install the ProVigil agent to stream event logs, file integrity, inventory, and SCA results.
+          Use <a routerLink="/analyst/agents" (click)="closeModal()">Agent Fleet → Deploy New Agent</a> or
+          <a routerLink="/tenant-admin/agent-deployment" (click)="closeModal()">Agent Deployment</a>.</p>
+
+        <div class="setup-section-label">Firewalls, switches &amp; appliances</div>
+        <p class="muted">Register the device under <a routerLink="/tenant-admin/syslog-devices" (click)="closeModal()">Syslog Devices</a>
+          to receive its dedicated syslog port and TLS client certificate.</p>
+
+        <div class="setup-section-label">Beats, Windows Event Collector &amp; REST</div>
         <ng-container *ngIf="canIngest(); else adminOnly">
-          <p class="muted">Winlogbeat, Filebeat, a Windows Event Collector or any program can send logs with an ingest key. Windows events get the same
-            detection rules as the agents' events.</p>
+          <p class="muted">Winlogbeat, Filebeat, WEC, or custom HTTP clients can send logs using an ingest key.</p>
           <div *ngIf="!created()" class="ingest-form">
             <input class="ingest-input" [(ngModel)]="newName" placeholder="Source name, e.g. Winlogbeat on DC1" aria-label="Source name" maxlength="100" />
-            <button class="btn-add" (click)="createKey()" [disabled]="!newName.trim()">Create key</button>
+            <button class="btn-add" type="button" (click)="createKey()" [disabled]="!newName.trim()">Create key</button>
           </div>
           <div *ngIf="ingestError()" class="error-banner">{{ ingestError() }}</div>
           <div *ngIf="created() as c" class="ingest-created">
-            <p><strong>Key for {{ c.name }}</strong>, shown only now: store it in the source's configuration.</p>
+            <p><strong>Key for {{ c.name }}</strong> (shown once — copy and store it safely):</p>
             <pre class="snippet">{{ c.key }}</pre>
-            <button class="btn-refresh" (click)="copy(c.key)">Copy key</button>
+            <button class="btn-refresh" type="button" (click)="copy(c.key)">Copy key</button>
             <p class="muted">Winlogbeat / Filebeat (<code>winlogbeat.yml</code>):</p>
             <pre class="snippet">{{ winlogbeatConfig(c.key) }}</pre>
             <p class="muted">REST (one log line; <code>source_type</code> syslog, cef, wec or generic):</p>
@@ -147,11 +231,9 @@
         <ng-template #adminOnly><p class="muted">Ask your tenant admin to create an ingest key on this page.</p></ng-template>
       </div>
       <div class="modal-footer">
-        <button class="btn-add" (click)="closeModal()">Close</button>
+        <button class="btn-add" type="button" (click)="closeModal()">Close</button>
       </div>
     </div>
   </div>
 
-  <app-azure-flows></app-azure-flows>
-  <app-history-import></app-history-import>
 </section>

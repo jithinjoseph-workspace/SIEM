@@ -21,7 +21,7 @@
 
 /* ── Main Profile Card ───────────────────────────────────────────── */
 .profile-card {
-  background: #171b37;
+  background: #0a0a0f;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
   overflow: hidden;
@@ -36,7 +36,7 @@
 .profile-card-header {
   padding: 24px 28px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  background: #171b37;
+  background: #0a0a0f;
   display: flex;
   align-items: center;
   gap: 18px;
@@ -76,7 +76,7 @@
 
 .sidebar-section {
   padding: 18px 28px;
-  border-bottom: 1px solid rgba(56, 189, 248, 0.08);
+  border-bottom: 1px solid rgba(232, 121, 249, 0.08);
 }
 
 .sidebar-section-label {
@@ -102,10 +102,10 @@
 }
 
 .section-icon.blue {
-  background: rgba(56, 189, 248, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  color: #38bdf8;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.15);
+  background: rgba(232, 121, 249, 0.12);
+  border: 1px solid rgba(232, 121, 249, 0.3);
+  color: #e879f9;
+  box-shadow: 0 0 10px rgba(232, 121, 249, 0.15);
 }
 
 .section-icon.violet {
@@ -129,10 +129,10 @@
 
 /* Edit button next to section label */
 .profile-field-edit-btn {
-  background: rgba(56, 189, 248, 0.08);
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(232, 121, 249, 0.08);
+  border: 1px solid rgba(232, 121, 249, 0.25);
   border-radius: 6px;
-  color: #38bdf8;
+  color: #e879f9;
   cursor: pointer;
   font-size: 11.5px;
   font-weight: 600;
@@ -144,9 +144,9 @@
 }
 
 .profile-field-edit-btn:hover {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: rgba(56, 189, 248, 0.45);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
+  background: rgba(232, 121, 249, 0.18);
+  border-color: rgba(232, 121, 249, 0.45);
+  box-shadow: 0 0 10px rgba(232, 121, 249, 0.2);
 }
 
 /* Secret code reveal/copy buttons */
@@ -157,8 +157,8 @@
   width: 32px;
   height: 32px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid rgba(56, 189, 248, 0.2);
+  background: rgba(10, 10, 15, 0.7);
+  border: 1px solid rgba(232, 121, 249, 0.2);
   color: #94a3b8;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -167,19 +167,19 @@
 
 .profile-icon-btn:hover {
   color: #ffffff;
-  background: rgba(56, 189, 248, 0.15);
-  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(232, 121, 249, 0.15);
+  border-color: rgba(232, 121, 249, 0.4);
 }
 
 .profile-icon-btn.blue-btn {
-  background: rgba(56, 189, 248, 0.1);
-  border-color: rgba(56, 189, 248, 0.3);
-  color: #38bdf8;
+  background: rgba(232, 121, 249, 0.1);
+  border-color: rgba(232, 121, 249, 0.3);
+  color: #e879f9;
 }
 
 .profile-icon-btn.blue-btn:hover {
-  background: rgba(56, 189, 248, 0.22);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+  background: rgba(232, 121, 249, 0.22);
+  box-shadow: 0 0 10px rgba(232, 121, 249, 0.3);
 }
 
 /* ── Right Quick-Access Sidebar ───────────────────────────────────── */
@@ -190,7 +190,7 @@
 }
 
 .profile-sidebar-card {
-  background: #171b37;
+  background: #0a0a0f;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
   padding: 22px;
@@ -223,7 +223,7 @@
 }
 
 .profile-sidebar-card-header.blue lucide-icon {
-  color: #38bdf8;
+  color: #e879f9;
 }
 
 .profile-sidebar-card-desc {
@@ -239,7 +239,7 @@
   justify-content: space-between;
   width: 100%;
   padding: 10px 16px;
-  background: #101426;
+  background: #0d0d14;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   color: #f8fafc;
@@ -258,18 +258,40 @@
 }
 
 .profile-sidebar-action-btn.blue {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.35);
-  color: #38bdf8;
+  background: rgba(232, 121, 249, 0.12);
+  border-color: rgba(232, 121, 249, 0.35);
+  color: #e879f9;
 }
 
 .profile-sidebar-action-btn.blue:hover {
-  background: rgba(56, 189, 248, 0.25);
-  border-color: rgba(56, 189, 248, 0.6);
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+  background: rgba(232, 121, 249, 0.25);
+  border-color: rgba(232, 121, 249, 0.6);
+  box-shadow: 0 0 16px rgba(232, 121, 249, 0.35);
 }
 
 @keyframes slideUpProfile {
   from { opacity: 0; transform: translateY(12px); }
   to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Obsidian Black & #980abb Neon Orchid Theme Overrides ────────── */
+.profile-card,
+.profile-sidebar-card {
+  background: #0a0a0f !important;
+  border: 1px solid rgba(152, 10, 187, 0.36) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.88), 0 0 24px rgba(152, 10, 187, 0.14) !important;
+}
+
+.profile-card:hover,
+.profile-sidebar-card:hover {
+  border-color: rgba(152, 10, 187, 0.72) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.94), 0 0 32px rgba(152, 10, 187, 0.28) !important;
+}
+
+.profile-sidebar-action-btn.blue,
+.profile-icon-btn.blue-btn {
+  background: linear-gradient(135deg, #980abb 0%, #6b0785 100%) !important;
+  border: 1px solid rgba(232, 121, 249, 0.55) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(152, 10, 187, 0.35) !important;
 }

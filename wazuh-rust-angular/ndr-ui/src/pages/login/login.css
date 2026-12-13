@@ -58,8 +58,345 @@
 .login-wrapper {
   position: relative;
   width: 100%;
-  max-width: 450px;
+  max-width: min(94vw, 1280px);
+  margin: 0 auto;
   z-index: 1;
+}
+
+.login-split {
+  display: grid;
+  grid-template-columns: 430px minmax(340px, 560px);
+  gap: clamp(48px, 7.5vw, 130px);
+  align-items: center;
+  justify-content: center;
+}
+
+.login-left-col {
+  width: 430px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(48px, 0, 0) scale(0.95);
+  will-change: transform, opacity;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition:
+    opacity 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.12s,
+    transform 0.78s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+}
+
+.login-split.is-explored .login-left-col {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.login-emblem-stage {
+  position: relative;
+  width: min(100%, 560px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 46px 56px 24px;
+  overflow: visible;
+  transform: translate3d(calc(-0.5 * (430px + clamp(48px, 7.5vw, 130px))), 0, 0);
+  will-change: transform;
+  transition: transform 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.login-split.is-explored .login-emblem-stage {
+  transform: translate3d(0, 0, 0);
+}
+
+.login-emblem-aura {
+  position: absolute;
+  width: clamp(280px, 28vw, 400px);
+  height: clamp(280px, 28vw, 400px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(152, 10, 187, 0.28) 0%, rgba(249, 115, 22, 0.11) 46%, transparent 72%);
+  filter: blur(34px);
+  pointer-events: none;
+  z-index: 0;
+  transition: transform 0.72s ease, opacity 0.72s ease;
+}
+
+/* ── Orbital Telemetry Rings & Upright Orbiting Badges ───────────────── */
+.emblem-orbit {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.65s ease 0.25s;
+  z-index: 2;
+}
+
+.login-emblem-stage.is-explored .emblem-orbit {
+  opacity: 1;
+}
+
+.emblem-orbit--outer {
+  width: clamp(350px, 31vw, 450px);
+  height: clamp(350px, 31vw, 450px);
+  margin-left: calc(clamp(350px, 31vw, 450px) / -2);
+  margin-top: calc(clamp(350px, 31vw, 450px) / -2);
+  border: 1px dashed rgba(168, 85, 247, 0.3);
+  animation: orbit-spin 44s linear infinite;
+}
+
+.emblem-orbit--inner {
+  width: clamp(270px, 24vw, 350px);
+  height: clamp(270px, 24vw, 350px);
+  margin-left: calc(clamp(270px, 24vw, 350px) / -2);
+  margin-top: calc(clamp(270px, 24vw, 350px) / -2);
+  border: 1px solid rgba(249, 115, 22, 0.18);
+  animation: orbit-spin-rev 30s linear infinite;
+}
+
+.orbit-arm {
+  position: absolute;
+  inset: 0;
+  transform: rotate(var(--deg));
+}
+
+.orbit-badge {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(10, 7, 19, 0.92);
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #f1f5f9;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+}
+
+.orbit-badge--svc {
+  background: rgba(24, 10, 42, 0.92);
+  border-color: rgba(249, 115, 22, 0.42);
+  color: #fdba74;
+}
+
+.orbit-badge--outer {
+  animation: orbit-badge-upright-cw 44s linear infinite;
+}
+
+.orbit-badge--inner {
+  animation: orbit-badge-upright-ccw 30s linear infinite;
+}
+
+@keyframes orbit-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+@keyframes orbit-spin-rev {
+  from { transform: rotate(360deg); }
+  to   { transform: rotate(0deg); }
+}
+@keyframes orbit-badge-upright-cw {
+  from { transform: translate(-50%, -50%) rotate(calc(-1 * var(--deg))); }
+  to   { transform: translate(-50%, -50%) rotate(calc(-360deg - var(--deg))); }
+}
+@keyframes orbit-badge-upright-ccw {
+  from { transform: translate(-50%, -50%) rotate(calc(-360deg - var(--deg))); }
+  to   { transform: translate(-50%, -50%) rotate(calc(-1 * var(--deg))); }
+}
+
+/* ── Sensors & Services Deck ────────────────────────────────────────── */
+.emblem-telemetry-deck {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: fade-in 0.55s ease both;
+}
+
+.emblem-sensors-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hud-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(12, 9, 22, 0.9);
+  border: 1px solid rgba(168, 85, 247, 0.32);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #e2e8f0;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+.hud-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.hud-dot--orchid { background: #e879f9; box-shadow: 0 0 8px #e879f9; }
+.hud-dot--amber  { background: #fb923c; box-shadow: 0 0 8px #fb923c; }
+.hud-dot--teal   { background: #2dd4bf; box-shadow: 0 0 8px #2dd4bf; }
+
+.provigil-emblem-wrapper {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  width: 100%;
+  max-width: clamp(270px, 27vw, 390px);
+  aspect-ratio: 560 / 580;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.provigil-emblem-wrapper:hover {
+  transform: translateY(-4px) scale(1.02);
+}
+.provigil-emblem-svg { width: 100%; height: 100%; overflow: visible; }
+.eyelid-upper { transform-origin: 288px 235px; transform: translateY(-105px) scaleY(0.15); opacity: 0; }
+.eyelid-lower { transform-origin: 288px 335px; transform: translateY(95px) scaleY(0.15); opacity: 0; }
+.eye-lash-line { opacity: 0; transform-origin: 288px 282px; transform: scaleX(0.6); }
+.eye-inner-group { transform-origin: 288px 282px; }
+@keyframes upperLidBlink {
+  0%, 100% { transform: translateY(-105px) scaleY(0.15); opacity: 0; }
+  12%, 88% { opacity: 1; }
+  44%, 54% { transform: translateY(0px) scaleY(1.04); opacity: 1; }
+}
+@keyframes lowerLidBlink {
+  0%, 100% { transform: translateY(95px) scaleY(0.15); opacity: 0; }
+  12%, 88% { opacity: 1; }
+  44%, 54% { transform: translateY(0px) scaleY(1.04); opacity: 1; }
+}
+@keyframes lashSeamFlash {
+  0%, 34%, 66%, 100% { opacity: 0; transform: scaleX(0.75); }
+  46%, 52% { opacity: 1; transform: scaleX(1); }
+}
+@keyframes irisCompress {
+  0%, 100% { transform: scaleY(1); filter: brightness(1); }
+  44%, 54% { transform: scaleY(0.12); filter: brightness(0.45); }
+}
+.provigil-emblem-wrapper.is-blinking .eyelid-upper { animation: upperLidBlink 0.62s cubic-bezier(0.45, 0.05, 0.25, 1) forwards; }
+.provigil-emblem-wrapper.is-blinking .eyelid-lower { animation: lowerLidBlink 0.62s cubic-bezier(0.45, 0.05, 0.25, 1) forwards; }
+.provigil-emblem-wrapper.is-blinking .eye-lash-line { animation: lashSeamFlash 0.62s cubic-bezier(0.45, 0.05, 0.25, 1) forwards; }
+.provigil-emblem-wrapper.is-blinking .eye-inner-group { animation: irisCompress 0.62s cubic-bezier(0.45, 0.05, 0.25, 1) forwards; }
+
+.login-emblem-caption {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.emblem-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: #e879f9;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(152, 10, 187, 0.14);
+  border: 1px solid rgba(168, 85, 247, 0.34);
+}
+
+.emblem-sub {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.emblem-hero-title {
+  margin: 4px 0 2px;
+  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-size: clamp(2rem, 2.8vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  line-height: 1.05;
+}
+.emblem-hero-title span {
+  background: linear-gradient(135deg, #fb923c 0%, #f97316 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.explore-btn {
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 121, 249, 0.55);
+  background: linear-gradient(135deg, #980abb 0%, #7c3aed 55%, #f97316 130%);
+  color: #ffffff;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 8px 28px rgba(152, 10, 187, 0.42), 0 0 20px rgba(249, 115, 22, 0.18);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+.explore-btn:hover {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 12px 34px rgba(152, 10, 187, 0.6), 0 0 28px rgba(249, 115, 22, 0.28);
+}
+.explore-btn:active {
+  transform: scale(0.98);
+}
+.explore-btn svg {
+  width: 17px;
+  height: 17px;
+  transition: transform 0.22s ease;
+}
+.explore-btn:hover svg {
+  transform: translateX(4px);
+}
+
+.emblem-pillars {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+}
+
+.pillar-pill {
+  padding: 4px 11px;
+  border-radius: 8px;
+  background: rgba(152, 10, 187, 0.14);
+  border: 1px solid rgba(232, 121, 249, 0.28);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f0abfc;
 }
 
 .login-shell-card {
@@ -486,10 +823,11 @@
 /* ── Footer ───────────────────────────────────────────────────────────── */
 .login-footer {
   text-align: center;
-  font-size: 0.7rem;
-  color: #8b94ab;        /* was #6e7588 — footer now legible */
-  margin-top: 1.5rem;
-  letter-spacing: 0.02em;
+  font-size: 0.72rem;
+  color: #8b94ab;
+  margin-top: 1.75rem;
+  letter-spacing: 0.03em;
+  width: 100%;
 }
 
 /* ── Animations ───────────────────────────────────────────────────────── */
@@ -658,6 +996,23 @@
   .login-card-header { margin-bottom: 1rem; }
   .login-field { margin-bottom: 0.9rem; }
   .login-footer { margin-top: 0.85rem; }
+}
+
+@media (max-width: 920px) {
+  .login-wrapper { max-width: 450px; }
+  .login-split { grid-template-columns: 1fr; gap: 0; }
+  .login-left-col {
+    width: 100%;
+    display: none;
+    transform: translate3d(0, 16px, 0) scale(0.97);
+  }
+  .login-emblem-stage {
+    padding: 20px 12px;
+    transform: translate3d(0, 0, 0);
+  }
+  .login-split.is-explored .login-emblem-stage { display: none; }
+  .login-split.is-explored .login-left-col { display: flex; width: 100%; max-width: 440px; }
+  .emblem-orbit { display: none; }
 }
 
 @media (max-width: 480px) {

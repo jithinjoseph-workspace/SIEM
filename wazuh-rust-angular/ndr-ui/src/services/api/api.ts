@@ -62,10 +62,26 @@ export interface SupportMessage {
   forwarded: number;
   forwarded_by: string;
   deleted: number;
+  priority?: string;
+  context_ref?: string;
+  assigned_to?: string;
+  resolved_by?: string;
+  reply_count?: number;
   created_at: string;
   updated_at: string;
   replied_at: string;
   forwarded_at: string;
+}
+
+export interface SupportReply {
+  id: string;
+  ticket_id: string;
+  tenant_id: string;
+  author_username: string;
+  author_role: string;
+  body: string;
+  is_internal: boolean;
+  created_at: string;
 }
 
 interface AnnouncementListResponse {
@@ -810,20 +826,30 @@ export class Api {
       }));
   }
 
-  createSupportMessage(data: { subject: string; category: string; message: string }): Observable<any> {
+  createSupportMessage(data: { subject: string; category: string; message: string; priority?: string; context_ref?: string }): Observable<any> {
     return this.http.post(`${this.baseUrl}/support/messages`, data);
+  }
+
+  getSupportThread(id: string): Observable<SupportReply[]> {
+    return this.http
+      .get<{ status?: string; replies?: SupportReply[] }>(`${this.baseUrl}/support/messages/${id}/thread`)
+      .pipe(map(res => res.replies || []));
   }
 
   reviewSupportMessage(id: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/support/messages/${id}/review`, {});
   }
 
-  replySupportMessage(id: string, reply: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/support/messages/${id}/reply`, { reply });
+  replySupportMessage(id: string, reply: string, isInternal = false): Observable<any> {
+    return this.http.post(`${this.baseUrl}/support/messages/${id}/reply`, { reply, is_internal: isInternal });
   }
 
-  forwardSupportMessage(id: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/support/messages/${id}/forward`, {});
+  updateSupportStatus(id: string, data: { status?: string; priority?: string; assigned_to?: string }): Observable<any> {
+    return this.http.post(`${this.baseUrl}/support/messages/${id}/status`, data);
+  }
+
+  forwardSupportMessage(id: string, note = ''): Observable<any> {
+    return this.http.post(`${this.baseUrl}/support/messages/${id}/forward`, note ? { note } : {});
   }
 
   deleteSupportMessage(id: string): Observable<any> {

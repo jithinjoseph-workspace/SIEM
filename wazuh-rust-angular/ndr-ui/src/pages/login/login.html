@@ -1,4 +1,4 @@
-﻿<div class="login-root">
+<div class="login-root">
 
   <!-- Animated background grid -->
   <div class="login-bg-grid"></div>
@@ -9,33 +9,26 @@
 
   <div class="login-wrapper">
 
-    <!-- Premium White Wrapper -->
-    <div class="premium-white-wrapper"
-      style="background: linear-gradient(135deg, rgba(255,255,255,0.95) 0%, rgba(14,23,38,0.15) 100%); border-radius: 28px; padding: 40px 32px; box-shadow: 0 32px 64px rgba(0,0,0,0.4), inset 0 1px 1px rgba(255,255,255,0.8); display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 480px; margin: 0 auto 30px auto; backdrop-filter: blur(20px);">
+    <!-- Obsidian Glass Brand & Auth Shell -->
+    <div class="login-shell-card">
 
       <!-- Brand -->
-      <div class="login-brand"
-        style="margin-bottom: 32px; display: flex; flex-direction: column; align-items: center; width: 100%;">
-        <div class="login-logo-img" style="display: flex; justify-content: center; margin-bottom: 20px; width: 100%;">
-          <img src="/assets/images/ProVigilAI.png" alt="ProVigil Logo"
-            style="height: 130px; object-fit: contain; mix-blend-mode: multiply; filter: contrast(1.1); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);"
-            onmouseover="this.style.transform='scale(1.03)'" onmouseout="this.style.transform='scale(1)'" />
+      <div class="login-brand-head">
+        <div class="login-logo-img">
+          <img src="/assets/images/PROVigilAI_PlatformLogo.png" alt="ProVigil AI Platform" class="login-platform-logo" />
         </div>
-        <div
-          style="display: inline-flex; align-items: center; justify-content: center; gap: 10px; background-color: #f8fafc; padding: 8px 20px; border-radius: 30px; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.04); transition: all 0.3s ease;"
-          onmouseover="this.style.boxShadow='0 6px 16px rgba(0,0,0,0.08)'; this.style.backgroundColor='#ffffff'; this.style.borderColor='#cbd5e1';"
-          onmouseout="this.style.boxShadow='0 4px 12px rgba(0,0,0,0.04)'; this.style.backgroundColor='#f8fafc'; this.style.borderColor='#e2e8f0';">
-          <span
-            style="font-size: 11px; color: #475569; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;">powered
-            by</span>
-          <img src="/assets/images/promasecure.png" alt="PromaSecure" style="height: 26px; object-fit: contain;" />
+        <div class="login-powered-pill">
+          <span class="login-powered-text">powered by</span>
+          <img src="/assets/images/promasecure.png" alt="PromaSecure" class="login-powered-logo" />
         </div>
       </div>
 
-
       <!-- Card -->
-      <div class="login-card" style="background-color: #08101f; border-color: rgba(255,255,255,0.1);">
-        <h2 class="login-card-heading">Sign in to your account</h2>
+      <div class="login-card">
+        <div class="login-card-header">
+          <h2 class="login-card-heading">Sign in to your account</h2>
+          <p class="login-card-sub">Enter your credentials to access the security workspace</p>
+        </div>
 
         <!-- Error banner -->
         <div *ngIf="error" class="login-error" role="alert">
@@ -118,7 +111,7 @@
 
       </div>
 
-    </div> <!-- Close premium-white-wrapper -->
+    </div> <!-- Close login-shell-card -->
 
     <!-- ── Forgot Password Modal ──────────────────────────────────────── -->
     <div *ngIf="showForgotModal" class="forgot-modal-backdrop">
@@ -267,7 +260,7 @@
 
     <!-- Footer -->
     <p class="login-footer">
-      NDR Stack v1.0 &mdash; Powered by ProVigil Sentry &amp; ProVigil Scout
+      ProVigil AI Platform &mdash; Powered by ProVigil Sentry &amp; ProVigil Scout
     </p>
   </div>
 </div>

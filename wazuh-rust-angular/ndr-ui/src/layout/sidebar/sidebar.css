@@ -58,10 +58,10 @@
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 24px 20px 32px 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  background: #000000;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  padding: 16px 14px 18px;
+  border-bottom: 1px solid rgba(168, 85, 247, 0.16);
+  background: linear-gradient(180deg, #06090e 0%, #020408 100%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
   overflow: hidden;
 }
 
@@ -72,7 +72,7 @@
   left: 0;
   right: 0;
   height: 100%;
-  background: radial-gradient(circle at top, rgba(34, 197, 94, 0.15), transparent 60%);
+  background: radial-gradient(circle at 50% 0%, rgba(168, 85, 247, 0.16), rgba(34, 197, 94, 0.08) 48%, transparent 74%);
   pointer-events: none;
   z-index: 0;
 }
@@ -82,9 +82,9 @@
   position: absolute;
   bottom: 0;
   left: -100%;
-  width: 50%;
+  width: 55%;
   height: 2px;
-  background: linear-gradient(90deg, transparent, rgba(34, 197, 94, 0.8), transparent);
+  background: linear-gradient(90deg, transparent, rgba(34, 197, 94, 0.78), rgba(168, 85, 247, 0.65), transparent);
   animation: scanline 4s infinite linear;
   pointer-events: none;
   z-index: 2;
@@ -97,10 +97,40 @@
 }
 
 .brand-wordmark {
+  position: relative;
+  z-index: 2;
   display: flex;
-  flex-direction: column;
+  justify-content: center;
   align-items: center;
-  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 10px;
+  border-radius: 14px;
+  background: #06090e;
+  border: 1px solid rgba(34, 197, 94, 0.24);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.brand-wordmark:hover {
+  border-color: rgba(192, 132, 252, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), 0 0 18px rgba(168, 85, 247, 0.16);
+}
+
+.brand-platform-logo {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: 84px;
+  object-fit: contain;
+  background: transparent;
+  filter: drop-shadow(0 4px 12px rgba(168, 85, 247, 0.35));
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), filter 0.28s ease;
+}
+
+.brand-wordmark:hover .brand-platform-logo {
+  transform: scale(1.03);
+  filter: drop-shadow(0 6px 18px rgba(192, 132, 252, 0.55));
 }
 
 .brand-name {
@@ -131,33 +161,34 @@
 }
 
 .brand-badge {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: rgba(255, 255, 255, 0.7);
-  border: 1px solid rgba(34, 197, 94, 0.25);
-  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.05);
-  border-radius: 6px;
-  padding: 8px 14px;
-  width: fit-content;
-  margin-top: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(248, 250, 252, 0.94);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  border-radius: 999px;
+  padding: 5px 14px;
 }
 
 .brand-badge-text {
-  color: #0f172a;
+  color: #334155;
   font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.15em;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  opacity: 0.85;
+  white-space: nowrap;
 }
 
 .brand-badge-logo {
-  height: 24px;
+  height: 22px;
   object-fit: contain;
-  /* Exact original logo colors are preserved */
 }
 
 /* ── Nav list ─────────────────────────────────────────────── */

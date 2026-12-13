@@ -139,6 +139,7 @@ pub mod response;
 pub mod retro;
 pub mod rules_api;
 pub mod secrets;
+pub mod sessions;
 pub mod sigma;
 pub mod suppressions;
 pub mod swarm;
@@ -1265,22 +1266,22 @@ async fn main() {
         .route("/api/announcements/active", get(get_announcements_handler))
         .route(
             "/api/admin/active-sessions",
-            get(get_active_sessions_handler),
+            get(sessions::list),
         )
+        .route("/api/admin/site-location", put(sessions::put_site))
         .route(
             "/api/admin/sessions/:username",
-            delete(delete_session_handler),
+            delete(sessions::sign_out_user),
         )
         .route(
             "/api/admin/sessions/:username/device",
-            delete(delete_session_handler),
+            delete(sessions::sign_out_one),
         )
-        .route("/api/geo-lookup", post(post_geo_lookup_handler))
         .route(
             "/api/honeypots",
             get(get_honeypots_handler).post(post_honeypots_handler),
         )
-        .route("/api/honeypots/:id", delete(delete_session_handler))
+        .route("/api/honeypots/:id", delete(post_honeypots_handler))
         .route(
             "/api/siem/sources",
             get(get_siem_sources).post(post_siem_sources),
@@ -4661,18 +4662,6 @@ async fn delete_trusted_domain_handler() -> impl IntoResponse {
 
 async fn post_trusted_domains_ai_suggest_handler() -> impl IntoResponse {
     Json(serde_json::json!({ "status": "ok", "suggestions": [] }))
-}
-
-async fn get_active_sessions_handler() -> impl IntoResponse {
-    Json(serde_json::json!({ "status": "ok", "sessions": [] }))
-}
-
-async fn delete_session_handler() -> impl IntoResponse {
-    Json(serde_json::json!({ "status": "ok" }))
-}
-
-async fn post_geo_lookup_handler() -> impl IntoResponse {
-    Json(serde_json::json!({ "status": "ok", "results": {} }))
 }
 
 async fn get_honeypots_handler() -> impl IntoResponse {

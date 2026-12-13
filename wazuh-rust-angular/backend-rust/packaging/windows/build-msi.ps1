@@ -115,6 +115,8 @@ try {
     }
 } finally { Pop-Location }
 foreach ($p in $Agent) { Copy-Item "$Target\release\$p.exe" "$Stage\data\agent-dist\windows\" }
+# where public addresses are (threat maps, Active Sessions)
+foreach ($f in 'GeoLite2-City.mmdb', 'GeoLite2-ASN.mmdb') { Copy-Item "$Repo\ndr\rust\ndr-engine\data\$f" "$Stage\data\" }
 
 # 5. MSI
 New-Item -ItemType Directory -Force $Out | Out-Null

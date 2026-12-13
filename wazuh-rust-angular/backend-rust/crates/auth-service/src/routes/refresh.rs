@@ -78,6 +78,10 @@ pub async fn handle(
         ).into_response();
     }
 
+    // The renewed session keeps the time the user really signed in
+    let (signed_in_at, login_time): (Option<String>, Option<String>) =
+        conn.hget(&session_key, &["signed_in_at", "login_time"]).await.unwrap_or_default();
+
     // Revoke old session JTI, issue a fresh one
     let _ = session::revoke_session(&state, &claims.jti).await;
 
@@ -85,7 +89,7 @@ pub async fn handle(
     super::login::issue_full_token(
         &state, &headers,
         &user.id, &user.username, &user.role, &user.tenant_id,
-        &user.permissions, &user.gmail, &user.secret_code, must_reset_password,
+        &user.permissions, &user.gmail, &user.secret_code, must_reset_password, signed_in_at.or(login_time),
     ).await
 }
 

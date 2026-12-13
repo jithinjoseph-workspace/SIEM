@@ -55,7 +55,7 @@
         </div>
         <div>
           <h1 class="soc-page-title">Active Sessions</h1>
-          <p class="soc-page-subtitle">Live login sessions for your organization, plotted by real IP geolocation</p>
+          <p class="soc-page-subtitle">Everyone signed in to your organization's console, and from where</p>
         </div>
         <div class="ml-auto">
           <button type="button" class="soc-toggle-sessions-btn" (click)="toggleSessionsDrawer()">
@@ -64,6 +64,107 @@
           </button>
         </div>
       </div>
+
+      <!-- Every session with its details -->
+      <section class="soc-sessions-management-section" [class.collapsed]="!showSessionsDrawer()">
+        <div class="soc-sessions-management-header">
+          <div class="soc-sm-title-group">
+            <lucide-icon [name]="ServerIcon" class="w-4 h-4 text-fuchsia-400"></lucide-icon>
+            <h3>Live Connected Sessions ({{ activeSessions().length }})</h3>
+            <span class="soc-sm-subtitle">Manage authenticated access tokens &amp; remote termination</span>
+          </div>
+          <div class="soc-sm-actions">
+            <button type="button" class="soc-btn-refresh" (click)="loadActiveSessions()">
+              <lucide-icon [name]="RefreshCwIcon" class="w-3.5 h-3.5"></lucide-icon>
+              <span>Refresh</span>
+            </button>
+            <button type="button" class="soc-btn-collapse" (click)="toggleSessionsDrawer()">
+              {{ showSessionsDrawer() ? 'Hide List' : 'Expand Sessions' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Session User Cards -->
+        <div *ngIf="showSessionsDrawer()" class="soc-user-sessions-grid">
+          <div *ngIf="loadError()" class="soc-confirm-box" role="alert">{{ loadError() }}</div>
+          <div *ngIf="!loadError() && !sessionUsernames().length" class="soc-sm-subtitle">
+            {{ sessionsLoading() ? 'Loading sessions…' : activeSessions().length ? 'No session matches the search.' : 'Nobody is signed in.' }}
+          </div>
+          <div *ngFor="let username of sessionUsernames(); trackBy: trackByUsername" class="soc-user-session-card">
+            <div class="soc-user-card-header">
+              <div class="soc-user-id-box">
+                <div class="soc-user-avatar-initial">{{ username[0]?.toUpperCase() }}</div>
+                <div>
+                  <strong class="soc-username">{{ username }}</strong>
+                  <span class="soc-user-role-badge">{{ sessionsGrouped()[username][0]?.role }}</span>
+                  <div class="soc-user-facts" *ngIf="sessionsGrouped()[username][0] as u">
+                    <span *ngIf="u.email">{{ u.email }}</span>
+                    <span>{{ sessionsGrouped()[username].length }} open session(s)</span>
+                    <span>last 30 days: {{ u.sign_ins_30d }} sign-ins</span>
+                    <span [class.soc-fact-warn]="u.failed_30d">{{ u.failed_30d }} failed<ng-container *ngIf="u.last_failed"> (last {{ formatTime(u.last_failed) }})</ng-container></span>
+                    <span>{{ u.changes_30d }} changes<ng-container *ngIf="u.last_change"> (last {{ formatTime(u.last_change) }})</ng-container></span>
+                  </div>
+                </div>
+              </div>
+              <button type="button"
+                      class="soc-btn-signout-all"
+                      (click)="promptForceLogout(username)"
+                      [disabled]="forceLogoutConfirmUser() !== ''">
+                <lucide-icon [name]="XCircleIcon" class="w-3.5 h-3.5"></lucide-icon>
+                <span>Sign Out All</span>
+              </button>
+            </div>
+
+            <!-- Every session of this user -->
+            <div class="soc-user-devices-list">
+              <div *ngFor="let s of sessionsGrouped()[username]; trackBy: trackByJti" class="soc-session-item">
+                <div class="soc-device-item">
+                  <div class="soc-device-info">
+                    <lucide-icon [name]="LaptopIcon" class="w-3.5 h-3.5 text-zinc-400"></lucide-icon>
+                    <span class="soc-device-name">{{ deviceName(s) }}</span>
+                    <code class="soc-device-ip">{{ s.ip }}</code>
+                    <span *ngIf="s.current" class="soc-user-role-badge">This is you</span>
+                  </div>
+                  <button *ngIf="!s.current"
+                          type="button"
+                          class="soc-btn-signout-dev"
+                          (click)="forceLogoutSession.set(s.jti)"
+                          [disabled]="forceLogoutSession() !== ''">
+                    Sign Out
+                  </button>
+                </div>
+                <dl class="soc-session-facts">
+                  <div><dt>IP address</dt><dd>{{ s.ip }} ({{ addressKind(s) }})</dd></div>
+                  <div *ngIf="s.sign_in_ip !== s.ip"><dt>Address at sign-in</dt><dd>{{ s.sign_in_ip }}</dd></div>
+                  <div><dt>Location</dt><dd>{{ s.location ? countryFlag(s.location.country_code) : '' }} {{ place(s) }}</dd></div>
+                  <div *ngIf="s.location?.org"><dt>Network owner</dt><dd>{{ s.location.org }} (AS{{ s.location.asn }})</dd></div>
+                  <div *ngIf="s.computer"><dt>Computer</dt><dd>{{ s.computer }}</dd></div>
+                  <div><dt>Signed in</dt><dd>{{ formatTime(s.login_time) }}</dd></div>
+                  <div><dt>Console last open</dt><dd>{{ formatTime(s.last_seen) }}</dd></div>
+                  <div><dt>Ends if unused in</dt><dd>{{ duration(s.expires_in) }}</dd></div>
+                  <div><dt>Sign-ins from this address</dt><dd>{{ s.sign_ins_from_ip }} in 30 days</dd></div>
+                  <div class="soc-fact-wide" *ngIf="s.user_agent"><dt>Browser description</dt><dd>{{ s.user_agent }}</dd></div>
+                </dl>
+                <div *ngIf="forceLogoutSession() === s.jti" class="soc-confirm-box">
+                  <span>Sign out <strong>{{ username }}</strong> on {{ deviceName(s) }} ({{ s.ip }})?</span>
+                  <div class="soc-confirm-btns">
+                    <button type="button" class="soc-btn-ghost-sm" (click)="forceLogoutSession.set('')">Cancel</button>
+                    <button type="button" class="soc-btn-danger-sm" (click)="confirmForceLogoutSession(s)">Sign Out</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div *ngIf="forceLogoutConfirmUser() === username" class="soc-confirm-box">
+              <span>Terminate all {{ sessionsGrouped()[username].length }} session(s) for <strong>{{ username }}</strong>?</span>
+              <div class="soc-confirm-btns">
+                <button type="button" class="soc-btn-ghost-sm" (click)="cancelForceLogout()">Cancel</button>
+                <button type="button" class="soc-btn-danger-sm" (click)="confirmForceLogout(username)">Confirm Sign Out</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- 3D GLOBE VIEWPORT -->
       <div #globeContainerRef class="soc-globe-viewport">
@@ -75,11 +176,22 @@
             <span class="soc-hud-title">REAL-TIME GLOBAL GEOLOCATION</span>
           </div>
           <div class="soc-hud-sub">
-            <span>{{ sessionPins().length }} active sessions geocoded on Earth</span>
+            <span>{{ sessionPins().length }} session(s) on the map</span>
             <span *ngIf="activeSessions().length > sessionPins().length" class="soc-hud-unresolved">
-              ({{ activeSessions().length - sessionPins().length }} unmapped internal)
+              ({{ activeSessions().length - sessionPins().length }} at an unknown place)
             </span>
           </div>
+          <button *ngIf="!placingSite()" type="button" class="soc-btn-ghost-sm soc-site-btn" (click)="startPlacingSite()">
+            {{ site() ? 'Site: ' + site()!.name + ' (change)' : 'Set exact site location' }}
+          </button>
+          <form *ngIf="placingSite()" class="soc-site-form" (ngSubmit)="saveSite()">
+            <label for="site-name">Site name</label>
+            <input id="site-name" name="siteName" type="text" maxlength="60" placeholder="Head office"
+                   class="soc-site-input" [ngModel]="siteName()" (ngModelChange)="siteName.set($event)" />
+            <p>{{ siteDraft() ? 'Place picked: ' + siteDraft()!.lat + ', ' + siteDraft()!.lon + '. Click again to move it.' : 'Drag and zoom the globe, then click where your site is.' }}</p>
+            <button type="submit" class="soc-btn-ghost-sm" [disabled]="!siteDraft() || !siteName().trim() || siteSaving()">Save</button>
+            <button type="button" class="soc-btn-ghost-sm" (click)="placingSite.set(false)">Cancel</button>
+          </form>
         </div>
 
         <!-- Top-Right HUD: Quick Continent Focus -->
@@ -139,11 +251,11 @@
              [style.top.px]="tooltipPos.y">
           <div class="soc-tooltip-row soc-tt-shared">
             <lucide-icon [name]="MapPinIcon" class="w-3.5 h-3.5 text-fuchsia-400"></lucide-icon>
-            <span class="soc-tt-val">{{ countryFlag(hoveredPin()?.country || '') }} {{ hoveredPin()?.city }}, {{ hoveredPin()?.country }}</span>
+            <span class="soc-tt-val">{{ countryFlag(hoveredPin()?.country || '') }} {{ hoveredPin()?.city }}{{ hoveredPin()?.country ? ', ' + hoveredPin()?.country : '' }}</span>
           </div>
           <div class="soc-tooltip-row soc-tt-shared">
             <lucide-icon [name]="TerminalIcon" class="w-3.5 h-3.5 text-emerald-400"></lucide-icon>
-            <code class="soc-tt-code">{{ hoveredPin()?.ip }}</code>
+            <code *ngIf="hoveredGroup().length === 1" class="soc-tt-code">{{ hoveredPin()?.ip }}</code>
             <span *ngIf="hoveredGroup().length > 1" class="soc-tt-shared-badge">{{ hoveredGroup().length }} sessions</span>
           </div>
 
@@ -158,7 +270,7 @@
             </div>
             <div class="soc-tooltip-row">
               <lucide-icon [name]="LaptopIcon" class="w-3.5 h-3.5 text-indigo-400"></lucide-icon>
-              <span class="soc-tt-val">{{ s.device }}</span>
+              <span class="soc-tt-val">{{ s.device }}<ng-container *ngIf="hoveredGroup().length > 1">, {{ s.ip }}</ng-container></span>
             </div>
             <div class="soc-tooltip-row">
               <lucide-icon [name]="ActivityIcon" class="w-3.5 h-3.5 text-amber-400"></lucide-icon>
@@ -172,84 +284,5 @@
     </div>
 
   </div>
-
-  <!-- ═════════════════════════════════════════════════════════════════════ -->
-  <!-- 3. ACTIVE SESSIONS MANAGER (SLIDE-OVER / INLINE PANEL)                -->
-  <!-- ═════════════════════════════════════════════════════════════════════ -->
-  <section class="soc-sessions-management-section" [class.collapsed]="!showSessionsDrawer()">
-    <div class="soc-sessions-management-header">
-      <div class="soc-sm-title-group">
-        <lucide-icon [name]="ServerIcon" class="w-4 h-4 text-fuchsia-400"></lucide-icon>
-        <h3>Live Connected Sessions ({{ activeSessions().length }})</h3>
-        <span class="soc-sm-subtitle">Manage authenticated access tokens &amp; remote termination</span>
-      </div>
-      <div class="soc-sm-actions">
-        <button type="button" class="soc-btn-refresh" (click)="loadActiveSessions()">
-          <lucide-icon [name]="RefreshCwIcon" class="w-3.5 h-3.5"></lucide-icon>
-          <span>Refresh</span>
-        </button>
-        <button type="button" class="soc-btn-collapse" (click)="toggleSessionsDrawer()">
-          {{ showSessionsDrawer() ? 'Hide List' : 'Expand Sessions' }}
-        </button>
-      </div>
-    </div>
-
-    <!-- Session User Cards -->
-    <div *ngIf="showSessionsDrawer()" class="soc-user-sessions-grid">
-      <div *ngFor="let username of sessionUsernames(); trackBy: trackByUsername" class="soc-user-session-card">
-        <div class="soc-user-card-header">
-          <div class="soc-user-id-box">
-            <div class="soc-user-avatar-initial">{{ username[0]?.toUpperCase() }}</div>
-            <div>
-              <strong class="soc-username">{{ username }}</strong>
-              <span class="soc-user-role-badge">{{ sessionsGrouped()[username][0]?.role }}</span>
-            </div>
-          </div>
-          <button type="button"
-                  class="soc-btn-signout-all"
-                  (click)="promptForceLogout(username)"
-                  [disabled]="forceLogoutConfirmUser() !== ''">
-            <lucide-icon [name]="XCircleIcon" class="w-3.5 h-3.5"></lucide-icon>
-            <span>Sign Out All</span>
-          </button>
-        </div>
-
-        <!-- Devices for this user -->
-        <div class="soc-user-devices-list">
-          <div *ngFor="let g of groupedDevices(username); trackBy: trackByIndex" class="soc-device-item">
-            <div class="soc-device-info">
-              <lucide-icon [name]="LaptopIcon" class="w-3.5 h-3.5 text-zinc-400"></lucide-icon>
-              <span class="soc-device-name">{{ g.device }}</span>
-              <code class="soc-device-ip">{{ g.ip }}</code>
-              <span class="soc-device-time">{{ formatLoginTime(g.latestTime) }}</span>
-            </div>
-            <button type="button"
-                    class="soc-btn-signout-dev"
-                    (click)="promptForceLogoutDevice(username, g.ip, g.device)"
-                    [disabled]="forceLogoutDeviceKey() !== ''">
-              Sign Out
-            </button>
-          </div>
-        </div>
-
-        <!-- Confirm Signout Dialogs -->
-        <div *ngIf="forceLogoutConfirmUser() === username" class="soc-confirm-box">
-          <span>Terminate all {{ sessionsGrouped()[username].length }} session(s) for <strong>{{ username }}</strong>?</span>
-          <div class="soc-confirm-btns">
-            <button type="button" class="soc-btn-ghost-sm" (click)="cancelForceLogout()">Cancel</button>
-            <button type="button" class="soc-btn-danger-sm" (click)="confirmForceLogout(username)">Confirm Sign Out</button>
-          </div>
-        </div>
-
-        <div *ngIf="forceLogoutDeviceKey().startsWith(username + '|')" class="soc-confirm-box">
-          <span>Terminate selected device session?</span>
-          <div class="soc-confirm-btns">
-            <button type="button" class="soc-btn-ghost-sm" (click)="cancelForceLogoutDevice()">Cancel</button>
-            <button type="button" class="soc-btn-danger-sm" (click)="confirmForceLogoutDevice(username, forceLogoutDeviceKey().split('|')[1], forceLogoutDeviceKey().split('|')[2])">Sign Out Device</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
 
 </div>

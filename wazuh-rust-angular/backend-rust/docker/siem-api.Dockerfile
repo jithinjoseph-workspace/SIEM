@@ -60,6 +60,8 @@ COPY ${B}/ruleset/mitre /app/ruleset-src/ruleset/mitre
 COPY ${B}/etc/internal_options.conf ${B}/etc/local_decoder.xml ${B}/etc/local_rules.xml /app/ruleset-src/etc/
 COPY ${B}/data/manager/agentless /app/ruleset-src/src/agentlessd/scripts
 COPY ${B}/data/sigma /app/data/sigma
+# where public addresses are (threat maps, Active Sessions)
+COPY ndr/rust/ndr-engine/data/GeoLite2-City.mmdb ndr/rust/ndr-engine/data/GeoLite2-ASN.mmdb /app/data/
 COPY ${B}/data/agent-dist /app/data/agent-dist
 COPY --from=winagent /out/ /app/data/agent-dist/windows/
 COPY ${B}/docker/siem-api-start.sh /usr/local/bin/siem-api-start

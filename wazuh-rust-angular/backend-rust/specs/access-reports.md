@@ -44,3 +44,12 @@ The page colours each change by whether it is better or worse, and says so in te
 - **One log table for sign-ins and console actions.** Both services use the same ClickHouse database by default, so one query shows a user's whole trail. auth-service gained one table and one call, and its login flow is otherwise unchanged.
 - **Last sign-in comes from the log.** auth-service's `last_login` column defaults to the creation time. The log is used first; `last_login` is used only when it differs from the creation time.
 - **Reads are not logged.** Logging every read would multiply the rows many times over. Downloads are logged, because they carry data out of the console.
+
+## Active Sessions (2026-12-13)
+
+Page: `/tenant-admin/sessions`. API: `GET /api/admin/active-sessions`, `DELETE /api/admin/sessions/:username`, `DELETE /api/admin/sessions/:username/device` with `{ "jti" }`. Code: `sessions.rs`.
+
+- Admins only, their own client only; a super admin's session is never shown to, or ended by, a client admin.
+- Sessions come from Valkey, the 30-day history from `activity_log`. Places come from the local GeoLite2 files: no address goes to an outside service, and a local address has no place of its own: it is shown at the site location a tenant admin set (button on the globe, `PUT /api/admin/site-location`), else at the place of the viewing browser's time zone (`assets/timezones.json`, from the public tz database), marked approximate, and only when that browser is on the local network itself. Otherwise it is only in the list.
+- The console's last check (`/api/auth/me`, every 30 s) is kept in a key of its own, so it can never bring back a session that was just signed out.
+- The time of sign-in is kept when a token is renewed.

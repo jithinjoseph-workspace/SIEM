@@ -85,10 +85,21 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
 
   // Session Termination State
   readonly forceLogoutConfirmUser = signal('');
-  readonly forceLogoutDeviceKey = signal('');
+  /** The session (jti) whose sign-out waits for confirmation. */
+  readonly forceLogoutSession = signal('');
   readonly message = signal('');
   readonly messageType = signal<'success' | 'error'>('success');
-  readonly showSessionsDrawer = signal(false);
+  readonly showSessionsDrawer = signal(true);
+  readonly loadError = signal('');
+
+  // Where the client's own network is: sessions from local addresses are placed there
+  readonly site = signal<{ name: string; lat: number; lon: number } | null>(null);
+  // The place of this browser's time zone: the stand-in until an admin sets the site
+  private readonly zonePlace = signal<{ lat: number; lon: number; code: string; name: string } | null>(null);
+  readonly placingSite = signal(false);
+  readonly siteDraft = signal<{ lat: number; lon: number } | null>(null);
+  readonly siteName = signal('');
+  readonly siteSaving = signal(false);
 
   // Continent presets for quick focus
   readonly continents = [
@@ -113,7 +124,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
   private rotStart: [number, number, number] = [0, -18, 0];
   tooltipPos = { x: 0, y: 0 };
 
-  private animTick = 0;
+  private readonly stillMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   private rafId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
@@ -128,6 +139,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
       this.tenantId = this.auth.getUser()?.tenant_id || 'default';
     }
     this.loadWorldData();
+    this.loadTimeZonePlace();
     this.loadActiveSessions();
   }
 
@@ -170,7 +182,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     });
   }
 
-  // ── Session Loading & Geocoding ──
+  // ── Session Loading ──
   loadActiveSessions() {
     this.sessionsLoading.set(true);
     this.api.getActiveSessions().subscribe({
@@ -186,62 +198,113 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
         this.sessionsGrouped.set(grouped);
         this.sessionsLoading.set(false);
 
-        // Map sessions to real-world pins
-        this.geocodeSessions(sessions);
+        this.loadError.set('');
+        this.site.set(data.site || null);
+        this.placeSessions(sessions);
       },
-      error: () => {
+      error: (e) => {
         this.sessionsLoading.set(false);
+        this.loadError.set(e?.error?.message || 'The sessions could not be loaded.');
       }
     });
   }
 
-  // Real geolocation via GeoLite2-City DB (+ ip-api.com fallback)
-  // Private/unresolvable IPs default to corporate SOC hub coordinates so they are still visible
-  private geocodeSessions(sessions: any[]) {
-    const ips = [...new Set(sessions.map(s => s.ip).filter((ip: string) => !!ip))];
-    if (!ips.length) {
-      this.sessionPins.set([]);
-      return;
-    }
-
-    this.api.geoLookup(ips).subscribe({
-      next: (res: any) => {
-        const geoByIp = new Map<string, any>();
-        for (const r of (res?.results || [])) {
-          if (r.status === 'success' || (r.lat && r.lon)) geoByIp.set(r.query, r);
-        }
-
-        const pins: SessionPin[] = sessions
-          .map((s): SessionPin | null => {
-            let geo = geoByIp.get(s.ip);
-            // If local or private IP, provide default primary gateway coordinates so local sessions are placed accurately
-            if (!geo && (s.ip === '127.0.0.1' || s.ip === 'localhost' || s.ip?.startsWith('192.168.') || s.ip?.startsWith('10.') || s.ip?.startsWith('172.'))) {
-              geo = {
-                lat: 28.6139,
-                lon: 77.2090,
-                city: 'Corporate HQ (Local Gateway)',
-                countryCode: 'IN'
-              };
-            }
-            if (!geo || typeof geo.lat !== 'number' || typeof geo.lon !== 'number') return null;
-            return {
-              username: s.username,
-              ip: s.ip || '—',
-              device: s.device || 'Unknown Device',
-              city: geo.city || geo.country || 'Unknown',
-              country: geo.countryCode || '',
-              lat: geo.lat,
-              lon: geo.lon,
-              loginTime: this.formatLoginTime(s.login_time),
-              role: s.role || 'User',
-            };
-          })
-          .filter((p): p is SessionPin => p !== null);
-
-        this.sessionPins.set(pins);
+  // assets/timezones.json: time zone -> [lat, lon, country], made from the public tz database
+  private loadTimeZonePlace() {
+    this.http.get<Record<string, [number, number, string]>>('/assets/timezones.json').subscribe({
+      next: zones => {
+        const z = zones[Intl.DateTimeFormat().resolvedOptions().timeZone];
+        if (!z) return;
+        const country = new Intl.DisplayNames(['en'], { type: 'region' }).of(z[2]) || z[2];
+        this.zonePlace.set({ lat: z[0], lon: z[1], code: z[2], name: `${country} (approximate, by time zone)` });
+        this.placeSessions(this.activeSessions());
       },
-      error: () => {
-        this.sessionPins.set([]);
+      error: err => console.warn('Could not load /assets/timezones.json', err),
+    });
+  }
+
+  private isLocal(s: any): boolean {
+    return s.ip_kind === 'private' || s.ip_kind === 'server';
+  }
+
+  // Public addresses are placed by the server's own GeoLite2 file. Local ones are at the site an
+  // admin set, else where this browser is, but only when it is on the local network itself.
+  private placeSessions(sessions: any[]) {
+    const site = this.site();
+    const zone = sessions.some(s => s.current && this.isLocal(s)) ? this.zonePlace() : null;
+    const home = site ? { city: site.name, lat: site.lat, lon: site.lon }
+      : zone && { city: zone.name, country_code: zone.code, lat: zone.lat, lon: zone.lon };
+    const first = !this.sessionPins().length;
+    this.sessionPins.set(sessions
+      .map(s => home && this.isLocal(s) ? { ...s, location: home } : s)
+      .filter(s => typeof s.location?.lat === 'number' && typeof s.location?.lon === 'number')
+      .map((s): SessionPin => ({
+        username: s.username,
+        ip: s.ip,
+        device: this.deviceName(s),
+        city: s.location.city || s.location.country || 'Unknown',
+        country: s.location.country_code || '',
+        lat: s.location.lat,
+        lon: s.location.lon,
+        loginTime: this.formatTime(s.login_time),
+        role: s.role || 'User',
+      })));
+    if (first) this.turnToPins();
+  }
+
+  private turnToPins() {
+    const p = this.sessionPins()[0];
+    if (p) this.targetGlobeRot = [-p.lon, -p.lat, 0];
+  }
+
+  private samePlace(a: SessionPin, b: SessionPin): boolean {
+    return a.lat === b.lat && a.lon === b.lon;
+  }
+
+  // One dot per place, with how many sessions are there
+  readonly places = computed(() => {
+    const out: (SessionPin & { label: string; count: number })[] = [];
+    for (const p of this.sessionPins()) {
+      const same = out.find(o => this.samePlace(o, p));
+      if (same) same.count++;
+      else out.push({ ...p, label: p.city.replace(/ \(approximate.*/, ''), count: 1 });
+    }
+    return out;
+  });
+
+  // ── Site location ──
+  startPlacingSite() {
+    const s = this.site();
+    this.siteName.set(s?.name || '');
+    this.siteDraft.set(s && { lat: s.lat, lon: s.lon });
+    if (s) this.targetGlobeRot = [-s.lon, -s.lat, 0];
+    this.placingSite.set(true);
+  }
+
+  private placeSite(x: number, y: number, proj: d3.GeoProjection) {
+    const at = proj.invert?.([x, y]);
+    // outside the globe there is no place, or one that is not where the click was
+    const back = at && proj(at);
+    if (!at || !back || Math.hypot(back[0] - x, back[1] - y) > 1) return;
+    this.siteDraft.set({ lat: +at[1].toFixed(3), lon: +at[0].toFixed(3) });
+  }
+
+  saveSite() {
+    const at = this.siteDraft();
+    const name = this.siteName().trim();
+    if (!at || !name || this.siteSaving()) return;
+    this.siteSaving.set(true);
+    this.api.saveSiteLocation({ name, ...at }).subscribe({
+      next: (r: any) => {
+        this.siteSaving.set(false);
+        this.placingSite.set(false);
+        this.site.set(r.site);
+        this.placeSessions(this.activeSessions());
+        this.turnToPins();
+      },
+      error: (e) => {
+        this.siteSaving.set(false);
+        this.showMessage(e?.error?.message || 'The site location could not be saved.', 'error');
       },
     });
   }
@@ -283,7 +346,6 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
   // ── 3D Earth Animation Loop ──
   private animateGlobe() {
     this.rafId = requestAnimationFrame(() => this.animateGlobe());
-    this.animTick++;
 
     // 1. Camera target rotation lerp
     if (this.targetGlobeRot) {
@@ -294,7 +356,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
       if (Math.abs(dRot0) < 0.2 && Math.abs(dRot1) < 0.2) {
         this.targetGlobeRot = null;
       }
-    } else if (!this.isDragging && this.isAutoRotating && !this.hoveredPin()) {
+    } else if (!this.isDragging && this.isAutoRotating && !this.hoveredPin() && !this.placingSite()) {
       this.globeRot[0] += 0.1; // Smooth continuous Earth rotation
     }
 
@@ -401,7 +463,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     ctx.stroke();
 
     // ── 7. Great Circle Telemetry Arcs between Sessions ──
-    const pins = this.sessionPins();
+    const pins = this.places();
     if (pins.length > 1) {
       for (let i = 0; i < pins.length - 1; i++) {
         const p1: [number, number] = [pins[i].lon, pins[i].lat];
@@ -416,22 +478,23 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     }
 
     // ── 8. Real-World Session Pins & Thin Modern Icons ──
-    pins.forEach((pin, i) => {
+    pins.forEach(pin => {
       const pt: [number, number] = [pin.lon, pin.lat];
       if (!isFrontHemi(pt)) return;
 
       const xy = proj(pt);
       if (!xy) return;
 
-      // Compare by IP only (not username too) — sessions sharing an IP sit at
-      // the same coordinates and should highlight together, not just the one
+      // Sessions at the same coordinates highlight together, not just the one
       // that happened to win the hover hit-test.
-      const isHovered = !!this.hoveredPin() && this.hoveredPin()?.ip === pin.ip;
+      const hovered = this.hoveredPin();
+      const isHovered = !!hovered && this.samePlace(hovered, pin);
 
-      // Concentric pulsing radar waves
-      const pulse = (this.animTick * 0.035 + i * 0.35) % 1;
-      const rPulse = 5 + pulse * 14;
-      const alphaPulse = (1 - pulse) * 0.85;
+      // One calm ring every 3 seconds that fades in and out; by the clock, so a fast screen
+      // does not speed it up, and standing still for people who turned animations off
+      const pulse = this.stillMotion ? 0.5 : (performance.now() / 3000) % 1;
+      const rPulse = 5 + pulse * 13;
+      const alphaPulse = Math.sin(pulse * Math.PI) * 0.6;
 
       ctx.beginPath();
       ctx.arc(xy[0], xy[1], rPulse, 0, Math.PI * 2);
@@ -452,7 +515,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
       ctx.fill();
 
       // Micro City / Country Tag Badge (Thin Icon Styling)
-      const label = `${pin.city}`;
+      const label = pin.count > 1 ? `${pin.label} (${pin.count})` : pin.label;
       ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace';
       const textWidth = ctx.measureText(label).width;
       const bx = xy[0] + 7;
@@ -468,6 +531,21 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
       ctx.fillStyle = isHovered ? '#fb7185' : '#2dd4bf';
       ctx.fillText(label, bx, by);
     });
+
+    // ── 9. The place picked for the site, not saved yet ──
+    const draft = this.placingSite() ? this.siteDraft() : null;
+    const dxy = draft && isFrontHemi([draft.lon, draft.lat]) ? proj([draft.lon, draft.lat]) : null;
+    if (dxy) {
+      ctx.beginPath();
+      ctx.arc(dxy[0], dxy[1], 7, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(dxy[0], dxy[1], 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+    }
 
     ctx.restore();
   }
@@ -508,7 +586,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     ctx.setLineDash([]);
 
     // Animated Flying Photon Packet
-    const t = (this.animTick * 0.008) % 1;
+    const t = this.stillMotion ? 0.5 : (performance.now() / 5000) % 1;
     const photonPt = interp(t) as [number, number];
     if (isFrontHemi(photonPt)) {
       const pxy = proj(photonPt);
@@ -558,6 +636,15 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
       if (canvas) canvas.style.cursor = 'grab';
     });
 
+    // `click` also follows a drag: only a press that stayed in place picks the site
+    let pressed = { x: 0, y: 0 };
+    canvas.addEventListener('mousedown', e => pressed = { x: e.clientX, y: e.clientY });
+    canvas.addEventListener('click', (e: MouseEvent) => {
+      if (!this.placingSite() || Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 4) return;
+      const r = canvas.getBoundingClientRect();
+      this.placeSite(e.clientX - r.left, e.clientY - r.top, this.projection(container));
+    });
+
     canvas.addEventListener('mousemove', (e: MouseEvent) => {
       if (this.isDragging && this.dragStart) {
         const sens = 0.35 / Math.max(1, this.globeScale * 0.7);
@@ -582,6 +669,16 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     }, { passive: false });
   }
 
+  private projection(container: HTMLElement): d3.GeoProjection {
+    const W = container.clientWidth || 700;
+    const H = container.clientHeight || 520;
+    return d3.geoOrthographic()
+      .scale(Math.min(W, H) * 0.44 * this.globeScale)
+      .translate([W / 2, H / 2])
+      .clipAngle(90)
+      .rotate(this.globeRot);
+  }
+
   private checkPinHover(e: MouseEvent, canvas: HTMLCanvasElement) {
     const container = this.globeContainerRef?.nativeElement;
     if (!container) return;
@@ -592,14 +689,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
 
     const W = container.clientWidth || 700;
     const H = container.clientHeight || 520;
-    const baseR = Math.min(W, H) * 0.44;
-    const currentR = baseR * this.globeScale;
-
-    const proj = d3.geoOrthographic()
-      .scale(currentR)
-      .translate([W / 2, H / 2])
-      .clipAngle(90)
-      .rotate(this.globeRot);
+    const proj = this.projection(container);
 
     let foundPin: SessionPin | null = null;
     let minDistance = 16;
@@ -623,7 +713,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
 
     if (foundPin) {
       this.hoveredPin.set(foundPin);
-      this.hoveredGroup.set(this.sessionPins().filter(p => p.ip === foundPin!.ip));
+      this.hoveredGroup.set(this.sessionPins().filter(p => this.samePlace(p, foundPin!)));
       canvas.style.cursor = 'pointer';
 
       // Keep tooltip positioned within container bounds
@@ -656,6 +746,10 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     return i;
   }
 
+  trackByJti(_: number, s: any): string {
+    return s.jti;
+  }
+
   sessionUsernames(): string[] {
     const q = this.searchQuery().trim().toLowerCase();
     const names = Object.keys(this.sessionsGrouped()).sort();
@@ -663,23 +757,31 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     return names.filter(name => {
       if (name.toLowerCase().includes(q)) return true;
       return (this.sessionsGrouped()[name] || []).some((s: any) =>
-        (s.ip || '').toLowerCase().includes(q) || (s.device || '').toLowerCase().includes(q)
+        [s.ip, s.device, s.browser, s.system, s.email, s.computer, s.location?.city, s.location?.country]
+          .some(v => (v || '').toLowerCase().includes(q))
       );
     });
   }
 
-  groupedDevices(username: string): { device: string; ip: string; latestTime: string; count: number }[] {
-    const sessions = this.sessionsGrouped()[username] || [];
-    const map: Record<string, { device: string; ip: string; latestTime: string; count: number }> = {};
-    for (const s of sessions) {
-      const key = `${s.device}|${s.ip}`;
-      if (!map[key]) {
-        map[key] = { device: s.device || 'Unknown', ip: s.ip || '—', latestTime: s.login_time, count: 0 };
-      }
-      map[key].count++;
-      if (s.login_time > map[key].latestTime) map[key].latestTime = s.login_time;
-    }
-    return Object.values(map).sort((a, b) => b.latestTime.localeCompare(a.latestTime));
+  deviceName(s: any): string {
+    return [s.browser, s.system].filter(Boolean).join(' on ') || s.device || 'Unknown device';
+  }
+
+  addressKind(s: any): string {
+    return ({ server: 'this server itself', private: 'local network', public: 'internet' } as Record<string, string>)[s.ip_kind]
+      || 'stored at the next sign-in';
+  }
+
+  place(s: any): string {
+    if (s.ip_kind === 'private' || s.ip_kind === 'server') return 'Local network';
+    const l = s.location;
+    return l ? [l.city, l.country].filter(Boolean).join(', ') || 'Unknown' : 'Unknown';
+  }
+
+  /** "in 3 h 5 min" for a number of seconds. */
+  duration(seconds: number): string {
+    const m = Math.floor(seconds / 60);
+    return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor((m % 1440) / 60)} h`;
   }
 
   promptForceLogout(username: string) {
@@ -690,24 +792,16 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     this.forceLogoutConfirmUser.set('');
   }
 
-  promptForceLogoutDevice(username: string, ip: string, device: string) {
-    this.forceLogoutDeviceKey.set(`${username}|${ip}|${device}`);
-  }
-
-  cancelForceLogoutDevice() {
-    this.forceLogoutDeviceKey.set('');
-  }
-
-  confirmForceLogoutDevice(username: string, ip: string, device: string) {
-    this.api.forceLogoutDevice(username, ip, device).subscribe({
+  confirmForceLogoutSession(s: any) {
+    this.api.forceLogoutSession(s.username, s.jti).subscribe({
       next: (data: any) => {
-        this.forceLogoutDeviceKey.set('');
-        this.showMessage(`Signed out ${device} (${ip}) — ${data.sessions_terminated} session(s) terminated`, 'success');
+        this.forceLogoutSession.set('');
+        this.showMessage(data.sessions_terminated ? `Signed out ${s.username} on ${this.deviceName(s)} (${s.ip})` : 'That session had already ended', 'success');
         this.loadActiveSessions();
       },
       error: () => {
-        this.showMessage('Failed to sign out device', 'error');
-        this.forceLogoutDeviceKey.set('');
+        this.showMessage('Failed to sign out this session', 'error');
+        this.forceLogoutSession.set('');
       },
     });
   }
@@ -716,7 +810,7 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     this.api.forceLogoutUser(username).subscribe({
       next: (data: any) => {
         this.forceLogoutConfirmUser.set('');
-        this.showMessage(`${username} signed out from ${data.sessions_terminated} device(s)`, 'success');
+        this.showMessage(`${username} signed out of ${data.sessions_terminated} session(s)`, 'success');
         this.loadActiveSessions();
       },
       error: () => {
@@ -726,11 +820,10 @@ export class Sessions implements OnInit, OnDestroy, AfterViewInit {
     });
   }
 
-  formatLoginTime(ts: string): string {
-    if (!ts) return '—';
-    const num = parseInt(ts, 10);
-    if (isNaN(num)) return ts;
-    return new Date(num * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  /** Date and time of Unix seconds. */
+  formatTime(ts: string | number | null | undefined): string {
+    const num = Number(ts);
+    return num ? new Date(num * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—';
   }
 
   showMessage(message: string, type: 'success' | 'error') {

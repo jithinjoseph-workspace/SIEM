@@ -70,7 +70,7 @@ siem-deception = { path = "../siem-deception" }
 # the vulnerability report (vuln_report.rs)
 rust_xlsxwriter = "0.102"
 ldap3 = "0.11"
-pdf-extract = "0.9"
+pdf-extract = "0.12"
 
 [dev-dependencies]
 # the internal API tests call the router directly

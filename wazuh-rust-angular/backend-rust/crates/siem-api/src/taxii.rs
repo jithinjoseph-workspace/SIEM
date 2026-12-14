@@ -578,6 +578,23 @@ mod tests {
         assert!(!v.iter().any(|x| x == "10.0.0.5" || x == "loader.exe" || x.ends_with("microsoft.com")), "{v:?}");
     }
 
+    /// A crafted PDF (objects nested 100,000 deep) is an error or an empty report, not a crash of
+    /// the whole server (lopdf before 0.42).
+    #[test]
+    fn deeply_nested_pdf() {
+        let mut p = String::from("%PDF-1.4\n");
+        let mut at = vec![];
+        for o in ["<</Type/Catalog/Pages 2 0 R>>".to_string(), "<</Type/Pages/Kids[]/Count 0>>".into(), format!("{}{}", "[".repeat(100_000), "]".repeat(100_000))] {
+            at.push(p.len());
+            p += &format!("{} 0 obj\n{o}\nendobj\n", at.len());
+        }
+        let xref = p.len();
+        p += "xref\n0 4\n0000000000 65535 f \n";
+        at.iter().for_each(|a| p += &format!("{a:010} 00000 n \n"));
+        p += &format!("trailer\n<</Size 4/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n");
+        assert!(file_values("r.pdf", p.as_bytes()).unwrap_or_default().is_empty());
+    }
+
     #[test]
     fn pdf_report() {
         let mut p = crate::pdf::Pdf::new("test");

@@ -1,9 +1,26 @@
 /* ==========================================================================
-   Compliance & Audit Frameworks — Next-Gen Dark Cyber Aesthetics
+   Compliance & Audit Frameworks — Clean Black Theme
    ========================================================================== */
 
 .compliance-page {
   animation: pageEnter 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  background: #050507;
+  min-height: 100%;
+  padding: 28px 32px 48px;
+}
+
+.compliance-search-input {
+  padding-left: 38px !important;
+}
+
+.compliance-select {
+  padding-right: 36px !important;
+}
+
+@media (max-width: 768px) {
+  .compliance-page {
+    padding: 20px 16px 36px;
+  }
 }
 
 @keyframes pageEnter {
@@ -26,21 +43,62 @@
   animation: fadeIn 0.25s ease-in-out;
 }
 
+/* Override navy/slate card surfaces with black-shade cards + neutral grey borders */
+.compliance-page [class*="bg-slate-900"] {
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%) !important;
+  border-color: rgba(161, 161, 170, 0.22) !important;
+}
+
+.compliance-page [class*="bg-slate-950"] {
+  background: #08080C !important;
+  border-color: rgba(161, 161, 170, 0.20) !important;
+}
+
+.compliance-page [class*="border-slate-800"],
+.compliance-page [class*="border-slate-700"] {
+  border-color: rgba(161, 161, 170, 0.22) !important;
+}
+
+.compliance-page .text-cyan-400,
+.compliance-page .text-cyan-300,
+.compliance-page .text-cyan-200 {
+  color: #D2BBFF !important;
+}
+
+.compliance-page .border-cyan-500\/30,
+.compliance-page .border-cyan-500\/40,
+.compliance-page .border-cyan-900\/50 {
+  border-color: rgba(124, 58, 237, 0.38) !important;
+}
+
+.compliance-page .bg-cyan-950,
+.compliance-page .bg-cyan-950\/50 {
+  background: #1C1829 !important;
+}
+
 /* Framework Top Cards */
 .fw-card {
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.9) 0%, rgba(11, 15, 25, 0.95) 100%);
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%) !important;
+  border: 1px solid rgba(161, 161, 170, 0.22) !important;
+  box-shadow: none !important;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
 }
 
 .fw-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(6, 182, 212, 0.4);
-  box-shadow: 0 10px 25px -5px rgba(6, 182, 212, 0.15);
+  background: linear-gradient(180deg, #13131A 0%, #0A0A0F 100%) !important;
+  border-color: rgba(212, 212, 216, 0.42) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5) !important;
+}
+
+.fw-card:hover h3 {
+  color: #FFFFFF !important;
 }
 
 .fw-card.active-fw {
-  border-color: #06b6d4 !important;
-  box-shadow: 0 0 20px rgba(6, 182, 212, 0.25), inset 0 0 15px rgba(6, 182, 212, 0.05);
+  border-color: #7C3AED !important;
+  background: linear-gradient(180deg, #14111E 0%, #0A090F 100%) !important;
+  box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.35) !important;
 }
 
 /* Custom scrollbars for lists */
@@ -50,15 +108,15 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: #08080C;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(51, 65, 85, 0.8);
+  background: #27272A;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 1);
+  background: #3F3F46;
 }

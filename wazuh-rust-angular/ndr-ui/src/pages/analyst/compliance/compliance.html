@@ -1,35 +1,38 @@
-<div class="compliance-page p-6 w-full max-w-[1720px] mx-auto space-y-6">
+<div class="compliance-page w-full max-w-[1480px] mx-auto space-y-6">
 
   <!-- ================= TOP HEADER ================= -->
-  <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-800/80 pb-5">
-    <div>
-      <h1 class="text-2xl font-bold text-white flex items-center gap-2.5 tracking-tight">
-        <span class="p-2 rounded-xl bg-emerald-950/70 border border-emerald-500/30 text-emerald-400 shadow-lg shadow-emerald-950/50">
-          <lucide-angular [img]="ShieldCheckIcon" class="w-6 h-6"></lucide-angular>
-        </span>
-        Regulatory Compliance & Audit Frameworks
+  <div class="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4 border-b border-zinc-800/80 pb-5">
+    <div class="min-w-0 flex-1">
+      <div class="inline-flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-[0.12em] text-[#D2BBFF] mb-1.5">
+        <lucide-angular [img]="ShieldCheckIcon" class="w-3.5 h-3.5 text-[#D2BBFF]"></lucide-angular>
+        <span>// Regulatory Compliance &amp; Audit</span>
+      </div>
+      <h1 class="text-2xl font-bold text-white tracking-tight">
+        Regulatory Compliance &amp; Audit Frameworks
       </h1>
-      <p class="text-sm text-slate-400 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span>Automated control verification against PCI-DSS, HIPAA, NIST SP 800-53, GDPR and SOC 2, from your agents' configuration checks (the score) and the compliance tags of ProVigil's rules (the alerts)</span>
-        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span class="text-xs text-emerald-400 font-mono whitespace-nowrap">Live Auditing Active</span>
+      <p class="text-sm text-zinc-400 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 leading-relaxed">
+        <span>Automated control verification against PCI-DSS, HIPAA, NIST SP 800-53, GDPR and SOC 2, from your agents' configuration checks and ProVigil's rule compliance tags.</span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0D0D12] border border-zinc-700/60 text-[11px] text-emerald-400 font-mono whitespace-nowrap">
+          <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          Live Auditing Active
+        </span>
       </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-3 shrink-0">
       <button 
         (click)="loadCompliance(true)" 
-        class="inline-flex items-center gap-2 whitespace-nowrap px-3.5 py-2 bg-slate-900/90 hover:bg-slate-800 text-slate-200 text-sm font-semibold rounded-xl border border-slate-700/80 hover:border-cyan-500/40 transition-all shadow-md group"
+        class="inline-flex items-center gap-2 whitespace-nowrap px-3.5 py-2 bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200 text-sm font-semibold rounded-lg border border-zinc-700/60 hover:border-zinc-500 transition-all group"
       >
-        <lucide-angular [img]="RefreshIcon" class="w-4 h-4 text-cyan-400 group-hover:rotate-180 transition-transform duration-500" [class.animate-spin]="loading()"></lucide-angular>
+        <lucide-angular [img]="RefreshIcon" class="w-4 h-4 text-[#D2BBFF] group-hover:rotate-180 transition-transform duration-500" [class.animate-spin]="loading()"></lucide-angular>
         Re-evaluate
       </button>
       <button
         (click)="settingsOpen() ? settingsOpen.set(false) : openSettings()"
         [attr.aria-expanded]="settingsOpen()"
-        class="inline-flex items-center gap-2 whitespace-nowrap px-3.5 py-2 bg-slate-900/90 hover:bg-slate-800 text-slate-200 text-sm font-semibold rounded-xl border border-slate-700/80 hover:border-cyan-500/40 transition-all shadow-md"
+        class="inline-flex items-center gap-2 whitespace-nowrap px-3.5 py-2 bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200 text-sm font-semibold rounded-lg border border-zinc-700/60 hover:border-zinc-500 transition-all"
       >
-        <lucide-angular [img]="SlidersIcon" class="w-4 h-4 text-cyan-400"></lucide-angular>
+        <lucide-angular [img]="SlidersIcon" class="w-4 h-4 text-[#D2BBFF]"></lucide-angular>
         Audit settings
       </button>
     </div>
@@ -159,7 +162,7 @@
 
         <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800/80">
           <button type="button" (click)="saveSettings()" [disabled]="!st.editable || savingSettings()"
-            class="px-4 py-2 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
+            class="px-4 py-2 rounded-lg font-bold text-xs text-white bg-[#6D28D9] hover:bg-[#5B21B6] border border-[#7C3AED] transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
             {{ savingSettings() ? 'Saving...' : 'Save audit settings' }}
           </button>
           <span class="text-[11px] text-slate-500">Saved per organisation in ClickHouse. Every score on this page uses them.</span>
@@ -176,11 +179,11 @@
   </div>
 
   <!-- ================= FRAMEWORKS ROW (TOP CARDS) ================= -->
-  <div class="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3.5">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
     <div 
       *ngFor="let fw of frameworks()" 
       (click)="selectFramework(fw)"
-      class="fw-card p-4 rounded-xl border cursor-pointer transition-all duration-200 relative overflow-hidden group select-none"
+      class="fw-card p-4 rounded-xl border cursor-pointer transition-all duration-200 relative overflow-hidden group select-none flex flex-col justify-between h-full"
       [class.active-fw]="selectedFramework()?.name === fw.name"
       [class.border-cyan-500]="selectedFramework()?.name === fw.name"
       [class.bg-slate-900]="selectedFramework()?.name !== fw.name"
@@ -256,8 +259,8 @@
           <svg class="w-full h-full transform -rotate-90" viewBox="0 0 140 140">
             <defs>
               <linearGradient id="coverageGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#06b6d4" />
-                <stop offset="100%" stop-color="#10b981" />
+                <stop offset="0%" stop-color="#7C3AED" />
+                <stop offset="100%" stop-color="#4ADE80" />
               </linearGradient>
             </defs>
             <!-- Background circle track -->
@@ -266,7 +269,7 @@
               cy="70"
               r="54"
               fill="transparent"
-              stroke="#1e293b"
+              stroke="#18181F"
               stroke-width="12"
             />
             <!-- Progress circle ring -->
@@ -337,6 +340,11 @@
 
       <!-- List of Prioritized Items -->
       <div class="my-3 space-y-2.5 flex-1 overflow-y-auto max-h-[300px] pr-1">
+        <div *ngIf="remediations().length === 0" class="h-full min-h-[180px] flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-zinc-800/80 bg-[#08080C]">
+          <lucide-angular [img]="CheckIcon" class="w-6 h-6 text-emerald-400 mb-2 opacity-80"></lucide-angular>
+          <p class="text-xs font-semibold text-zinc-300">No active remediations</p>
+          <p class="text-[11px] text-zinc-500 mt-1">All mapped framework controls are currently clear of alert triggers.</p>
+        </div>
         <div 
           *ngFor="let item of remediations()" 
           class="p-3 rounded-xl border border-slate-800/90 hover:border-slate-700 bg-slate-950/60 hover:bg-slate-950/90 transition-all flex items-center justify-between gap-3 group min-w-0"
@@ -418,7 +426,7 @@
             <select 
               [ngModel]="reportType()" 
               (ngModelChange)="reportType.set($event)"
-              class="w-full bg-slate-950 border border-slate-800 text-slate-200 text-xs font-semibold rounded-xl px-3.5 py-2.5 appearance-none focus:outline-none focus:border-cyan-500/60"
+              class="compliance-select w-full bg-slate-950 border border-slate-800 text-slate-200 text-xs font-semibold rounded-xl px-3.5 py-2.5 appearance-none focus:outline-none focus:border-cyan-500/60"
             >
               <option value="Executive Summary">Executive Summary</option>
               <option value="Full Regulatory Audit">Full Regulatory Audit</option>
@@ -438,13 +446,13 @@
             <button 
               type="button"
               (click)="reportFormat.set('pdf')"
-              class="flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-semibold border transition-all"
-              [class.bg-cyan-950]="reportFormat() === 'pdf'"
-              [class.text-cyan-400]="reportFormat() === 'pdf'"
-              [class.border-cyan-500]="reportFormat() === 'pdf'"
-              [class.bg-slate-950]="reportFormat() !== 'pdf'"
-              [class.text-slate-400]="reportFormat() !== 'pdf'"
-              [class.border-slate-800]="reportFormat() !== 'pdf'"
+              class="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold border transition-all"
+              [class.bg-[#6D28D9]]="reportFormat() === 'pdf'"
+              [class.text-white]="reportFormat() === 'pdf'"
+              [class.border-[#7C3AED]]="reportFormat() === 'pdf'"
+              [class.bg-[#0D0D12]]="reportFormat() !== 'pdf'"
+              [class.text-zinc-400]="reportFormat() !== 'pdf'"
+              [class.border-zinc-700/60]="reportFormat() !== 'pdf'"
             >
               <lucide-angular [img]="FileTextIcon" class="w-3.5 h-3.5"></lucide-angular>
               HTML
@@ -453,13 +461,13 @@
             <button 
               type="button"
               (click)="reportFormat.set('csv')"
-              class="flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-semibold border transition-all"
-              [class.bg-cyan-950]="reportFormat() === 'csv'"
-              [class.text-cyan-400]="reportFormat() === 'csv'"
-              [class.border-cyan-500]="reportFormat() === 'csv'"
-              [class.bg-slate-950]="reportFormat() !== 'csv'"
-              [class.text-slate-400]="reportFormat() !== 'csv'"
-              [class.border-slate-800]="reportFormat() !== 'csv'"
+              class="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold border transition-all"
+              [class.bg-[#6D28D9]]="reportFormat() === 'csv'"
+              [class.text-white]="reportFormat() === 'csv'"
+              [class.border-[#7C3AED]]="reportFormat() === 'csv'"
+              [class.bg-[#0D0D12]]="reportFormat() !== 'csv'"
+              [class.text-zinc-400]="reportFormat() !== 'csv'"
+              [class.border-zinc-700/60]="reportFormat() !== 'csv'"
             >
               <lucide-angular [img]="FileSpreadsheetIcon" class="w-3.5 h-3.5"></lucide-angular>
               CSV
@@ -495,7 +503,7 @@
       <button 
         (click)="generateReport()"
         [disabled]="generatingReport()"
-        class="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 transition-all shadow-lg shadow-cyan-900/30 flex items-center justify-center gap-2 border border-cyan-400/30"
+        class="w-full py-2.5 px-4 rounded-lg font-bold text-xs text-white bg-[#6D28D9] hover:bg-[#5B21B6] transition-all flex items-center justify-center gap-2 border border-[#7C3AED]"
       >
         <lucide-angular *ngIf="!generatingReport()" [img]="DownloadIcon" class="w-4 h-4"></lucide-angular>
         <lucide-angular *ngIf="generatingReport()" [img]="RefreshIcon" class="w-4 h-4 animate-spin"></lucide-angular>
@@ -528,7 +536,7 @@
             [ngModel]="auditSearch()"
             (ngModelChange)="auditSearch.set($event)"
             placeholder="Search actor, action, resource..."
-            class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+            class="compliance-search-input w-full bg-slate-950 border border-slate-800 rounded-xl pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
           />
         </div>
 
@@ -615,6 +623,11 @@
               </span>
             </td>
           </tr>
+          <tr *ngIf="filteredAuditLogs().length === 0">
+            <td colspan="6" class="py-8 px-4 text-center text-xs text-zinc-500">
+              No audit log entries match your current filter.
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -661,7 +674,7 @@
           [ngModel]="controlSearch()"
           (ngModelChange)="controlSearch.set($event)"
           placeholder="Filter control ID or description..."
-          class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+          class="compliance-search-input w-full bg-slate-950 border border-slate-800 rounded-xl pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
         />
       </div>
 

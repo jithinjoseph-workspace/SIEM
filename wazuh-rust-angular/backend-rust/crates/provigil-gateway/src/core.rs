@@ -422,9 +422,19 @@ pub fn config(gw: &Gw, a: &Authed) -> Result<Value, Refuse> {
     Ok(settings(gw, &a.tenant, &a.reg.name, &a.reg.groups, &a.reg.os_type))
 }
 
+/// `tls::reachable_hosts`, read again at most once a minute (every agent's settings ask).
+fn reachable_hosts(_: &[String]) -> Vec<String> {
+    static SEEN: std::sync::Mutex<Option<(std::time::Instant, Vec<String>)>> = std::sync::Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap();
+    match &*seen {
+        Some((at, h)) if at.elapsed().as_secs() < 60 => h.clone(),
+        _ => seen.insert((std::time::Instant::now(), tls::reachable_hosts(&[]))).1.clone(),
+    }
+}
+
 /// The names sent to agents: with declared public names (`GATEWAY_PUBLIC_HOSTS`: a cloud or NAT
 /// gateway) only those, as this machine's own addresses would point agents at hosts on the
-/// customer's network; else every name and address this machine has (`all`, `tls::hosts`).
+/// customer's network; else every name and address others reach this machine by (`all`).
 fn fallback_hosts(public: &[String], all: fn(&[String]) -> Vec<String>) -> Vec<String> {
     let declared: Vec<String> = public.iter().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
     if declared.is_empty() { all(&[]) } else { declared }
@@ -454,7 +464,7 @@ fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> V
     // follow the server when its address changes (the agent keeps the last answer on disk)
     // (provigil-agent only: siem-agent-linux would use a `manager_urls` list instead of its own
     // address, dropping a name the gateway does not know, such as an alias or a load balancer)
-    v["config"]["manager_fallbacks"] = json!(own_urls(&fallback_hosts(&gw.s.public_hosts, tls::hosts), gw.s.tls_port));
+    v["config"]["manager_fallbacks"] = json!(own_urls(&fallback_hosts(&gw.s.public_hosts, reachable_hosts), gw.s.tls_port));
     v["version"] = Value::String(agent_config::version_of(&v["config"]));
     v
 }

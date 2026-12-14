@@ -8,12 +8,12 @@
 //! first and HTTPS for 10 minutes after 3 failed gRPC connections in a row ([`Fallback`]).
 //!
 //! Several managers: the agent works with one at a time ([`Failover`]); after `max_retries`
-//! failed requests in a row it waits `retry_interval_secs` and moves to the next one.
+//! failed requests in a row it waits `retry_interval_secs` and moves to the next one that answers.
 
 use std::collections::VecDeque;
 use std::future::Future;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use chrono::Utc;
@@ -543,14 +543,27 @@ pub struct Failover {
     urls: Vec<String>,
     current: AtomicUsize,
     failures: AtomicU32,
+    /// No manager answered at the last switch: every failure looks for one again.
+    lost: AtomicBool,
     max_retries: u32,
     retry_interval: Duration,
+}
+
+/// How long a manager may take to accept a connection when the agent looks for one.
+const ANSWER_LIMIT: Duration = Duration::from_secs(3);
+
+/// Whether something accepts connections at `url`.
+async fn answers(url: &str) -> bool {
+    let Ok(u) = reqwest::Url::parse(url) else { return false };
+    let (Some(host), Some(port)) = (u.host_str(), u.port_or_known_default()) else { return false };
+    let host = host.trim_matches(['[', ']']);
+    matches!(tokio::time::timeout(ANSWER_LIMIT, tokio::net::TcpStream::connect((host, port))).await, Ok(Ok(_)))
 }
 
 impl Failover {
     pub fn new(urls: Vec<String>, max_retries: u32, retry_interval: Duration) -> Self {
         assert!(!urls.is_empty(), "at least one manager");
-        Self { urls, current: AtomicUsize::new(0), failures: AtomicU32::new(0), max_retries: max_retries.max(1), retry_interval }
+        Self { urls, current: AtomicUsize::new(0), failures: AtomicU32::new(0), lost: AtomicBool::new(false), max_retries: max_retries.max(1), retry_interval }
     }
 
     /// The manager requests go to now.
@@ -563,26 +576,61 @@ impl Failover {
     }
 
     /// Counts one request's outcome. The failure that reaches `max_retries` waits
-    /// `retry_interval` and switches manager: `Some(wrapped)`, `wrapped` when it went back to
-    /// the first.
+    /// `retry_interval` and switches manager: `Some(wrapped)`, `wrapped` when it went past the
+    /// last one. A manager that does not answer is passed over; with none answering it takes the
+    /// next one (behind a proxy none may) and from then on looks again at every failure, so an
+    /// agent is back soon after its server is.
     pub async fn report(&self, ok: bool) -> Option<bool> {
         if ok {
             self.failures.store(0, Ordering::SeqCst);
+            self.lost.store(false, Ordering::SeqCst);
             return None;
         }
-        if self.failures.fetch_add(1, Ordering::SeqCst) + 1 != self.max_retries {
+        let last = self.failures.fetch_add(1, Ordering::SeqCst) + 1 == self.max_retries;
+        if !last && !self.lost.load(Ordering::SeqCst) {
             return None;
         }
-        tokio::time::sleep(self.retry_interval).await;
-        let next = (self.current.load(Ordering::SeqCst) + 1) % self.urls.len();
-        let wrapped = next == 0;
-        if wrapped {
+        if last {
+            tokio::time::sleep(self.retry_interval).await;
+        }
+        let current = self.index();
+        let found = self.next_answering(current).await;
+        self.lost.store(found.is_none(), Ordering::SeqCst);
+        let next = match found {
+            Some(n) if n != current => n,
+            // only the one in use answers: stay
+            Some(_) => {
+                if last {
+                    self.failures.store(0, Ordering::SeqCst);
+                }
+                return None;
+            }
+            None if !last => return None,
+            None => (current + 1) % self.urls.len(),
+        };
+        let wrapped = next <= current;
+        if wrapped && found.is_none() {
             warn!("Unable to connect to any manager.");
         }
         info!("Trying next manager in the line: '{}'.", self.urls[next]);
         self.current.store(next, Ordering::SeqCst);
         self.failures.store(0, Ordering::SeqCst);
         Some(wrapped)
+    }
+
+    /// The first manager after `current` (which comes last) that accepts a connection.
+    async fn next_answering(&self, current: usize) -> Option<usize> {
+        let n = self.urls.len();
+        let checks: Vec<_> = (1..=n)
+            .map(|i| (current + i) % n)
+            .map(|i| (i, tokio::spawn({ let u = self.urls[i].clone(); async move { answers(&u).await } })))
+            .collect();
+        for (i, c) in checks {
+            if c.await.unwrap_or(false) {
+                return Some(i);
+            }
+        }
+        None
     }
 
     /// Counts a request: not reached or a server error is a failure, an answer a success,
@@ -1021,14 +1069,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failover_switches_resets_and_wraps() {
-        let f = Failover::new(vec!["http://a".into(), "http://b".into(), "http://c".into()], 5, Duration::ZERO);
-        assert_eq!(f.current(), "http://a");
+    async fn failover_passes_over_dead_addresses_and_comes_back_soon() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let live = l.local_addr().unwrap();
+        let (dead, up) = ("http://127.0.0.1:1".to_string(), format!("http://{live}"));
+        let f = Failover::new(vec![dead.clone(), dead.clone(), dead.clone(), up.clone()], 5, Duration::ZERO);
         for _ in 0..4 {
             assert_eq!(f.report(false).await, None);
         }
         assert_eq!(f.report(false).await, Some(false));
-        assert_eq!(f.current(), "http://b");
+        assert_eq!(f.current(), up, "straight to the one that answers");
+        // the only one that answers is kept, whatever it returns
+        for _ in 0..10 {
+            assert_eq!(f.report(false).await, None);
+        }
+        assert_eq!(f.current(), up);
+
+        // the server goes away: the agent moves on, and the first failure after it is back finds it
+        drop(l);
+        for _ in 0..5 {
+            f.report(false).await;
+        }
+        assert_eq!(f.current(), dead);
+        assert_eq!(f.report(false).await, None);
+        let _l = tokio::net::TcpListener::bind(live).await.unwrap();
+        assert_eq!(f.report(false).await, Some(false));
+        assert_eq!(f.current(), up);
+    }
+
+    #[tokio::test]
+    async fn failover_switches_resets_and_wraps() {
+        // nothing listens on these
+        let f = Failover::new(vec!["http://127.0.0.1:1/a".into(), "http://127.0.0.1:1/b".into(), "http://127.0.0.1:1/c".into()], 5, Duration::ZERO);
+        assert_eq!(f.current(), "http://127.0.0.1:1/a");
+        for _ in 0..4 {
+            assert_eq!(f.report(false).await, None);
+        }
+        assert_eq!(f.report(false).await, Some(false));
+        assert_eq!(f.current(), "http://127.0.0.1:1/b");
         // a success resets the count
         for _ in 0..4 {
             f.report(false).await;
@@ -1037,15 +1115,15 @@ mod tests {
         for _ in 0..4 {
             assert_eq!(f.report(false).await, None);
         }
-        assert_eq!(f.current(), "http://b");
+        assert_eq!(f.current(), "http://127.0.0.1:1/b");
         assert_eq!(f.report(false).await, Some(false));
-        assert_eq!(f.current(), "http://c");
+        assert_eq!(f.current(), "http://127.0.0.1:1/c");
         // after the last one: back to the first, with the warning
         for _ in 0..4 {
             f.report(false).await;
         }
         assert_eq!(f.report(false).await, Some(true));
-        assert_eq!(f.current(), "http://a");
+        assert_eq!(f.current(), "http://127.0.0.1:1/a");
     }
 
     #[test]

@@ -1,0 +1,404 @@
+<ng-template #ico let-d="d">
+  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="d"/></svg>
+</ng-template>
+
+<div class="causality-backdrop" (click)="close.emit()">
+  <div class="causality-shell" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" aria-label="NDR Causality & Incident Investigation">
+
+    <!-- TOP HOST & INCIDENT CONTEXT BAR -->
+    <header class="causality-header">
+      <div class="header-left">
+        <div class="brand-group">
+          <svg class="brand-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <rect x="9" y="10" width="6" height="5" rx="1"/>
+            <path d="M10 10V8a2 2 0 1 1 4 0v2"/>
+          </svg>
+          <span class="brand-name">PROVigilAI</span>
+        </div>
+
+        <span class="sep">|</span>
+
+        <div class="host-meta">
+          <span class="host-name with-ico" [title]="'Agent ' + alert().agent.id + (agent()?.os ? ' · ' + agent()!.os : '')">
+            <ng-container *ngTemplateOutlet="ico; context: { d: icons.endpoint }"></ng-container> {{ alert().agent.name }}
+            <span *ngIf="computer()" class="host-pc" title="The computer's own name">({{ computer() }})</span>
+          </span>
+          <ng-container *ngIf="agent() as ag">
+            <span class="sep">|</span>
+            <span class="status-pill" [class.offline]="ag.status !== 'active'">
+              <span class="status-dot"></span>
+              {{ ag.status === 'active' ? 'Operational' : ag.status === 'pending' ? 'Pending' : 'Offline' }}
+            </span>
+          </ng-container>
+          <span class="sep">|</span>
+          <span class="mono-dim tabular-nums">{{ alert().agent.ip }}</span>
+          <ng-container *ngIf="selectedNode().kind !== 'endpoint'">
+            <span class="sep">|</span>
+            <span class="mono-bright ellipsis" [title]="selectedNode().path">{{ selectedNode().label }}</span>
+            <ng-container *ngIf="selectedNode().pid as pid">
+              <span class="sep">|</span>
+              <span class="mono-dim tabular-nums">PID {{ pid }}</span>
+            </ng-container>
+          </ng-container>
+          <span class="sep">|</span>
+          <a *ngIf="incidentInfo() as inc" [routerLink]="['/cases', inc.id]" class="incident-pill">{{ inc.number }} · {{ inc.status }}</a>
+          <span class="incident-pill" [class.pill-crit]="alert().rule.level >= 12" [class.pill-high]="alert().rule.level >= 8 && alert().rule.level < 12">
+            Rule #{{ alert().rule.id }} · L{{ alert().rule.level }}
+          </span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="btn-ai-pill" (click)="openAiTriage()">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3l1.9 5.8L20 10.7l-5.1 3.7L16.8 20 12 16.5 7.2 20l1.9-5.6L4 10.7l6.1-1.9z"/>
+          </svg>
+          <span>AI Triage</span>
+        </button>
+
+        <div class="actions-dropdown-wrap">
+          <button type="button" class="btn-actions-pill" (click)="actionsMenuOpen.set(!actionsMenuOpen())" [attr.aria-expanded]="actionsMenuOpen()">
+            <span>Actions</span>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </button>
+
+          <div *ngIf="actionsMenuOpen()" class="actions-dropdown">
+            <button *ngIf="focalProcess() as proc" type="button" class="dropdown-item danger"
+              (click)="triggerAction('kill_process', '' + proc.pid, { pid: proc.pid, image: proc.image })">
+              Terminate {{ proc.name }} (PID {{ proc.pid }})
+            </button>
+            <button *ngIf="focalProcess()?.image || alert().decoded.file_path" type="button" class="dropdown-item warn"
+              (click)="triggerAction('quarantine_file', (focalProcess()?.image || alert().decoded.file_path)!, { path: focalProcess()?.image || alert().decoded.file_path })">
+              Quarantine {{ focalProcess()?.name || 'File' }}
+            </button>
+            <button *ngIf="focalProcess()?.image || alert().decoded.file_path" type="button" class="dropdown-item"
+              (click)="triggerAction('yara_scan', (focalProcess()?.image || alert().decoded.file_path)!, { path: focalProcess()?.image || alert().decoded.file_path })">
+              Run YARA Scan
+            </button>
+            <button *ngIf="alert().decoded.src_ip" type="button" class="dropdown-item danger"
+              (click)="triggerAction('block_ip', alert().decoded.src_ip!)">
+              Block IP {{ alert().decoded.src_ip }} (netsh)
+            </button>
+            <button type="button" class="dropdown-item"
+              (click)="triggerAction('restart_agent', alert().agent.id)">
+              Restart Agent ({{ alert().agent.name }})
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="btn-close-modal" (click)="close.emit()" aria-label="Close modal">✕</button>
+      </div>
+    </header>
+
+    <!-- MAIN CAUSALITY GRAPH CANVAS -->
+    <section class="causality-canvas tactical-grid-bg" aria-label="Causality Execution Graph">
+      <div class="canvas-top-strip">
+        <div class="legend-row">
+          <span class="legend-title">CAUSALITY CHAIN · {{ alert().location | uppercase }}{{ processTree()?.length ? ' + SYSMON' : '' }}</span>
+          <span class="legend-item"><span class="dot-blue"></span> EDR Process</span>
+          <span class="legend-item"><span class="dot-red"></span> Flagged Threat</span>
+          <span class="legend-item"><span class="ico-red"><ng-container *ngTemplateOutlet="ico; context: { d: icons.shield }"></ng-container></span> SIEM Rule Trigger</span>
+          <span *ngIf="processTreeState() === 'loading'" class="tree-loading-pill">Reading Sysmon process tree…</span>
+          <span *ngIf="processTreeState() === 'error'" class="tree-loading-pill warn">Process tree not available, showing the alert's own event</span>
+          <span *ngIf="processTreeState() === 'not-found'" class="tree-loading-pill warn">The start of this process is not in the stored events</span>
+        </div>
+
+        <div class="canvas-controls">
+          <span *ngIf="activeResponseStatus() || localToast()" class="action-toast">
+            {{ activeResponseStatus() || localToast() }}
+          </span>
+          <button type="button" class="btn-focus-threat" (click)="focusThreat()">
+            <ng-container *ngTemplateOutlet="ico; context: { d: icons.focus }"></ng-container>
+            <span>Focus Threat</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- INTERACTIVE CAUSALITY TREE -->
+      <div class="graph-scroll" #graphScroll>
+        <div class="graph-stage" [style.width.px]="causalityGraph().width" [style.height.px]="causalityGraph().height">
+          <svg class="graph-svg" [attr.viewBox]="'0 0 ' + causalityGraph().width + ' ' + causalityGraph().height" fill="none" aria-hidden="true">
+            <ng-container *ngFor="let e of causalityGraph().edges; trackBy: byId">
+              <path [attr.d]="e.d" [attr.stroke]="e.isThreat ? '#EF4444' : '#1D7AFC'" stroke-opacity="0.35" stroke-width="2" />
+              <path [attr.d]="e.d" [attr.stroke]="e.isThreat ? '#EF4444' : '#4E8EFF'" [attr.stroke-width]="e.isThreat ? 2.5 : 2"
+                [class.svg-flow-red]="e.isThreat" [class.svg-flow-blue]="!e.isThreat" />
+              <circle [attr.cx]="e.dot.x" [attr.cy]="e.dot.y" r="3" [attr.fill]="e.isThreat ? '#FFB4AB' : '#AEC6FF'" />
+            </ng-container>
+          </svg>
+
+          <button *ngFor="let n of causalityGraph().nodes; trackBy: byKey" type="button"
+            class="causality-node"
+            [class.is-selected]="selectedNode().key === n.key"
+            [class.is-focal]="n.isFocal"
+            [class.is-more]="n.kind === 'more'"
+            [class.is-artifact]="n.kind === 'artifact'"
+            [style.left.px]="n.x - 85"
+            [style.top.px]="n.y - 47"
+            [title]="n.path || n.label"
+            (click)="selectNode(n)">
+
+            <div class="node-top-label sev-{{ n.severityKind }}">
+              <ng-container *ngIf="n.severityTag"><ng-container *ngTemplateOutlet="ico; context: { d: icons.alert }"></ng-container> {{ n.severityTag }}</ng-container>
+              <ng-container *ngIf="!n.severityTag && n.user"><ng-container *ngTemplateOutlet="ico; context: { d: icons.user }"></ng-container> {{ n.user }}</ng-container>
+            </div>
+
+            <div class="node-circle-wrap">
+              <span *ngIf="n.isFocal" class="threat-ripple"></span>
+              <div class="node-circle" [class.circle-threat]="n.isFocal" [class.circle-selected]="selectedNode().key === n.key">
+                <span *ngIf="n.isRoot && n.kind === 'process'" class="cgo-tag" title="Causality group owner: the first process of the chain">CGO</span>
+                <ng-container *ngTemplateOutlet="ico; context: { d: icons[n.iconKind] }"></ng-container>
+                <span *ngIf="n.eventCount" class="count-pill" [class.count-threat]="n.isFocal" title="Recorded events">{{ n.eventCount }}</span>
+              </div>
+            </div>
+
+            <div class="node-name" [class.text-threat]="n.isFocal">{{ n.label }}</div>
+            <div class="node-sub">{{ n.sublabel }}</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="canvas-hint-bar">
+        <span>Rule #{{ alert().rule.id }}: {{ alert().rule.description }}</span>
+        <span class="mono-dim tabular-nums">{{ alert().timestamp | date:'MMM d, y · HH:mm:ss' }}</span>
+      </div>
+    </section>
+
+    <!-- BOTTOM INSPECTOR DRAWER -->
+    <section class="inspector-drawer" aria-label="Telemetry and Alert Inspector">
+      <div class="inspector-tabs-bar">
+        <div role="tablist" class="tabs-list">
+          <button type="button" role="tab" class="inspector-tab" [class.active]="activeTab() === 'telemetry'" (click)="activeTab.set('telemetry')">
+            <ng-container *ngTemplateOutlet="ico; context: { d: icons.tree }"></ng-container> Process &amp; Telemetry
+          </button>
+          <button type="button" role="tab" class="inspector-tab" [class.active]="activeTab() === 'alerts'" (click)="activeTab.set('alerts')">
+            <ng-container *ngTemplateOutlet="ico; context: { d: icons.alert }"></ng-container> Correlated SIEM Alerts ({{ chainCount() }})
+          </button>
+          <button type="button" role="tab" class="inspector-tab" [class.active]="activeTab() === 'remediation'" (click)="activeTab.set('remediation')">
+            <ng-container *ngTemplateOutlet="ico; context: { d: icons.spark }"></ng-container> Active Response &amp; AI Triage
+          </button>
+          <button type="button" role="tab" class="inspector-tab" [class.active]="activeTab() === 'json'" (click)="activeTab.set('json')">
+            <ng-container *ngTemplateOutlet="ico; context: { d: icons.braces }"></ng-container> Raw JSON Payload
+          </button>
+        </div>
+
+        <button type="button" class="btn-copy-icon" (click)="copySelectedTelemetry()" title="Copy selected node details">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- TAB 1: PROCESS & TELEMETRY -->
+      <div *ngIf="activeTab() === 'telemetry'" class="inspector-panel">
+        <div class="meta-grid-4" *ngIf="selectedNode() as n">
+          <div class="meta-card">
+            <div class="meta-label">{{ n.kind === 'endpoint' ? 'LOG LOCATION' : 'PATH' }}</div>
+            <div class="meta-val with-ico break-all"><ng-container *ngTemplateOutlet="ico; context: { d: icons.file }"></ng-container> <span>{{ n.path || 'Not recorded' }}</span></div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">{{ n.kind === 'process' ? 'RUNNING TIME' : 'EVENT TIME' }}</div>
+            <div class="meta-val with-ico tabular-nums"><ng-container *ngTemplateOutlet="ico; context: { d: icons.clock }"></ng-container> <span>{{ n.runningTime }}</span></div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">DECODER / LOG LOCATION</div>
+            <div class="meta-val with-ico text-blue"><ng-container *ngTemplateOutlet="ico; context: { d: icons.terminal }"></ng-container> <span>{{ decoder() }}</span></div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">SHA256</div>
+            <div class="meta-val with-ico break-all"><ng-container *ngTemplateOutlet="ico; context: { d: icons.hash }"></ng-container> <span>{{ n.sha256 || 'Not recorded' }}</span></div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">USERNAME</div>
+            <div class="meta-val with-ico"><ng-container *ngTemplateOutlet="ico; context: { d: icons.user }"></ng-container> <span>{{ n.user || 'Not recorded' }}</span></div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">PID / TELEMETRY</div>
+            <div class="meta-val flex-row">
+              <span>{{ n.pidText }}</span>
+              <span *ngIf="n.tags" class="tag-chip">{{ n.tags }}</span>
+            </div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">MITRE ATT&amp;CK</div>
+            <div class="meta-val">
+              <span *ngIf="n.mitre; else noMitre" class="mitre-pill">{{ n.mitre }}</span>
+              <ng-template #noMitre>{{ n.alerts.length ? 'The rule names no technique' : 'No alert on this ' + (n.kind === 'endpoint' ? 'endpoint itself' : 'process') }}</ng-template>
+            </div>
+          </div>
+          <div class="meta-card">
+            <div class="meta-label">{{ n.kind === 'artifact' && n.isFocal ? 'PAYLOAD' : 'CMD' }}</div>
+            <div class="meta-val mono-sm cmd-text with-ico"><ng-container *ngTemplateOutlet="ico; context: { d: icons.code }"></ng-container> <span>{{ n.cmd || 'Not recorded' }}</span></div>
+          </div>
+        </div>
+
+        <!-- What the chain did on the endpoint -->
+        <div *ngIf="causalityGraph().totals.length" class="telemetry-strip">
+          <span class="meta-label with-ico"><ng-container *ngTemplateOutlet="ico; context: { d: icons.chart }"></ng-container> CHAIN TELEMETRY</span>
+          <div class="strip-chips">
+            <span *ngFor="let t of causalityGraph().totals" class="strip-chip" [class.red]="t.alerted" [class.dim]="!t.count && !t.alerted">{{ t.kind | uppercase }} · {{ t.count }}</span>
+          </div>
+        </div>
+
+        <div *ngIf="selectedNode().alerts.length" class="samples-box">
+          <div class="meta-label">ALERTS ON {{ selectedNode().label }}</div>
+          <button *ngFor="let a of selectedNode().alerts; trackBy: byId" type="button" class="node-alert" (click)="selectAlert.emit(a)">
+            <span class="sev-pill" [class.sev-high]="a.rule.level >= 8" [class.sev-med]="a.rule.level >= 4 && a.rule.level < 8">L{{ a.rule.level }}</span>
+            <span class="mono-dim">{{ a.timestamp | date:'HH:mm:ss' }} · #{{ a.rule.id }}</span>
+            <span>{{ a.rule.description }}</span>
+          </button>
+        </div>
+
+        <div *ngIf="selectedNode().activitySamples.length" class="samples-box">
+          <div class="meta-label">RECENT NODE ACTIVITY SAMPLES</div>
+          <div *ngFor="let s of selectedNode().activitySamples" class="sample-row">
+            {{ s.ts | date:'HH:mm:ss' }} · {{ s.kind }} · {{ s.detail }}
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: CORRELATED SIEM ALERTS -->
+      <div *ngIf="activeTab() === 'alerts'" class="inspector-panel">
+        <div class="corr-toolbar">
+          <div class="sev-filters">
+            <span class="meta-label">FILTER SEVERITY:</span>
+            <button type="button" class="sev-btn" [class.active]="sevFilter() === 'ALL'" (click)="sevFilter.set('ALL')">ALL</button>
+            <button type="button" class="sev-btn" [class.active]="sevFilter() === 'HIGH'" (click)="sevFilter.set('HIGH')">HIGH</button>
+            <button type="button" class="sev-btn" [class.active]="sevFilter() === 'MEDIUM'" (click)="sevFilter.set('MEDIUM')">MEDIUM</button>
+          </div>
+          <div class="sev-filters">
+            <button type="button" class="sev-btn" [class.active]="alertScope() === 'chain'" (click)="alertScope.set('chain')">THIS PROCESS CHAIN ({{ chainCount() }})</button>
+            <button type="button" class="sev-btn" [class.active]="alertScope() === 'endpoint'" (click)="alertScope.set('endpoint')" title="The newest alerts of the list behind this window">NEWEST ON {{ alert().agent.name | uppercase }} ({{ endpointCount() }})</button>
+          </div>
+        </div>
+
+        <div class="corr-table-wrap">
+          <table class="corr-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Severity</th>
+                <th>Rule</th>
+                <th>Process</th>
+                <th>Alert Description</th>
+                <th>MITRE Technique</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let a of correlatedAlerts(); trackBy: byId" [class.current-row]="a.id === alert().id">
+                <td class="mono-dim tabular-nums">{{ a.timestamp | date:'HH:mm:ss' }}</td>
+                <td>
+                  <span class="sev-pill" [class.sev-high]="a.rule.level >= 8" [class.sev-med]="a.rule.level >= 4 && a.rule.level < 8">
+                    {{ getLevelLabel(a.rule.level) }} (L{{ a.rule.level }})
+                  </span>
+                </td>
+                <td class="mono-dim">#{{ a.rule.id }}</td>
+                <td class="mono-dim">{{ processOf(a) || '-' }}</td>
+                <td>{{ a.rule.description }}</td>
+                <td class="mono-purple">{{ mitreOf(a) || '-' }}</td>
+                <td>
+                  <button type="button" class="btn-inspect-sm" (click)="selectAlert.emit(a)">
+                    {{ a.id === alert().id ? 'Viewing' : 'Inspect' }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 3: ACTIVE RESPONSE & AI TRIAGE -->
+      <div *ngIf="activeTab() === 'remediation'" class="inspector-panel two-col">
+        <div class="panel-card">
+          <div class="meta-label">ENDPOINT ACTIVE RESPONSE REMEDIATION</div>
+          <p class="panel-desc">Execute live containment or forensic scanning directly on {{ alert().agent.name }} ({{ alert().agent.ip }}).</p>
+          <div class="ar-buttons">
+            <button *ngIf="alert().decoded.src_ip" type="button" class="ar-btn danger"
+              (click)="triggerAction('block_ip', alert().decoded.src_ip!)">
+              Block IP {{ alert().decoded.src_ip }} (netsh)
+            </button>
+            <button *ngIf="alert().decoded.file_path" type="button" class="ar-btn"
+              (click)="triggerAction('quarantine_file', alert().decoded.file_path!, { path: alert().decoded.file_path })">
+              Quarantine File
+            </button>
+            <button *ngIf="alert().decoded.file_path" type="button" class="ar-btn"
+              (click)="triggerAction('yara_scan', alert().decoded.file_path!, { path: alert().decoded.file_path })">
+              YARA Scan File
+            </button>
+            <ng-container *ngIf="focalProcess() as proc">
+              <button type="button" class="ar-btn danger"
+                (click)="triggerAction('kill_process', '' + proc.pid, { pid: proc.pid, image: proc.image })">
+                Terminate {{ proc.name }} (PID {{ proc.pid }})
+              </button>
+              <button *ngIf="proc.image" type="button" class="ar-btn"
+                (click)="triggerAction('quarantine_file', proc.image, { path: proc.image })">
+                Quarantine {{ proc.name }}
+              </button>
+              <button *ngIf="proc.image" type="button" class="ar-btn"
+                (click)="triggerAction('yara_scan', proc.image, { path: proc.image })">
+                YARA Scan {{ proc.name }}
+              </button>
+            </ng-container>
+          </div>
+        </div>
+
+        <div class="panel-card ai-card">
+          <div class="ai-header">
+            <div class="ai-title-row">
+              <span class="ai-tag">[AI]</span>
+              <span class="ai-heading">Groq AI Threat Triage &amp; Incident Analysis</span>
+            </div>
+            <div class="ai-controls">
+              <select class="ai-model-select" [ngModel]="selectedAiModel()" (ngModelChange)="aiModelChange.emit($event)">
+                <option *ngFor="let m of aiAvailableModels()" [value]="m">{{ m }}</option>
+              </select>
+              <button type="button" class="btn-ai-pill" [disabled]="isAnalyzingAi()" (click)="runAiAnalysis.emit(alert())">
+                {{ isAnalyzingAi() ? 'Analyzing...' : 'Run AI Analysis' }}
+              </button>
+            </div>
+          </div>
+
+          <div *ngIf="isAnalyzingAi()" class="ai-status-box">
+            Groq AI is evaluating event payload, MITRE ATT&amp;CK tactics, and compiling remediation playbooks...
+          </div>
+
+          <div *ngIf="aiAnalysisError()" class="ai-error-box">
+            Error: {{ aiAnalysisError() }}
+          </div>
+
+          <div *ngIf="currentAiAnalysis() as ai" class="ai-result-box">
+            <div class="ai-result-top">
+              <span class="sev-pill" [class.sev-high]="ai.severity === 'critical' || ai.severity === 'high'">
+                {{ ai.classification | uppercase }} ({{ ai.confidence_score }}% CONFIDENCE)
+              </span>
+              <span class="mono-dim">{{ ai.model_used }}</span>
+            </div>
+            <p class="ai-summary">{{ ai.summary }}</p>
+            <div *ngIf="ai.remediation_commands.length" class="ai-cmds">
+              <div class="meta-label">REMEDIATION PLAYBOOK</div>
+              <div *ngFor="let c of ai.remediation_commands; let i = index" class="ai-cmd-row">
+                <code>{{ c }}</code>
+                <button type="button" class="btn-inspect-sm" (click)="copyCmd.emit({ cmd: c, index: i })">
+                  {{ copiedCmdIndex() === i ? '✓ Copied' : 'Copy' }}
+                </button>
+              </div>
+            </div>
+            <p class="ai-explanation">{{ ai.explanation }}</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: RAW JSON PAYLOAD -->
+      <div *ngIf="activeTab() === 'json'" class="inspector-panel">
+        <div class="meta-label">RAW LOG PAYLOAD</div>
+        <pre class="json-pre">{{ alert().full_log }}</pre>
+        <div class="meta-label mt-3">RAW JSON ALERT PAYLOAD</div>
+        <pre class="json-pre">{{ formattedJson() }}</pre>
+      </div>
+    </section>
+
+  </div>
+</div>

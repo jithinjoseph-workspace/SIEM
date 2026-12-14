@@ -95,9 +95,9 @@ export class SiemService {
     return this.http.post(`${this.apiUrl}/api/v1/ai/analyze`, req);
   }
 
-  /** The process tree around a Sysmon process (the alert's), from the agent's events. */
-  getProcessTree(agentId: string, guid: string, at: number): Observable<{ found: boolean; nodes: ProcessNode[] }> {
-    return this.http.get<{ found: boolean; nodes: ProcessNode[] }>(`${this.apiUrl}/api/v1/agents/${encodeURIComponent(agentId)}/process-tree`, { params: { guid, at } });
+  /** The process tree around a Sysmon process (the alert's), from the agent's events, and the alerts on its processes. */
+  getProcessTree(agentId: string, guid: string, at: number): Observable<{ found: boolean; nodes: ProcessNode[]; alerts?: Alert[] }> {
+    return this.http.get<{ found: boolean; nodes: ProcessNode[]; alerts?: Alert[] }>(`${this.apiUrl}/api/v1/agents/${encodeURIComponent(agentId)}/process-tree`, { params: { guid, at } });
   }
 
   /** On-demand FIM scan on the agent (agents accept 'fim_scan' / 'syscheck restart'). */

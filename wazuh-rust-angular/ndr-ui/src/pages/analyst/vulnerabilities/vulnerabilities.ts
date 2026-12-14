@@ -103,8 +103,28 @@ export class Vulnerabilities implements OnInit, OnDestroy {
   agents = signal<Agent[]>([]);
   /** The agent whose CVE list is open. */
   selectedAgent = signal<string | null>(null);
-  /** Ticked rows of the Agents view, for the export. */
+  /** Ticked rows of the Agents view, for the re-scan and the export. */
   ticked = signal<Set<string>>(new Set());
+  /** What the scan button scans: the open agent, else the ticked ones, else all (null). */
+  scanPick = computed<string[] | null>(() => {
+    const open = this.selectedAgent();
+    if (open) return [open];
+    return this.tab() === 'agents' && this.ticked().size ? [...this.ticked()] : null;
+  });
+  scanButton = computed(() => {
+    if (this.isScanning()) return `Scanning ${this.scanProgress().done} of ${this.scanProgress().total}…`;
+    if (this.selectedAgent()) return 'Re-scan this PC';
+    const n = this.scanPick()?.length;
+    return n ? `Re-scan selected (${n})` : 'Re-scan all';
+  });
+  /** Whether every agent the filters show (all pages) is ticked. */
+  allTicked = computed(() => this.filteredAgents().length > 0 && this.filteredAgents().every(a => this.ticked().has(a.id)));
+  tickAll() {
+    const next = new Set(this.ticked());
+    const all = this.allTicked();
+    for (const a of this.filteredAgents()) all ? next.delete(a.id) : next.add(a.id);
+    this.ticked.set(next);
+  }
   readonly agentPageSize = 100;
   agentPage = signal<number>(0);
 
@@ -345,7 +365,7 @@ export class Vulnerabilities implements OnInit, OnDestroy {
     this.isScanning.set(true);
     this.scanMessage.set(null);
     this.scanStarted = Math.floor(Date.now() / 1000) - 5;
-    this.siem.triggerVulnScan().subscribe({
+    this.siem.triggerVulnScan(this.scanPick() ?? undefined).subscribe({
       next: (r: any) => {
         this.scanMessage.set(`✓ ${r?.message ?? 'Re-scan requested'} Results appear PC by PC as each scan finishes.`);
         this.followScans();

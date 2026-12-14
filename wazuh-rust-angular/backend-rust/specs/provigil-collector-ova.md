@@ -142,6 +142,26 @@ that image: 20 logs received while cut off all arrived once, after a restart and
 cut. A power cut can still take logs received since the last try to reach the server (up to about 15 s), and
 logs received in the first seconds of an outage, before the first try has failed (about 15 s).
 
+Image 0.1.4 (2026-12-14): 3 starts reached the setup screen in 19 s each; a refused token (stand-in
+server answering 401) shows the reason and opens the questions again; on the download page since then.
+The published OVA was then imported and enrolled through the setup screens with a real token: UDP, TCP
+and TLS logs stored, alerts for failed SSH and console logins (rules 5710, 5503, 2501), and 20 of 20
+logs received while cut off arrived once after a power cut.
+
+**Load test of the Linux appliance (2026-12-14, VirtualBox, 2 vCPU, 2 GB, server on the same PC).**
+Made-up firewall traffic logs over 4 TCP connections, one minute per step: 500 a second were stored
+without delay; 1,000, 2,000 and 3,000 a second all arrived, none lost or doubled, but late: the server
+took about 700 a second, with the appliance nearly idle. Cause: `fingerprint.rs` compiled two regular
+expressions again for every syslog line (0.87 ms a line; 0.02 ms after the fix). With the
+corrected server: 1,000 and 2,000 a second without delay, 3,000 stored 30 s and 4,000 54 s after the
+end of a one-minute step, none lost (about 2,000 a second held). Steady 2,000 a second for nearly 5
+minutes: 580,269 of 580,269 stored, server 0.7 of a core; the network of the PC dropped for a moment
+near the end and one batch of 1,000 was stored twice (its answer was lost, the collector sent it again).
+Fixed in `log_intake.rs`: the lines of a collector's last batch are remembered (unit test; a network
+drop under load still to be repeated on the running server).
+
+Still to test: the steps again, 30 minutes and more at a steady rate, VHDX on Hyper-V, QCOW2 on KVM.
+
 Open: typing the 77-character token (no paste on a text console); proposed: the collector shows a
 short one-time code and the admin accepts it in the console.
 
@@ -561,3 +581,10 @@ The rule engine and the storage lost nothing: 5,358,870 events processed, the sa
 - **71 events in the log but not delivered:** most likely skipped while reading (not proven). The reader now takes events handed out together with an error, and sees a gap in the log's record numbers and reads it again.
 
 Still open: 24 hours, 8 GB RAM, a Windows Server on its own hardware, two collectors, a domain.
+
+## R4. Slow reconnect after a server restart (2026-12-14)
+
+The test collector came back about 5 minutes after the server. The server gave agents every address of its PC, also those of VirtualBox, Hyper-V and the Windows hotspot, and the agent spent about 2 minutes on each.
+
+- **Server** (`tls.rs` `reachable_hosts`): sends its names and the addresses other computers can reach. Addresses of virtual adapters, of adapters that are off and 169.254.x.x are left out; the address with the route to other networks always stays. Agents already installed gain from this too.
+- **Agent** (`transport.rs` `Failover`): before it changes server it checks which ones accept a connection (3 s) and takes the first. While none answers it checks again at every failed request. It still moves through the list when none answers, because an agent behind a proxy cannot check directly. Needs a new agent build.

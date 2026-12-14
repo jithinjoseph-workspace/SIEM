@@ -1,122 +1,239 @@
-<div class="p-6 w-full max-w-[1720px] mx-auto space-y-5 text-slate-200">
-  <div class="pb-4 border-b border-slate-800/80">
-    <h1 class="text-2xl font-bold text-white">Executive &amp; Access Reports</h1>
-    <p class="text-xs text-slate-400 mt-1">Key figures compared with an earlier period; who has access to what, and what they did.</p>
-  </div>
+<div class="rc-shell">
+  <div class="rc-container">
+    <header class="rc-header">
+      <div>
+        <div class="rc-eyebrow">Executive &amp; Access Governance</div>
+        <h1>Executive &amp; Access Reports</h1>
+        <p>Key figures compared with an earlier period; who has access to what, and what they did.</p>
+      </div>
+    </header>
 
-  <div class="flex gap-2 text-sm" role="tablist">
-    <button role="tab" [attr.aria-selected]="tab() === 'executive'" class="px-3 py-1.5 rounded border" [ngClass]="tab() === 'executive' ? 'border-cyan-500 text-cyan-300' : 'border-slate-700'" (click)="show('executive')">Executive comparison</button>
-    <ng-container *ngIf="admin">
-      <button role="tab" [attr.aria-selected]="tab() === 'entitlements'" class="px-3 py-1.5 rounded border" [ngClass]="tab() === 'entitlements' ? 'border-cyan-500 text-cyan-300' : 'border-slate-700'" (click)="show('entitlements')">Entitlements</button>
-      <button role="tab" [attr.aria-selected]="tab() === 'users'" class="px-3 py-1.5 rounded border" [ngClass]="tab() === 'users' ? 'border-cyan-500 text-cyan-300' : 'border-slate-700'" (click)="show('users')">User activity</button>
-      <button role="tab" [attr.aria-selected]="tab() === 'log'" class="px-3 py-1.5 rounded border" [ngClass]="tab() === 'log' ? 'border-cyan-500 text-cyan-300' : 'border-slate-700'" (click)="show('log')">Activity log</button>
+    <div class="rc-tabs" role="tablist">
+      <button role="tab" [attr.aria-selected]="tab() === 'executive'" class="rc-tab" [class.active]="tab() === 'executive'" (click)="show('executive')">Executive comparison</button>
+      <ng-container *ngIf="admin">
+        <button role="tab" [attr.aria-selected]="tab() === 'entitlements'" class="rc-tab" [class.active]="tab() === 'entitlements'" (click)="show('entitlements')">Entitlements</button>
+        <button role="tab" [attr.aria-selected]="tab() === 'users'" class="rc-tab" [class.active]="tab() === 'users'" (click)="show('users')">User activity</button>
+        <button role="tab" [attr.aria-selected]="tab() === 'log'" class="rc-tab" [class.active]="tab() === 'log'" (click)="show('log')">Activity log</button>
+      </ng-container>
+    </div>
+
+    <div *ngIf="error()" class="rc-error" role="alert">{{ error() }}</div>
+    <div *ngIf="busy()" class="rc-loading">Loading report data…</div>
+
+    <!-- executive comparison -->
+    <ng-container *ngIf="tab() === 'executive'">
+      <div class="rc-toolbar">
+        <label class="rc-field">
+          Period
+          <select [(ngModel)]="days" (ngModelChange)="loadExecutive()" class="rc-select">
+            <option [ngValue]="1">1 day</option>
+            <option [ngValue]="7">7 days</option>
+            <option [ngValue]="30">30 days</option>
+            <option [ngValue]="90">90 days</option>
+          </select>
+        </label>
+        <label class="rc-field">
+          Compare with period ending (optional)
+          <input type="date" [(ngModel)]="earlier" (change)="loadExecutive()" class="rc-input" />
+        </label>
+      </div>
+
+      <div *ngIf="cmp() as c" class="rc-card">
+        <div class="rc-card-head">
+          <h2>Security Posture &amp; Operations Comparison</h2>
+          <span class="rc-card-meta">{{ c.current.from }} – {{ c.current.to }} vs {{ c.earlier.from }} – {{ c.earlier.to }}</span>
+        </div>
+        <div class="rc-table-wrap">
+          <table class="rc-table">
+            <thead>
+              <tr>
+                <th>Figure</th>
+                <th class="num">
+                  Now
+                  <span class="rc-th-sub">{{ c.current.from }} – {{ c.current.to }}</span>
+                </th>
+                <th class="num">
+                  Earlier
+                  <span class="rc-th-sub">{{ c.earlier.from }} – {{ c.earlier.to }}</span>
+                </th>
+                <th class="num">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let f of figures">
+                <td class="rc-cell-strong">{{ f.label }}</td>
+                <td class="num rc-cell-strong">{{ value(c.current, f) }}</td>
+                <td class="num rc-cell-muted">{{ value(c.earlier, f) }}</td>
+                <td class="num">
+                  <span class="rc-delta-pill" [ngClass]="delta(f).good === true ? 'good' : delta(f).good === false ? 'bad' : 'neutral'">
+                    {{ delta(f).text }}
+                    <span class="sr-only">{{ delta(f).good === true ? ' (better)' : delta(f).good === false ? ' (worse)' : '' }}</span>
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div *ngIf="cmp() as c" class="rc-rules-grid">
+        <div *ngFor="let p of [{ l: 'Top rules now', r: c.current.top_rules }, { l: 'Top rules earlier', r: c.earlier.top_rules }]" class="rc-card">
+          <div class="rc-card-head">
+            <h2>{{ p.l }}</h2>
+            <span class="rc-card-meta">{{ p.r.length }} rules</span>
+          </div>
+          <ol class="rc-rules-list">
+            <li *ngFor="let t of p.r; let i = index" class="rc-rule-item">
+              <span class="rc-rule-name">
+                <span class="rc-rule-rank">#{{ i + 1 }}</span>
+                <span>{{ t.rule }}</span>
+              </span>
+              <span class="rc-rule-count">{{ t.count | number }}</span>
+            </li>
+            <li *ngIf="!p.r.length" class="rc-empty">No alerts of level 7 or above</li>
+          </ol>
+        </div>
+      </div>
+    </ng-container>
+
+    <!-- access reports -->
+    <ng-container *ngIf="tab() !== 'executive'">
+      <div class="rc-toolbar">
+        <label *ngIf="tab() === 'users'" class="rc-field">
+          Last
+          <select [(ngModel)]="userDays" (ngModelChange)="loadAccess()" class="rc-select">
+            <option [ngValue]="7">7 days</option>
+            <option [ngValue]="30">30 days</option>
+            <option [ngValue]="90">90 days</option>
+            <option [ngValue]="365">1 year</option>
+          </select>
+        </label>
+        <ng-container *ngIf="tab() === 'log'">
+          <label class="rc-field">
+            Last
+            <select [(ngModel)]="hours" (ngModelChange)="loadAccess()" class="rc-select">
+              <option [ngValue]="24">24 hours</option>
+              <option [ngValue]="168">7 days</option>
+              <option [ngValue]="720">30 days</option>
+              <option [ngValue]="2160">90 days</option>
+              <option [ngValue]="9600">400 days</option>
+            </select>
+          </label>
+          <label class="rc-field">
+            User
+            <input [(ngModel)]="user" (keyup.enter)="loadAccess()" placeholder="Filter by username" class="rc-input" />
+          </label>
+          <label class="rc-field">
+            Action
+            <select [(ngModel)]="action" (ngModelChange)="loadAccess()" class="rc-select">
+              <option value="">(all)</option>
+              <option *ngFor="let a of actions" [value]="a">{{ a }}</option>
+            </select>
+          </label>
+        </ng-container>
+        <div class="rc-toolbar-actions">
+          <button *ngIf="tab() === 'log'" class="rc-btn-secondary" (click)="loadAccess()">Search</button>
+          <button class="rc-btn-primary" (click)="download()">Download CSV</button>
+        </div>
+      </div>
+
+      <div *ngIf="tab() === 'entitlements' && rows().length" class="rc-card">
+        <div class="rc-table-wrap">
+          <table class="rc-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Pages</th>
+                <th>Created</th>
+                <th>Last sign-in</th>
+                <th class="num">Changes (90 days)</th>
+                <th>Review</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let r of rows()">
+                <td class="rc-cell-strong">{{ r.username }}</td>
+                <td>{{ r.role }}</td>
+                <td>{{ r.active ? 'active' : 'disabled' }}</td>
+                <td class="rc-cell-muted max-w-md">{{ r.pages.join(', ') }}</td>
+                <td class="rc-cell-mono">{{ r.created }}</td>
+                <td class="rc-cell-mono">{{ r.last_sign_in || '—' }}</td>
+                <td class="num">{{ r.changes_90d }}</td>
+                <td><span *ngFor="let f of r.flags" class="inline-block text-[10px] px-2 py-0.5 rounded mr-1 mb-1" [ngClass]="flagClass(f)">{{ f }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div *ngIf="tab() === 'users' && rows().length" class="rc-card">
+        <div class="rc-table-wrap">
+          <table class="rc-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th class="num">Sign-ins</th>
+                <th class="num">Failed sign-ins</th>
+                <th class="num">Changes</th>
+                <th class="num">Downloads</th>
+                <th class="num">Refused</th>
+                <th>Last seen</th>
+                <th>Last address</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let r of rows()">
+                <td class="rc-cell-strong">{{ r.username }}</td>
+                <td class="num">{{ r.sign_ins }}</td>
+                <td class="num" [ngClass]="r.failed_sign_ins ? 'text-amber-300' : ''">{{ r.failed_sign_ins }}</td>
+                <td class="num">{{ r.changes }}</td>
+                <td class="num">{{ r.downloads }}</td>
+                <td class="num" [ngClass]="r.refused ? 'text-red-300' : ''">{{ r.refused }}</td>
+                <td class="rc-cell-mono">{{ r.last_seen }}</td>
+                <td class="rc-cell-mono">{{ r.last_ip }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div *ngIf="tab() === 'log' && rows().length" class="rc-card">
+        <div class="rc-table-wrap">
+          <table class="rc-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>User</th>
+                <th>Action</th>
+                <th>Call</th>
+                <th class="num">Result</th>
+                <th>Address</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let r of rows().slice(0, 2000)">
+                <td class="rc-cell-mono whitespace-nowrap">{{ r.at }}</td>
+                <td class="rc-cell-strong">{{ r.username }}</td>
+                <td>{{ r.action }}</td>
+                <td class="rc-cell-mono rc-cell-muted break-all">{{ r.method }} {{ r.path }}</td>
+                <td class="num rc-cell-mono" [ngClass]="r.status >= 400 ? 'text-red-300' : ''">{{ r.status }}</td>
+                <td class="rc-cell-mono">{{ r.ip }}</td>
+                <td class="rc-cell-muted">{{ r.detail }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div *ngIf="tab() === 'log' && rows().length > 2000" class="rc-note">
+        Showing 2,000 of {{ rows().length | number }}; the CSV has all of them.
+      </div>
+      <div *ngIf="!busy() && !rows().length" class="rc-card">
+        <div class="rc-empty">Nothing to show.</div>
+      </div>
     </ng-container>
   </div>
-
-  <div *ngIf="error()" class="p-3 rounded-lg bg-red-950/40 border border-red-800/50 text-red-300 text-sm" role="alert">{{ error() }}</div>
-  <div *ngIf="busy()" class="text-xs text-slate-500">Loading…</div>
-
-  <!-- executive comparison -->
-  <ng-container *ngIf="tab() === 'executive'">
-    <div class="flex flex-wrap gap-3 items-end">
-      <label class="text-xs text-slate-400">Period
-        <select [(ngModel)]="days" (ngModelChange)="loadExecutive()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
-          <option [ngValue]="1">1 day</option><option [ngValue]="7">7 days</option><option [ngValue]="30">30 days</option><option [ngValue]="90">90 days</option>
-        </select></label>
-      <label class="text-xs text-slate-400">Compare with the period ending (empty: the period just before)
-        <input type="date" [(ngModel)]="earlier" (change)="loadExecutive()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
-    </div>
-    <table *ngIf="cmp() as c" class="w-full max-w-4xl text-sm">
-      <thead class="text-xs text-slate-500 text-left">
-        <tr><th class="py-2">Figure</th>
-          <th class="text-right">Now<div class="font-normal">{{ c.current.from }} – {{ c.current.to }}</div></th>
-          <th class="text-right">Earlier<div class="font-normal">{{ c.earlier.from }} – {{ c.earlier.to }}</div></th>
-          <th class="text-right">Change</th></tr>
-      </thead>
-      <tbody>
-        <tr *ngFor="let f of figures" class="border-t border-slate-800">
-          <td class="py-2">{{ f.label }}</td>
-          <td class="text-right tabular-nums font-semibold text-white">{{ value(c.current, f) }}</td>
-          <td class="text-right tabular-nums text-slate-400">{{ value(c.earlier, f) }}</td>
-          <td class="text-right tabular-nums" [ngClass]="delta(f).good === true ? 'text-emerald-400' : delta(f).good === false ? 'text-red-400' : 'text-slate-500'">
-            {{ delta(f).text }}<span class="sr-only">{{ delta(f).good === true ? ' (better)' : delta(f).good === false ? ' (worse)' : '' }}</span></td>
-        </tr>
-      </tbody>
-    </table>
-    <div *ngIf="cmp() as c" class="grid md:grid-cols-2 gap-4 max-w-4xl">
-      <div *ngFor="let p of [{ l: 'Top rules now', r: c.current.top_rules }, { l: 'Top rules earlier', r: c.earlier.top_rules }]" class="p-4 rounded-lg bg-slate-900/60 border border-slate-800">
-        <h2 class="text-sm font-semibold text-white mb-2">{{ p.l }}</h2>
-        <ol class="text-xs space-y-1 list-decimal list-inside">
-          <li *ngFor="let t of p.r">{{ t.rule }} <span class="text-slate-500">({{ t.count | number }})</span></li>
-          <li *ngIf="!p.r.length" class="list-none text-slate-500">No alerts of level 7 or above</li>
-        </ol>
-      </div>
-    </div>
-  </ng-container>
-
-  <!-- access reports -->
-  <ng-container *ngIf="tab() !== 'executive'">
-    <div class="flex flex-wrap gap-3 items-end">
-      <label *ngIf="tab() === 'users'" class="text-xs text-slate-400">Last
-        <select [(ngModel)]="userDays" (ngModelChange)="loadAccess()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
-          <option [ngValue]="7">7 days</option><option [ngValue]="30">30 days</option><option [ngValue]="90">90 days</option><option [ngValue]="365">1 year</option>
-        </select></label>
-      <ng-container *ngIf="tab() === 'log'">
-        <label class="text-xs text-slate-400">Last
-          <select [(ngModel)]="hours" (ngModelChange)="loadAccess()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
-            <option [ngValue]="24">24 hours</option><option [ngValue]="168">7 days</option><option [ngValue]="720">30 days</option><option [ngValue]="2160">90 days</option><option [ngValue]="9600">400 days</option>
-          </select></label>
-        <label class="text-xs text-slate-400">User
-          <input [(ngModel)]="user" (keyup.enter)="loadAccess()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200" /></label>
-        <label class="text-xs text-slate-400">Action
-          <select [(ngModel)]="action" (ngModelChange)="loadAccess()" class="block bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
-            <option value="">(all)</option><option *ngFor="let a of actions" [value]="a">{{ a }}</option>
-          </select></label>
-        <button class="px-3 py-1.5 rounded border border-slate-700 text-sm" (click)="loadAccess()">Search</button>
-      </ng-container>
-      <button class="px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-sm" (click)="download()">Download CSV</button>
-    </div>
-
-    <table *ngIf="tab() === 'entitlements' && rows().length" class="w-full text-sm">
-      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">User</th><th>Role</th><th>Status</th><th>Pages</th><th>Created</th><th>Last sign-in</th><th class="text-right">Changes (90 days)</th><th>Review</th></tr></thead>
-      <tbody>
-        <tr *ngFor="let r of rows()" class="border-t border-slate-800 align-top">
-          <td class="py-2 font-medium text-white">{{ r.username }}</td><td>{{ r.role }}</td>
-          <td>{{ r.active ? 'active' : 'disabled' }}</td>
-          <td class="text-xs text-slate-400 max-w-md">{{ r.pages.join(', ') }}</td>
-          <td class="text-xs">{{ r.created }}</td><td class="text-xs">{{ r.last_sign_in || '—' }}</td>
-          <td class="text-right tabular-nums">{{ r.changes_90d }}</td>
-          <td><span *ngFor="let f of r.flags" class="inline-block text-[10px] px-1.5 py-0.5 rounded mr-1 mb-1" [ngClass]="flagClass(f)">{{ f }}</span></td>
-        </tr>
-      </tbody>
-    </table>
-
-    <table *ngIf="tab() === 'users' && rows().length" class="w-full text-sm">
-      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">User</th><th class="text-right">Sign-ins</th><th class="text-right">Failed sign-ins</th><th class="text-right">Changes</th><th class="text-right">Downloads</th><th class="text-right">Refused</th><th>Last seen</th><th>Last address</th></tr></thead>
-      <tbody>
-        <tr *ngFor="let r of rows()" class="border-t border-slate-800">
-          <td class="py-2 font-medium text-white">{{ r.username }}</td>
-          <td class="text-right tabular-nums">{{ r.sign_ins }}</td>
-          <td class="text-right tabular-nums" [ngClass]="r.failed_sign_ins ? 'text-amber-300' : ''">{{ r.failed_sign_ins }}</td>
-          <td class="text-right tabular-nums">{{ r.changes }}</td><td class="text-right tabular-nums">{{ r.downloads }}</td>
-          <td class="text-right tabular-nums" [ngClass]="r.refused ? 'text-red-300' : ''">{{ r.refused }}</td>
-          <td class="text-xs">{{ r.last_seen }}</td><td class="text-xs">{{ r.last_ip }}</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <table *ngIf="tab() === 'log' && rows().length" class="w-full text-sm">
-      <thead class="text-xs text-slate-500 text-left"><tr><th class="py-2">Time</th><th>User</th><th>Action</th><th>Call</th><th class="text-right">Result</th><th>Address</th><th>Detail</th></tr></thead>
-      <tbody>
-        <tr *ngFor="let r of rows().slice(0, 2000)" class="border-t border-slate-800">
-          <td class="py-1.5 text-xs whitespace-nowrap">{{ r.at }}</td><td>{{ r.username }}</td><td>{{ r.action }}</td>
-          <td class="text-xs font-mono text-slate-400 break-all">{{ r.method }} {{ r.path }}</td>
-          <td class="text-right tabular-nums" [ngClass]="r.status >= 400 ? 'text-red-300' : ''">{{ r.status }}</td>
-          <td class="text-xs">{{ r.ip }}</td><td class="text-xs text-slate-400">{{ r.detail }}</td>
-        </tr>
-      </tbody>
-    </table>
-    <div *ngIf="tab() === 'log' && rows().length > 2000" class="text-xs text-slate-500">Showing 2,000 of {{ rows().length | number }}; the CSV has all of them.</div>
-    <div *ngIf="!busy() && !rows().length" class="text-sm text-slate-500">Nothing to show.</div>
-  </ng-container>
 </div>

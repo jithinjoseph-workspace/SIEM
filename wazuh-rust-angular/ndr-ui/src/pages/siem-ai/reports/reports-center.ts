@@ -15,6 +15,7 @@ type Tab = 'executive' | 'entitlements' | 'users' | 'log';
   standalone: true,
   imports: [CommonModule, FormsModule],
   templateUrl: './reports-center.html',
+  styleUrls: ['./reports-center.css'],
 })
 export class ReportsCenter implements OnInit {
   private http = inject(HttpClient);

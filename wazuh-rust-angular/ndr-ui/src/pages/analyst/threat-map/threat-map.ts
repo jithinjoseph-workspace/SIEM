@@ -1,4 +1,4 @@
-﻿import { Component, OnInit, OnDestroy, ElementRef, ViewChild, HostListener, NgZone, ChangeDetectorRef, Input } from '@angular/core';
+import { Component, OnInit, OnDestroy, ElementRef, ViewChild, HostListener, NgZone, ChangeDetectorRef, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 
@@ -503,11 +503,6 @@ export class ThreatMap implements OnInit, OnDestroy {
     const frontHemi = (lonLat: [number, number]) =>
       d3.geoDistance(lonLat, [-rot[0], -rot[1]] as [number, number]) < Math.PI / 2;
 
-    // ── Atmosphere glow canvas gradient ───────────────────────
-    const atmoGrad = ctx.createRadialGradient(W / 2, H / 2, R * 0.88, W / 2, H / 2, R * 1.22);
-    atmoGrad.addColorStop(0, 'rgba(14,165,233,0.3)');
-    atmoGrad.addColorStop(1, 'rgba(14,165,233,0)');
-
     // ── Tooltip ────────────────────────────────────────────────
     const tooltip = this.makeTooltip(el);
 
@@ -573,11 +568,8 @@ export class ThreatMap implements OnInit, OnDestroy {
         rot[0] = (rot[0] + 0.15) % 360;
         proj.rotate(rot);
       }
-      // Canvas: atmosphere → ocean → graticule → land → borders → sphere rim
+      // Canvas: ocean → graticule → land → borders → sphere rim
       ctx.clearRect(0, 0, W, H);
-
-      ctx.beginPath(); ctx.arc(W / 2, H / 2, R * 1.22, 0, Math.PI * 2);
-      ctx.fillStyle = atmoGrad; ctx.fill();
 
       ctx.beginPath(); pCtx({ type: 'Sphere' } as any);
       ctx.fillStyle = oceanGrad; ctx.fill();

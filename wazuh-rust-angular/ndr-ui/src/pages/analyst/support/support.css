@@ -1,16 +1,26 @@
 @import '../../shared/support/support-workspace.css';
 
-/* Analyst Theme: Dark SOC Cyber Emerald & Sky */
+/* Analyst Theme: PROVigil AI Stitch Violet & Dark Surface */
 :host {
-  --sup-bg: #070b14;
-  --sup-card: #0d1322;
-  --sup-inset: #080d18;
-  --sup-row: #121a2d;
-  --sup-border: rgba(168, 85, 247, 0.28);
-  --sup-border-hover: rgba(232, 121, 249, 0.62);
-  --sup-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 20px rgba(168, 85, 247, 0.08);
-  --sup-accent: #059669;
-  --sup-accent-hover: #a855f7;
-  --sup-accent-bright: #c084fc;
-  --sup-accent-soft: rgba(168, 85, 247, 0.18);
+  display: block;
+  padding: 24px 28px 36px;
+  box-sizing: border-box;
+  background-color: #0F0C17;
+  --sup-bg: #050507;
+  --sup-card: #0A0A0F;
+  --sup-inset: #060609;
+  --sup-row: #111116;
+  --sup-border: rgba(161, 161, 170, 0.22);
+  --sup-border-hover: rgba(212, 212, 216, 0.42);
+  --sup-shadow: 0 14px 32px rgba(0, 0, 0, 0.72);
+  --sup-accent: #7C3AED;
+  --sup-accent-hover: #6D28D9;
+  --sup-accent-bright: #D2BBFF;
+  --sup-accent-soft: rgba(124, 58, 237, 0.22);
+}
+
+@media (max-width: 768px) {
+  :host {
+    padding: 16px;
+  }
 }

@@ -3,7 +3,7 @@
   width: 100%;
   height: 100%;
   min-height: 100%;
-  background-color: var(--color-surface, #060913);
+  background-color: #050507;
   position: relative;
 }
 
@@ -15,9 +15,12 @@
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
-  background-color: var(--color-surface, #060913);
+  background-color: #050507;
+  background-image: none;
+  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  color: #E7DFF0;
   scrollbar-width: thin;
-  scrollbar-color: #1e293b #060913;
+  scrollbar-color: #27272A #050507;
   transition: margin-left 0.2s ease, width 0.2s ease;
 }
 
@@ -25,6 +28,7 @@
   .analyst-layout app-sidebar .sidebar-shell {
     display: none;
   }
+
   .analyst-content {
     margin-left: 0;
     width: 100%;
@@ -37,16 +41,16 @@
 }
 
 .analyst-content::-webkit-scrollbar-track {
-  background: #060913;
+  background: #09070E;
 }
 
 .analyst-content::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #322B42;
   border-radius: 4px;
 }
 
 .analyst-content::-webkit-scrollbar-thumb:hover {
-  background: #06b6d4;
+  background: #7C3AED;
 }
 
 /* Force app-sidebar to be fixed at the absolute top left */
@@ -59,35 +63,93 @@
   z-index: 150;
 }
 
-/* ── Analyst Sidebar Enhancements ── */
+/* ── Analyst Sidebar Enhancements (Black-Shade Premium Theme) ── */
+.analyst-layout app-sidebar .sidebar-shell {
+  background: linear-gradient(180deg, #0A0A0E 0%, #050507 100%) !important;
+  border-right: 1px solid rgba(161, 161, 170, 0.16) !important;
+}
+
+.analyst-layout app-sidebar .sidebar-shell::before,
+.analyst-layout app-sidebar .sidebar-shell::after {
+  display: none !important;
+}
+
+.analyst-layout app-sidebar .nav-list::-webkit-scrollbar-thumb {
+  background: #27272A !important;
+}
+
+.analyst-layout app-sidebar .nav-list::-webkit-scrollbar-thumb:hover {
+  background: #3F3F46 !important;
+}
+
+.analyst-layout app-sidebar .nav-product {
+  background: rgba(124, 58, 237, 0.14) !important;
+  border-left: 3px solid #7C3AED !important;
+  color: #D2BBFF !important;
+  font-family: var(--font-mono) !important;
+}
+
+.analyst-layout app-sidebar .nav-section {
+  background: transparent !important;
+  border-color: transparent !important;
+  border-radius: 8px !important;
+  padding: 6px 10px 6px 12px !important;
+}
+
+.analyst-layout app-sidebar .nav-section:hover {
+  background: #14141A !important;
+  border-color: rgba(161, 161, 170, 0.2) !important;
+}
+
 .analyst-layout app-sidebar .nav-section span {
-  font-size: var(--fs-xs, 11px) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
   letter-spacing: 0.12em !important;
+  color: #E4E4E7 !important;
+}
+
+.analyst-layout app-sidebar .nav-section:hover span {
+  color: #FFFFFF !important;
+}
+
+.analyst-layout app-sidebar .nav-section .nav-chevron {
+  color: #D4D4D8 !important;
+}
+
+.analyst-layout app-sidebar .nav-section:hover .nav-chevron {
+  color: #FFFFFF !important;
 }
 
 .analyst-layout app-sidebar .nav-label {
-  font-size: clamp(12.5px, 0.85rem, 14.5px) !important;
+  font-family: var(--font-sans) !important;
+  font-size: clamp(14px, 0.94rem, 15.5px) !important;
   font-weight: 500 !important;
-  letter-spacing: 0.02em !important;
+  letter-spacing: 0.01em !important;
 }
 
 .analyst-layout app-sidebar .nav-link {
-  min-height: clamp(34px, 2.3rem, 40px) !important;
+  min-height: clamp(36px, 2.4rem, 42px) !important;
   margin: 2px 8px !important;
   padding: 0 12px 0 14px !important;
   border-radius: 8px !important;
+  color: #F4F4F5 !important;
+}
+
+.analyst-layout app-sidebar .nav-link .nav-icon {
+  color: #E4E4E7 !important;
 }
 
 /* Active page highlighting */
 .analyst-layout app-sidebar .nav-link.active {
-  background: linear-gradient(90deg, #15803d, #22c55e) !important;
-  color: #ffffff !important;
-  border-color: #22c55e !important;
-  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.4) !important;
+  background: linear-gradient(90deg, #7C3AED, #AF09C7) !important;
+  color: #FFFFFF !important;
+  border-color: rgba(210, 187, 255, 0.35) !important;
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.38) !important;
 }
 
 .analyst-layout app-sidebar .nav-link.active .nav-icon {
-  color: #ffffff !important;
+  color: #FFFFFF !important;
   filter: none !important;
 }
 
@@ -96,55 +158,346 @@
   display: none !important;
 }
 
-/* Slightly enhance hover state */
+/* Hover state */
 .analyst-layout app-sidebar .nav-link:hover:not(.active) {
-  background: rgba(34, 197, 94, 0.12) !important;
+  background: #14141A !important;
+  color: #FFFFFF !important;
+  border-color: rgba(161, 161, 170, 0.22) !important;
   border-radius: 8px !important;
 }
 
-/* ── Analyst Custom Dark Theme Overrides ── */
-.analyst-layout {
-  /* Override global surface colors to be pure black for the Analyst section only */
-  --color-surface: #000000 !important; 
-  --color-surface-container-low: #050505 !important; 
-  --color-surface-container-high: #0a0a0a !important;
-  --color-surface-container-highest: #111111 !important;
+.analyst-layout app-sidebar .nav-link:hover:not(.active)::before {
+  background: rgba(210, 187, 255, 0.45) !important;
 }
 
-/* ── Analyst Layout - Shared Components Overrides ── */
-.analyst-layout app-sidebar .sidebar-shell {
-  background: #000000 !important;
+/* ── Analyst Stitch Theme Tokens ── */
+.analyst-layout,
+body.has-analyst-sidebar {
+  --font-display: "Space Grotesk", sans-serif;
+  --font-sans: "Ubuntu", sans-serif;
+  --font-mono: "Space Mono", monospace;
+  --color-background: #0B0912;
+  --color-surface: #0F0C17 !important;
+  --color-surface-dim: #09070E;
+  --color-surface-bright: #2C2836;
+  --color-surface-container-lowest: #09070E;
+  --color-surface-container-low: #15121F !important;
+  --color-surface-container: #1C1828;
+  --color-surface-container-high: #252033 !important;
+  --color-surface-container-highest: #302A40 !important;
+  --color-on-surface: #E7DFF0;
+  --color-on-surface-variant: #B8AFC7;
+  --color-outline: #8C839C;
+  --color-outline-variant: #322B42;
+  --color-primary: #D2BBFF;
+  --color-primary-container: #7C3AED;
+  --color-on-primary-container: #F3EBFF;
+  --color-secondary: #FFB690;
+  --color-secondary-container: #EC6A06;
+  --color-brand-orange: #F97316;
+  --color-brand-magenta: #D946EF;
+  --color-tertiary: #FBABFF;
+  --color-tertiary-container: #AF09C7;
+  --color-success: #4ADE80;
+  --color-warning: #FBBF24;
+  --color-error: #FFB4AB;
 }
+
+/* ── Analyst Layout - Brand Block & Topbar Overrides ── */
+
 .analyst-layout app-sidebar .brand-block {
-  background: #000000 !important;
+  background: #08080C !important;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.14) !important;
+  box-shadow: none !important;
   position: relative;
   overflow: hidden;
 }
 
-.analyst-layout app-sidebar .brand-block::before {
-  content: '';
-  position: absolute;
-  top: -50px;
-  left: -50%;
-  width: 200%;
-  height: 200px;
-  background: radial-gradient(circle at 50% 0%, rgba(34, 197, 94, 0.15), transparent 70%) !important;
-  pointer-events: none;
-  z-index: 0;
-  animation: pulseGlow 4s ease-in-out infinite alternate !important;
+.analyst-layout app-sidebar .brand-block::before,
+.analyst-layout app-sidebar .brand-block::after {
+  display: none !important;
 }
 
-@keyframes pulseGlow {
-  0% { opacity: 0.5; }
-  100% { opacity: 1; }
+.analyst-layout app-sidebar .brand-wordmark {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 6px 8px !important;
 }
+
+.analyst-layout app-sidebar .brand-wordmark:hover {
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.analyst-layout app-sidebar .brand-platform-logo {
+  filter: none !important;
+}
+
+.analyst-layout app-sidebar .brand-wordmark:hover .brand-platform-logo {
+  filter: none !important;
+}
+
+.analyst-layout app-sidebar .brand-badge {
+  border: 1px solid rgba(161, 161, 170, 0.28) !important;
+  box-shadow: none !important;
+}
+
+
 body.has-analyst-sidebar app-navbar .topbar {
-  background: rgba(0, 0, 0, 0.9) !important;
-  height: 76px !important;
-  border-bottom: 2px solid transparent !important;
-  border-image: linear-gradient(90deg, #10b981 0%, #38bdf8 50%, #8b5cf6 100%) 1 !important;
-  box-shadow: 0 4px 30px rgba(16, 185, 129, 0.15) !important;
+  background: rgba(8, 8, 12, 0.96) !important;
+  height: 68px !important;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.16) !important;
+  border-image: none !important;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55) !important;
   transition: all 0.3s ease !important;
+}
+
+body.has-analyst-sidebar app-navbar .search-wrap input {
+  background: #0D0D12 !important;
+  border-color: rgba(161, 161, 170, 0.22) !important;
+  color: #E7DFF0 !important;
+  font-family: var(--font-sans) !important;
+}
+
+body.has-analyst-sidebar app-navbar .search-wrap input::placeholder {
+  color: #8C839C !important;
+  font-family: var(--font-sans) !important;
+}
+
+body.has-analyst-sidebar app-navbar .search-wrap input:focus {
+  border-color: rgba(212, 212, 216, 0.45) !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06) !important;
+  background: #14141A !important;
+}
+
+body.has-analyst-sidebar app-navbar .search-wrap:focus-within .search-icon {
+  color: #D2BBFF !important;
+}
+
+body.has-analyst-sidebar app-navbar .icon-button {
+  background: #141419 !important;
+  border: 1px solid rgba(161, 161, 170, 0.22) !important;
+  color: #E4E4E7 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease !important;
+}
+
+body.has-analyst-sidebar app-navbar .icon-button:hover {
+  background: #1E1E26 !important;
+  border-color: rgba(212, 212, 216, 0.42) !important;
+  color: #FFFFFF !important;
+}
+
+body.has-analyst-sidebar app-navbar .tutorial-btn {
+  background: linear-gradient(90deg, #7C3AED, #AF09C7) !important;
+  border: 1px solid rgba(210, 187, 255, 0.35) !important;
+  color: #F3EBFF !important;
+  border-radius: 8px !important;
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35) !important;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease !important;
+}
+
+body.has-analyst-sidebar app-navbar .tutorial-btn:hover {
+  background: linear-gradient(90deg, #8B5CF6, #C026D3) !important;
+  border-color: rgba(210, 187, 255, 0.6) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.45) !important;
+}
+
+body.has-analyst-sidebar app-navbar .tutorial-btn span {
+  color: #FFFFFF !important;
+}
+
+body.has-analyst-sidebar app-navbar .profile-button {
+  background: #141419 !important;
+  border: 1px solid rgba(161, 161, 170, 0.22) !important;
+  color: #E4E4E7 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  transition: background 140ms ease, border-color 140ms ease !important;
+}
+
+body.has-analyst-sidebar app-navbar .profile-button:hover {
+  background: #1E1E26 !important;
+  border-color: rgba(212, 212, 216, 0.42) !important;
+  color: #FFFFFF !important;
+}
+
+body.has-analyst-sidebar app-navbar .system-card {
+  border-right: 1px solid rgba(161, 161, 170, 0.18) !important;
+}
+
+body.has-analyst-sidebar app-navbar .system-card span {
+  color: #A1A1AA !important;
+  font-family: var(--font-mono) !important;
+}
+
+body.has-analyst-sidebar app-navbar .system-card strong {
+  color: #4ADE80 !important;
+  font-family: var(--font-mono) !important;
+}
+
+body.has-analyst-sidebar app-navbar .system-card strong.degraded {
+  color: #F97316 !important;
+  text-shadow: 0 0 8px rgba(249, 115, 22, 0.3) !important;
+}
+
+body.has-analyst-sidebar app-navbar .avatar {
+  background: linear-gradient(135deg, #7C3AED, #AF09C7) !important;
+  border: 1px solid rgba(210, 187, 255, 0.35) !important;
+  color: #F3EBFF !important;
+  box-shadow: 0 2px 10px rgba(124, 58, 237, 0.32) !important;
+  border-radius: 6px !important;
+}
+
+body.has-analyst-sidebar app-navbar .profile-copy strong {
+  color: #E7DFF0 !important;
+  font-family: var(--font-sans) !important;
+}
+
+body.has-analyst-sidebar app-navbar .profile-copy small {
+  color: #B8AFC7 !important;
+  font-family: var(--font-mono) !important;
+}
+
+body.has-analyst-sidebar app-navbar .chevron-icon {
+  color: #B8AFC7 !important;
+}
+
+/* Navbar Dropdowns (User Menu, Notifications, Search Suggestions) */
+body.has-analyst-sidebar app-navbar .user-dropdown-menu,
+body.has-analyst-sidebar app-navbar .notification-panel,
+body.has-analyst-sidebar app-navbar .suggestions-panel {
+  background: #120E1D !important;
+  border: 1px solid #3D3454 !important;
+  border-radius: 14px !important;
+  padding: 10px !important;
+  gap: 6px !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(210, 187, 255, 0.08) inset !important;
+}
+
+body.has-analyst-sidebar app-navbar .user-dropdown-menu::before,
+body.has-analyst-sidebar app-navbar .user-dropdown-menu::after {
+  display: none !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-header {
+  border-bottom: 1px solid #322B42 !important;
+  padding: 8px 10px 12px !important;
+  margin-bottom: 4px !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-avatar {
+  background: linear-gradient(135deg, #7C3AED, #AF09C7) !important;
+  border: 1px solid rgba(210, 187, 255, 0.35) !important;
+  color: #F3EBFF !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: 10px !important;
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35) !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-header strong {
+  color: #F3EBFF !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-header small {
+  color: #D2BBFF !important;
+  opacity: 0.85 !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-divider {
+  background: #322B42 !important;
+  margin: 4px 2px !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item {
+  background: #1E182D !important;
+  border: 1px solid #352C4A !important;
+  border-radius: 10px !important;
+  padding: 11px 14px !important;
+  margin-bottom: 0 !important;
+  color: #E7DFF0 !important;
+  font-family: var(--font-sans) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25) !important;
+  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease, color 150ms ease !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item::before {
+  display: none !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item lucide-icon {
+  color: #D2BBFF !important;
+  transition: color 150ms ease, transform 150ms ease !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item:hover {
+  background: #6D28D9 !important;
+  border-color: #A78BFA !important;
+  color: #FFFFFF !important;
+  transform: translateX(2px) !important;
+  box-shadow: 0 8px 20px rgba(109, 40, 217, 0.45) !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item:hover lucide-icon {
+  color: #FFFFFF !important;
+  filter: none !important;
+  transform: scale(1.08) !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item.logout-item {
+  background: #2D1119 !important;
+  border-color: #6B2130 !important;
+  color: #FEE2E2 !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item.logout-item lucide-icon {
+  color: #FCA5A5 !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item.logout-item:hover {
+  background: #DC2626 !important;
+  border-color: #F87171 !important;
+  color: #FFFFFF !important;
+  transform: translateX(2px) !important;
+  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.45) !important;
+}
+
+body.has-analyst-sidebar app-navbar .dropdown-item.logout-item:hover lucide-icon {
+  color: #FFFFFF !important;
+  filter: none !important;
+}
+
+body.has-analyst-sidebar app-navbar .notification-head {
+  border-bottom: 1px solid #322B42 !important;
+}
+
+body.has-analyst-sidebar app-navbar .notification-head strong {
+  color: #E7DFF0 !important;
+}
+
+body.has-analyst-sidebar app-navbar .notification-row:hover,
+body.has-analyst-sidebar app-navbar .suggestion-row:hover,
+body.has-analyst-sidebar app-navbar .quick-links button:hover {
+  background: #252033 !important;
+  border-left-color: #7C3AED !important;
+  border-color: rgba(210, 187, 255, 0.35) !important;
+  color: #E7DFF0 !important;
+}
+
+body.has-analyst-sidebar app-navbar .notification-link {
+  color: #D2BBFF !important;
+  border-top: 1px solid #322B42 !important;
+}
+
+body.has-analyst-sidebar app-navbar .notification-link:hover {
+  background: #252033 !important;
 }
 
 /* ── Small screens: the sidebar slides in over the page ── */
@@ -183,8 +536,8 @@ body.has-analyst-sidebar app-navbar .topbar {
     height: 40px;
     padding: 0 10px;
     border-radius: 10px;
-    border: 1px solid rgba(34, 197, 94, 0.35);
-    background: rgba(0, 0, 0, 0.85);
+    border: 1px solid rgba(124, 58, 237, 0.45);
+    background: rgba(9, 7, 14, 0.9);
     cursor: pointer;
     transition: left 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -193,7 +546,7 @@ body.has-analyst-sidebar app-navbar .topbar {
     display: block;
     height: 2px;
     border-radius: 2px;
-    background: #34d399;
+    background: #D2BBFF;
     transition: transform 0.2s ease, opacity 0.2s ease;
   }
 
@@ -201,9 +554,17 @@ body.has-analyst-sidebar app-navbar .topbar {
     left: 252px;
   }
 
-  .analyst-layout.nav-open .analyst-nav-toggle span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
-  .analyst-layout.nav-open .analyst-nav-toggle span:nth-child(2) { opacity: 0; }
-  .analyst-layout.nav-open .analyst-nav-toggle span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+  .analyst-layout.nav-open .analyst-nav-toggle span:nth-child(1) {
+    transform: translateY(7px) rotate(45deg);
+  }
+
+  .analyst-layout.nav-open .analyst-nav-toggle span:nth-child(2) {
+    opacity: 0;
+  }
+
+  .analyst-layout.nav-open .analyst-nav-toggle span:nth-child(3) {
+    transform: translateY(-7px) rotate(-45deg);
+  }
 
   .analyst-layout.nav-open .analyst-nav-backdrop {
     display: block;
@@ -216,5 +577,85 @@ body.has-analyst-sidebar app-navbar .topbar {
 }
 
 @media (max-width: 300px) {
-  .analyst-layout.nav-open .analyst-nav-toggle { left: auto; right: 8px; }
+  .analyst-layout.nav-open .analyst-nav-toggle {
+    left: auto;
+    right: 8px;
+  }
+}
+
+/* ── Analyst-Wide Theme Uniformity (NDR, SIEM, EDR & All Analyst Pages) ── */
+
+/* 1. Uniform Pure Black Main Background */
+.analyst-layout .analyst-content [class*="-page"]:not(.ar-page):not(.ar-doc),
+.analyst-layout .analyst-content [class*="-shell"]:not(.ar-page):not(.ar-doc),
+.analyst-layout .analyst-content .siem-console,
+.analyst-layout .analyst-content .edr-shell {
+  background-color: #050507 !important;
+  background-image: none !important;
+}
+
+/* 2. Uniform White Main Page Titles, Font & Font Size Across All Analyst Pages (Matching Overview) */
+.analyst-layout .analyst-content h1:not(.ar-cover-title),
+.analyst-layout .analyst-content [class*="-header"]:not(.dossier-header):not(.cms-modal-header) h2,
+.analyst-layout .analyst-content [class*="-head"]:not(.rc-card-head) h2,
+.analyst-layout .analyst-content header h1,
+.analyst-layout .analyst-content header h2:not(#agent-modal-title):not(#deploy-modal-title),
+.analyst-layout .analyst-content .page-title,
+.analyst-layout .analyst-content .header-title,
+.analyst-layout .analyst-content .intel-title {
+  color: #FFFFFF !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+  background: none !important;
+  text-shadow: none !important;
+  font-family: var(--font-display, "Space Grotesk", sans-serif) !important;
+  font-size: clamp(30px, 3.6vw, 40px) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  line-height: 1.15 !important;
+  text-transform: uppercase !important;
+}
+
+/* Crisp visibility for section/panel headings and eyebrows */
+.analyst-layout .analyst-content [class*="eyebrow"] {
+  color: #D2BBFF !important;
+}
+
+.analyst-layout .analyst-content .panel-head h3,
+.analyst-layout .analyst-content .panel-header h4,
+.analyst-layout .analyst-content .card-title {
+  color: #FFFFFF !important;
+}
+
+/* 3. Uniform Black-Shade Card Backgrounds & Purple Borders */
+.analyst-layout .analyst-content .panel:not(.kpi-card),
+.analyst-layout .analyst-content .card:not(.globe-container),
+.analyst-layout .analyst-content .stat-card,
+.analyst-layout .analyst-content .intel-panel,
+.analyst-layout .analyst-content .tower-card,
+.analyst-layout .analyst-content .summary-card,
+.analyst-layout .analyst-content .sup-kpi-card,
+.analyst-layout .analyst-content .sup-toolbar,
+.analyst-layout .analyst-content .sup-queue-pane,
+.analyst-layout .analyst-content .sup-detail-pane,
+.analyst-layout .analyst-content .tm-panel,
+.analyst-layout .analyst-content .ar-card,
+.analyst-layout .analyst-content .glass-panel,
+.analyst-layout .analyst-content .metric-card:not(.flow-card-darkblue):not(.flow-card-red):not(.flow-card-yellow),
+.analyst-layout .analyst-content .siem-card:not(.siem-flow-darkblue):not(.siem-flow-red):not(.siem-flow-yellow) {
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%) !important;
+  border-color: rgba(161, 161, 170, 0.22) !important;
+}
+
+.analyst-layout .analyst-content .panel:not(.kpi-card):hover,
+.analyst-layout .analyst-content .stat-card:hover,
+.analyst-layout .analyst-content .sup-kpi-card:hover,
+.analyst-layout .analyst-content .summary-card:hover,
+.analyst-layout .analyst-content .card:not(.globe-container):hover,
+.analyst-layout .analyst-content .intel-panel:hover,
+.analyst-layout .analyst-content .tower-card:hover,
+.analyst-layout .analyst-content .tm-panel:hover,
+.analyst-layout .analyst-content .ar-card:hover,
+.analyst-layout .analyst-content .glass-panel:hover {
+  border-color: rgba(212, 212, 216, 0.42) !important;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }

@@ -254,113 +254,154 @@
                     }
 
                     @case ('ndr.kpi-total-events') {
-                      <article class="metric-card metric-primary">
-                        <div class="metric-topline">
-                          <div class="metric-icon"><lucide-icon [name]="ActivityIcon" class="w-5 h-5"></lucide-icon></div>
-                          <span class="metric-badge">+{{ eventsLastHour() }} /hr</span>
-                        </div>
-                        <div>
-                          <h3>Total Events</h3>
-                          <p class="metric-value">{{ totalEvents().toLocaleString() }}</p>
-                          <p class="metric-detail">ProVigil Sentry {{ zeekEvents() }} / ProVigil Scout {{ suricataEvents() }}</p>
-                        </div>
-                        <div class="metric-wave">
-                          <svg viewBox="0 0 2400 120" preserveAspectRatio="none">
-                            <path class="wave-back" d="M0,60 C150,120 450,0 600,60 C750,120 1050,0 1200,60 L1200,120 L0,120 Z"></path>
-                            <path class="wave-back" transform="translate(1200, 0)" d="M0,60 C150,120 450,0 600,60 C750,120 1050,0 1200,60 L1200,120 L0,120 Z"></path>
+                      <div class="flow-stage-wrap">
+                        <article class="metric-card flow-card-violet">
+                          <header class="flow-card-head">
+                            <span class="flow-card-title text-flow-violet">
+                              <span class="flow-dot dot-flow-violet"></span>
+                              Total Events
+                            </span>
+                            <lucide-icon [name]="ChevronRightIcon" class="w-4 h-4 flow-chevron"></lucide-icon>
+                          </header>
+                          <div class="flow-card-main">
+                            <p class="metric-value">{{ totalEvents().toLocaleString() }}</p>
+                            <p class="metric-detail">ProVigil Sentry {{ zeekEvents() }} / ProVigil Scout {{ suricataEvents() }}</p>
+                          </div>
+                        </article>
+                        <div class="flow-connector flow-connector-violet-blue" aria-hidden="true">
+                          <svg viewBox="0 0 36 24" fill="none">
+                            <defs>
+                              <linearGradient id="arrowGrad1" x1="0" y1="12" x2="32" y2="12" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#8B5CF6"></stop>
+                                <stop offset="100%" stop-color="#3B82F6"></stop>
+                              </linearGradient>
+                            </defs>
+                            <line x1="0" y1="12" x2="27" y2="12" stroke="url(#arrowGrad1)" stroke-width="2" stroke-opacity="0.28"></line>
+                            <line x1="0" y1="12" x2="27" y2="12" stroke="url(#arrowGrad1)" stroke-width="2.5" class="anim-flow-dash"></line>
+                            <circle cx="4" cy="12" r="2.2" fill="#93C5FD" class="anim-flow-pulse"></circle>
+                            <polygon points="25,7 35,12 25,17" fill="#3B82F6" class="anim-arrow-head"></polygon>
                           </svg>
-                          <svg viewBox="0 0 2400 120" preserveAspectRatio="none">
-                            <path class="wave-front" d="M0,80 C150,140 450,20 600,80 C750,140 1050,20 1200,80 L1200,120 L0,120 Z"></path>
-                            <path class="wave-front" transform="translate(1200, 0)" d="M0,80 C150,140 450,20 600,80 C750,140 1050,20 1200,80 L1200,120 L0,120 Z"></path>
-                          </svg>
                         </div>
-                      </article>
+                      </div>
                     }
 
                     @case ('ndr.kpi-correlation-hits') {
-                      <article
-                        class="metric-card metric-secondary clickable-card"
-                        role="button"
-                        tabindex="0"
-                        (click)="openAlerts()"
-                        (keydown.enter)="openAlerts()"
-                        (keydown.space)="openAlerts()">
-                        <div class="metric-topline">
-                          <div class="metric-icon"><lucide-icon [name]="ShieldIcon" class="w-5 h-5"></lucide-icon></div>
-                          <lucide-icon [name]="ArrowIcon" class="w-4 h-4 metric-trend"></lucide-icon>
+                      <div class="flow-stage-wrap">
+                        <article
+                          class="metric-card flow-card-darkblue clickable-card"
+                          role="button"
+                          tabindex="0"
+                          (click)="openAlerts()"
+                          (keydown.enter)="openAlerts()"
+                          (keydown.space)="openAlerts()">
+                          <header class="flow-card-head">
+                            <span class="flow-card-title text-flow-blue">
+                              <span class="flow-dot dot-flow-blue"></span>
+                              Correlation Hits
+                            </span>
+                            <lucide-icon [name]="ChevronRightIcon" class="w-4 h-4 flow-chevron"></lucide-icon>
+                          </header>
+                          <div class="flow-card-main">
+                            <p class="metric-value">{{ totalHits() }}</p>
+                            <p class="metric-detail">{{ hitsLastHour() }} new hits in the last hour</p>
+                          </div>
+                        </article>
+                        <div class="flow-connector flow-connector-blue-red" aria-hidden="true">
+                          <svg viewBox="0 0 36 24" fill="none">
+                            <defs>
+                              <linearGradient id="arrowGrad2" x1="0" y1="12" x2="32" y2="12" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#3B82F6"></stop>
+                                <stop offset="100%" stop-color="#EF4444"></stop>
+                              </linearGradient>
+                            </defs>
+                            <line x1="0" y1="12" x2="27" y2="12" stroke="url(#arrowGrad2)" stroke-width="2" stroke-opacity="0.28"></line>
+                            <line x1="0" y1="12" x2="27" y2="12" stroke="url(#arrowGrad2)" stroke-width="2.5" class="anim-flow-dash"></line>
+                            <circle cx="4" cy="12" r="2.2" fill="#FCA5A5" class="anim-flow-pulse anim-delay-1"></circle>
+                            <polygon points="25,7 35,12 25,17" fill="#EF4444" class="anim-arrow-head anim-delay-1"></polygon>
+                          </svg>
                         </div>
-                        <div>
-                          <h3>Correlation Hits</h3>
-                          <p class="metric-value">{{ totalHits() }}</p>
-                          <p class="metric-detail">{{ hitsLastHour() }} new hits in the last hour</p>
-                        </div>
-                        <div class="metric-bars">
-                          <i class="bar" style="--h: 40%"></i><i class="bar" style="--h: 80%"></i><i class="bar" style="--h: 60%"></i>
-                          <i class="bar" style="--h: 100%"></i><i class="bar" style="--h: 30%"></i><i class="bar" style="--h: 70%"></i>
-                          <i class="bar" style="--h: 90%"></i><i class="bar" style="--h: 50%"></i><i class="bar" style="--h: 20%"></i>
-                          <i class="bar" style="--h: 85%"></i><i class="bar" style="--h: 45%"></i><i class="bar" style="--h: 65%"></i>
-                          <i class="bar" style="--h: 75%"></i><i class="bar" style="--h: 35%"></i><i class="bar" style="--h: 95%"></i>
-                          <i class="bar" style="--h: 60%"></i><i class="bar" style="--h: 80%"></i>
-                        </div>
-                      </article>
+                      </div>
                     }
 
                     @case ('ndr.kpi-critical-alerts') {
-                      <article
-                        class="metric-card metric-danger clickable-card"
-                        role="button"
-                        tabindex="0"
-                        [class.has-alerts]="critical() > 0"
-                        (click)="openAlerts({ severity: 'CRITICAL' })"
-                        (keydown.enter)="openAlerts({ severity: 'CRITICAL' })"
-                        (keydown.space)="openAlerts({ severity: 'CRITICAL' })">
-                        <div class="metric-topline">
-                          <div class="metric-icon"><lucide-icon [name]="AlertIcon" class="w-5 h-5"></lucide-icon></div>
-                          <span class="metric-badge danger">{{ critical() > 0 ? 'Action Needed' : 'Clear' }}</span>
+                      <div class="flow-stage-wrap">
+                        <article
+                          class="metric-card flow-card-red clickable-card"
+                          role="button"
+                          tabindex="0"
+                          [class.has-alerts]="critical() > 0"
+                          (click)="openAlerts({ severity: 'CRITICAL' })"
+                          (keydown.enter)="openAlerts({ severity: 'CRITICAL' })"
+                          (keydown.space)="openAlerts({ severity: 'CRITICAL' })">
+                          <header class="flow-card-head">
+                            <span class="flow-card-title text-flow-red">
+                              <span class="flow-dot dot-flow-red"></span>
+                              Critical Alerts
+                            </span>
+                            <lucide-icon [name]="ChevronRightIcon" class="w-4 h-4 flow-chevron"></lucide-icon>
+                          </header>
+                          <div class="flow-card-main">
+                            <p class="metric-value">{{ critical() }}</p>
+                            <p class="metric-detail">High {{ high() }} / Medium {{ medium() }}</p>
+                          </div>
+                        </article>
+                        <div class="flow-connector flow-connector-red-yellow" aria-hidden="true">
+                          <svg viewBox="0 0 36 24" fill="none">
+                            <defs>
+                              <linearGradient id="arrowGrad3" x1="0" y1="12" x2="32" y2="12" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#EF4444"></stop>
+                                <stop offset="100%" stop-color="#EAB308"></stop>
+                              </linearGradient>
+                            </defs>
+                            <line x1="0" y1="12" x2="27" y2="12" stroke="url(#arrowGrad3)" stroke-width="2" stroke-opacity="0.28"></line>
+                            <line x1="0" y1="12" x2="27" y2="12" stroke="url(#arrowGrad3)" stroke-width="2.5" class="anim-flow-dash"></line>
+                            <circle cx="4" cy="12" r="2.2" fill="#FDE047" class="anim-flow-pulse anim-delay-2"></circle>
+                            <polygon points="25,7 35,12 25,17" fill="#EAB308" class="anim-arrow-head anim-delay-2"></polygon>
+                          </svg>
                         </div>
-                        <div>
-                          <h3>Critical Alerts</h3>
-                          <p class="metric-value">{{ critical() }}</p>
-                          <p class="metric-detail">High {{ high() }} / Medium {{ medium() }}</p>
-                        </div>
-                      </article>
+                      </div>
                     }
 
                     @case ('ndr.kpi-severity-bars') {
-                      <article
-                        class="metric-card severity-card clickable-card"
-                        role="button"
-                        tabindex="0"
-                        (click)="openAlerts({ priority: 'true' })"
-                        (keydown.enter)="openAlerts({ priority: 'true' })"
-                        (keydown.space)="openAlerts({ priority: 'true' })">
-                        <div class="metric-topline">
-                          <div class="metric-icon neutral"><lucide-icon [name]="TrendingUpIcon" class="w-5 h-5"></lucide-icon></div>
-                          <span class="metric-badge muted">Severity</span>
-                        </div>
-                        <div class="severity-bars">
-                          <div class="severity-row critical">
-                            <span>Critical</span>
-                            <div><i [style.width.%]="(critical() / totalSeverityCount()) * 100"></i></div>
-                            <strong>{{ critical() }}</strong>
+                      <div class="flow-stage-wrap">
+                        <article
+                          class="metric-card flow-card-yellow severity-card clickable-card"
+                          role="button"
+                          tabindex="0"
+                          (click)="openAlerts({ priority: 'true' })"
+                          (keydown.enter)="openAlerts({ priority: 'true' })"
+                          (keydown.space)="openAlerts({ priority: 'true' })">
+                          <header class="flow-card-head">
+                            <span class="flow-card-title text-flow-yellow">
+                              <span class="flow-dot dot-flow-yellow"></span>
+                              Severity
+                            </span>
+                            <lucide-icon [name]="ChevronRightIcon" class="w-4 h-4 flow-chevron"></lucide-icon>
+                          </header>
+                          <div class="severity-bars">
+                            <div class="severity-row critical">
+                              <span>Critical</span>
+                              <div><i [style.width.%]="(critical() / totalSeverityCount()) * 100"></i></div>
+                              <strong>{{ critical() }}</strong>
+                            </div>
+                            <div class="severity-row high">
+                              <span>High</span>
+                              <div><i [style.width.%]="(high() / totalSeverityCount()) * 100"></i></div>
+                              <strong>{{ high() }}</strong>
+                            </div>
+                            <div class="severity-row medium">
+                              <span>Medium</span>
+                              <div><i [style.width.%]="(medium() / totalSeverityCount()) * 100"></i></div>
+                              <strong>{{ medium() }}</strong>
+                            </div>
+                            <div class="severity-row low">
+                              <span>Low</span>
+                              <div><i [style.width.%]="(low() / totalSeverityCount()) * 100"></i></div>
+                              <strong>{{ low() }}</strong>
+                            </div>
                           </div>
-                          <div class="severity-row high">
-                            <span>High</span>
-                            <div><i [style.width.%]="(high() / totalSeverityCount()) * 100"></i></div>
-                            <strong>{{ high() }}</strong>
-                          </div>
-                          <div class="severity-row medium">
-                            <span>Medium</span>
-                            <div><i [style.width.%]="(medium() / totalSeverityCount()) * 100"></i></div>
-                            <strong>{{ medium() }}</strong>
-                          </div>
-                          <div class="severity-row low">
-                            <span>Low</span>
-                            <div><i [style.width.%]="(low() / totalSeverityCount()) * 100"></i></div>
-                            <strong>{{ low() }}</strong>
-                          </div>
-                        </div>
-                      </article>
+                        </article>
+                      </div>
                     }
 
                     @case ('ndr.threat-map') {

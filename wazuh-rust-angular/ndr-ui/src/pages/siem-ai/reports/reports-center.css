@@ -1,0 +1,426 @@
+.rc-shell {
+  min-height: 100%;
+  padding: 28px 32px 48px;
+  background: #050507;
+  color: #E4E4E7;
+}
+
+.rc-container {
+  max-width: 1480px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.rc-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.16);
+  flex-wrap: wrap;
+}
+
+.rc-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #D2BBFF;
+}
+
+.rc-eyebrow::before {
+  content: '//';
+  opacity: 0.7;
+}
+
+.rc-header h1 {
+  margin: 6px 0 4px;
+  font-family: var(--font-display, "Space Grotesk", sans-serif);
+  font-size: clamp(30px, 3.6vw, 40px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: #FFFFFF;
+  line-height: 1.08;
+}
+
+.rc-header p {
+  margin: 0;
+  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-size: 14px;
+  color: #A1A1AA;
+}
+
+/* ── Tabs ────────────────────────────────────────────────────────────────── */
+.rc-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #0A0A0E;
+  border: 1px solid rgba(161, 161, 170, 0.20);
+  align-self: flex-start;
+}
+
+.rc-tab {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  color: #A1A1AA;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.rc-tab:hover:not(.active) {
+  color: #FFFFFF;
+  background: #14141B;
+  border-color: rgba(161, 161, 170, 0.20);
+}
+
+.rc-tab.active {
+  background: #6D28D9;
+  color: #FFFFFF;
+  border-color: #7C3AED;
+}
+
+/* ── Alerts & Loading ────────────────────────────────────────────────────── */
+.rc-error {
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #1C0D12;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #FCA5A5;
+  font-size: 13px;
+}
+
+.rc-loading {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #0D0D12;
+  border: 1px solid rgba(161, 161, 170, 0.18);
+  color: #A1A1AA;
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 12px;
+  align-self: flex-start;
+}
+
+/* ── Toolbar / Filter Card ───────────────────────────────────────────────── */
+.rc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
+  border: 1px solid rgba(161, 161, 170, 0.22);
+}
+
+.rc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #A1A1AA;
+}
+
+.rc-input,
+.rc-select {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: #08080C;
+  border: 1px solid rgba(161, 161, 170, 0.24);
+  color: #F4F4F5;
+  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.rc-input:focus,
+.rc-select:focus {
+  border-color: #7C3AED;
+  background: #0D0D14;
+}
+
+.rc-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.rc-btn-primary,
+.rc-btn-secondary {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.rc-btn-primary {
+  background: #6D28D9;
+  border: 1px solid #7C3AED;
+  color: #FFFFFF;
+}
+
+.rc-btn-primary:hover {
+  background: #5B21B6;
+  border-color: #8B5CF6;
+}
+
+.rc-btn-secondary {
+  background: #14141B;
+  border: 1px solid rgba(161, 161, 170, 0.26);
+  color: #E4E4E7;
+}
+
+.rc-btn-secondary:hover {
+  background: #1C1C26;
+  border-color: rgba(212, 212, 216, 0.45);
+  color: #FFFFFF;
+}
+
+/* ── Cards & Tables ──────────────────────────────────────────────────────── */
+.rc-card {
+  border-radius: 14px;
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
+  border: 1px solid rgba(161, 161, 170, 0.22);
+  overflow: hidden;
+  transition: border-color 150ms ease;
+}
+
+.rc-card:hover {
+  border-color: rgba(212, 212, 216, 0.36);
+}
+
+.rc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  background: #0A0A0E;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.16);
+}
+
+.rc-card-head h2 {
+  margin: 0;
+  font-family: var(--font-display, "Space Grotesk", sans-serif);
+  font-size: 14px;
+  font-weight: 700;
+  color: #FFFFFF;
+  letter-spacing: 0.01em;
+}
+
+.rc-card-meta {
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  color: #A1A1AA;
+}
+
+.rc-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.rc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.rc-table thead th {
+  padding: 12px 18px;
+  background: #0A0A0E;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.16);
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #A1A1AA;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.rc-table thead th.num,
+.rc-table tbody td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-th-sub {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  font-size: 10px;
+  color: #71717A;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.rc-table tbody tr {
+  border-top: 1px solid rgba(161, 161, 170, 0.12);
+  transition: background 120ms ease;
+}
+
+.rc-table tbody tr:first-child {
+  border-top: none;
+}
+
+.rc-table tbody tr:hover {
+  background: #13131A;
+}
+
+.rc-table tbody td {
+  padding: 13px 18px;
+  color: #D4D4D8;
+  vertical-align: middle;
+}
+
+.rc-cell-strong {
+  font-weight: 600;
+  color: #FFFFFF !important;
+}
+
+.rc-cell-muted {
+  color: #A1A1AA !important;
+}
+
+.rc-cell-mono {
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 12px;
+}
+
+.rc-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rc-delta-pill.good {
+  background: #0F291A;
+  color: #4ADE80;
+  border: 1px solid rgba(74, 222, 128, 0.30);
+}
+
+.rc-delta-pill.bad {
+  background: #2B1218;
+  color: #F87171;
+  border: 1px solid rgba(248, 113, 113, 0.30);
+}
+
+.rc-delta-pill.neutral {
+  background: #14141B;
+  color: #A1A1AA;
+  border: 1px solid rgba(161, 161, 170, 0.22);
+}
+
+/* ── Top Rules Grid ──────────────────────────────────────────────────────── */
+.rc-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 900px) {
+  .rc-rules-grid {
+    grid-template-columns: 1fr;
+  }
+  .rc-shell {
+    padding: 20px 16px 36px;
+  }
+  .rc-toolbar-actions {
+    margin-left: 0;
+  }
+}
+
+.rc-rules-list {
+  margin: 0;
+  padding: 12px 20px 16px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rc-rule-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #08080C;
+  border: 1px solid rgba(161, 161, 170, 0.14);
+  font-size: 13px;
+  color: #E4E4E7;
+}
+
+.rc-rule-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rc-rule-rank {
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  font-weight: 700;
+  color: #A1A1AA;
+  flex-shrink: 0;
+}
+
+.rc-rule-count {
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  font-weight: 700;
+  color: #D4D4D8;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #14141C;
+  border: 1px solid rgba(161, 161, 170, 0.20);
+  flex-shrink: 0;
+}
+
+.rc-empty {
+  padding: 28px 20px;
+  text-align: center;
+  font-size: 13px;
+  color: #71717A;
+}
+
+.rc-note {
+  font-family: var(--font-mono, "Space Mono", monospace);
+  font-size: 11px;
+  color: #A1A1AA;
+}

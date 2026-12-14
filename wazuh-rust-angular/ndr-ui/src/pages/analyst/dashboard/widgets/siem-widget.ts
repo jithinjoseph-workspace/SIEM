@@ -74,42 +74,42 @@ export class SiemOverviewService implements OnDestroy {
   template: `
     @switch (widgetKey()) {
       @case ('siem.kpi-log-events') {
-        <div class="siem-card siem-kpi" role="button" tabindex="0" (click)="go('/analyst/siem-classic/console/telemetry')" (keydown.enter)="go('/analyst/siem-classic/console/telemetry')">
+        <div class="siem-card siem-kpi siem-flow-violet" role="button" tabindex="0" (click)="go('/analyst/siem-classic/console/telemetry')" (keydown.enter)="go('/analyst/siem-classic/console/telemetry')">
           <div class="kpi-head">
-            <span class="kpi-title">TOTAL LOG EVENTS</span>
-            <span class="kpi-chip cyan">LOG</span>
+            <span class="kpi-title text-flow-violet"><span class="flow-dot dot-flow-violet"></span>TOTAL LOG EVENTS</span>
+            <span class="kpi-chip violet">LOG</span>
           </div>
           <div class="kpi-val">{{ siemData.stats().total_events | number }}</div>
           <div class="kpi-sub">High-throughput Tokio ingest stream</div>
         </div>
       }
       @case ('siem.kpi-triggered-alerts') {
-        <div class="siem-card siem-kpi" role="button" tabindex="0" (click)="go('/analyst/siem-classic/console/alerts')" (keydown.enter)="go('/analyst/siem-classic/console/alerts')">
+        <div class="siem-card siem-kpi siem-flow-red" role="button" tabindex="0" (click)="go('/analyst/siem-classic/console/alerts')" (keydown.enter)="go('/analyst/siem-classic/console/alerts')">
           <div class="kpi-head">
-            <span class="kpi-title">TRIGGERED ALERTS</span>
+            <span class="kpi-title text-flow-red"><span class="flow-dot dot-flow-red"></span>TRIGGERED ALERTS</span>
             <span class="kpi-chip rose">{{ siemData.stats().critical_alerts }} L12+</span>
           </div>
-          <div class="kpi-val rose">{{ siemData.stats().total_alerts | number }}</div>
+          <div class="kpi-val">{{ siemData.stats().total_alerts | number }}</div>
           <div class="kpi-sub">Correlated rule detections</div>
         </div>
       }
       @case ('siem.kpi-active-agents') {
-        <div class="siem-card siem-kpi" role="button" tabindex="0" (click)="go('/analyst/siem-collectors')" (keydown.enter)="go('/analyst/siem-collectors')">
+        <div class="siem-card siem-kpi siem-flow-darkblue" role="button" tabindex="0" (click)="go('/analyst/siem-collectors')" (keydown.enter)="go('/analyst/siem-collectors')">
           <div class="kpi-head">
-            <span class="kpi-title">ACTIVE AGENT FLEET</span>
-            <span class="kpi-chip emerald">FLEET</span>
+            <span class="kpi-title text-flow-blue"><span class="flow-dot dot-flow-blue"></span>ACTIVE AGENT FLEET</span>
+            <span class="kpi-chip blue">FLEET</span>
           </div>
-          <div class="kpi-val emerald">{{ siemData.stats().active_agents }} / {{ siemData.stats().total_agents }}</div>
+          <div class="kpi-val">{{ siemData.stats().active_agents }} / {{ siemData.stats().total_agents }}</div>
           <div class="kpi-sub">Cross-platform Rust endpoints reporting</div>
         </div>
       }
       @case ('siem.kpi-detection-rules') {
-        <div class="siem-card siem-kpi" role="button" tabindex="0" (click)="go('/analyst/siem-classic/console/rules')" (keydown.enter)="go('/analyst/siem-classic/console/rules')">
+        <div class="siem-card siem-kpi siem-flow-yellow" role="button" tabindex="0" (click)="go('/analyst/siem-classic/console/rules')" (keydown.enter)="go('/analyst/siem-classic/console/rules')">
           <div class="kpi-head">
-            <span class="kpi-title">DETECTION RULES</span>
+            <span class="kpi-title text-flow-yellow"><span class="flow-dot dot-flow-yellow"></span>DETECTION RULES</span>
             <span class="kpi-chip amber">SIGMA</span>
           </div>
-          <div class="kpi-val cyan">{{ siemData.rules().length | number }}</div>
+          <div class="kpi-val">{{ siemData.rules().length | number }}</div>
           <div class="kpi-sub">ProVigil rules loaded (plus Sigma)</div>
         </div>
       }
@@ -224,71 +224,127 @@ export class SiemOverviewService implements OnDestroy {
     :host { display: block; height: 100%; }
     .siem-card {
       height: 100%;
-      border-radius: 14px;
-      background: linear-gradient(155deg, rgba(10, 17, 32, 0.92), rgba(3, 7, 18, 0.96));
-      border: 1px solid rgba(56, 189, 248, 0.16);
+      border-radius: 12px;
+      background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
+      border: 1px solid rgba(161, 161, 170, 0.22);
+      box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.05);
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      transition: border-color 160ms ease, box-shadow 160ms ease, transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
     }
-    .siem-kpi { cursor: pointer; min-height: 160px; transition: transform 160ms ease, border-color 160ms ease; }
-    .siem-kpi:hover { transform: translateY(-2px); border-color: rgba(6, 182, 212, 0.45); }
+    .siem-kpi {
+      cursor: pointer;
+      min-height: 144px;
+      justify-content: flex-start;
+      gap: 12px;
+    }
+    .siem-flow-violet {
+      background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
+      border-color: rgba(161, 161, 170, 0.24);
+      box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #A855F7;
+    }
+    .siem-flow-violet:hover {
+      background: linear-gradient(180deg, #13131A 0%, #08080C 100%);
+      border-color: rgba(212, 212, 216, 0.45);
+      box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.9), inset 0 3px 0 #C084FC;
+      transform: translateY(-3px);
+    }
+    .siem-flow-darkblue {
+      background: linear-gradient(180deg, rgba(30, 64, 175, 0.26) 0%, rgba(15, 16, 30, 0.97) 48%);
+      border-color: rgba(59, 130, 246, 0.48);
+      box-shadow: 0 0 24px -8px rgba(37, 99, 235, 0.35), 0 16px 32px -8px rgba(0, 0, 0, 0.78), inset 0 3px 0 #2563EB;
+    }
+    .siem-flow-darkblue:hover {
+      border-color: rgba(96, 165, 250, 0.88);
+      box-shadow: 0 0 30px -4px rgba(37, 99, 235, 0.55), 0 18px 36px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #3B82F6;
+      transform: translateY(-3px);
+    }
+    .siem-flow-red {
+      background: linear-gradient(180deg, rgba(220, 38, 38, 0.22) 0%, rgba(22, 13, 20, 0.97) 48%);
+      border-color: rgba(239, 68, 68, 0.75);
+      box-shadow: 0 0 26px -6px rgba(239, 68, 68, 0.45), 0 16px 32px -8px rgba(0, 0, 0, 0.78), inset 0 3px 0 #EF4444;
+    }
+    .siem-flow-red:hover {
+      border-color: rgba(248, 113, 113, 0.95);
+      box-shadow: 0 0 32px -4px rgba(239, 68, 68, 0.6), 0 18px 36px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #F87171;
+      transform: translateY(-3px);
+    }
+    .siem-flow-yellow {
+      background: linear-gradient(180deg, rgba(234, 179, 8, 0.18) 0%, rgba(20, 17, 24, 0.97) 48%);
+      border-color: rgba(250, 204, 21, 0.52);
+      box-shadow: 0 0 24px -8px rgba(234, 179, 8, 0.32), 0 16px 32px -8px rgba(0, 0, 0, 0.78), inset 0 3px 0 #EAB308;
+    }
+    .siem-flow-yellow:hover {
+      border-color: rgba(250, 204, 21, 0.88);
+      box-shadow: 0 0 30px -4px rgba(234, 179, 8, 0.5), 0 18px 36px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #FACC15;
+      transform: translateY(-3px);
+    }
     .kpi-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .kpi-title { font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #94a3b8; }
+    .kpi-title { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
+    .flow-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+    .text-flow-violet { color: #D2BBFF; }
+    .dot-flow-violet { background-color: #7C3AED; box-shadow: 0 0 8px rgba(124, 58, 237, 0.8); }
+    .text-flow-blue { color: #93C5FD; }
+    .dot-flow-blue { background-color: #3B82F6; box-shadow: 0 0 8px rgba(59, 130, 246, 0.8); }
+    .text-flow-red { color: #FCA5A5; }
+    .dot-flow-red { background-color: #EF4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.8); }
+    .text-flow-yellow { color: #FDE047; }
+    .dot-flow-yellow { background-color: #EAB308; box-shadow: 0 0 8px rgba(234, 179, 8, 0.8); }
     .kpi-chip { font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 6px; border: 1px solid transparent; }
-    .kpi-chip.cyan { background: rgba(6, 182, 212, 0.14); color: #67e8f9; border-color: rgba(6, 182, 212, 0.3); }
-    .kpi-chip.rose { background: rgba(244, 63, 94, 0.14); color: #fda4af; border-color: rgba(244, 63, 94, 0.3); }
-    .kpi-chip.emerald { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.3); }
-    .kpi-chip.amber { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border-color: rgba(245, 158, 11, 0.3); }
-    .kpi-val { font-size: 30px; font-weight: 800; color: #f8fafc; font-family: var(--font-mono); margin: 10px 0 4px; }
-    .kpi-val.rose { color: #fb7185; }
-    .kpi-val.emerald { color: #34d399; }
-    .kpi-val.cyan { color: #22d3ee; }
-    .kpi-sub { font-size: 12px; color: #7a9aaa; }
+    .kpi-chip.violet { background: rgba(124, 58, 237, 0.25); color: #D2BBFF; border-color: rgba(210, 187, 255, 0.4); }
+    .kpi-chip.blue { background: rgba(37, 99, 235, 0.22); color: #93C5FD; border-color: rgba(96, 165, 250, 0.4); }
+    .kpi-chip.rose { background: rgba(239, 68, 68, 0.2); color: #FCA5A5; border-color: rgba(248, 113, 113, 0.4); }
+    .kpi-chip.amber { background: rgba(234, 179, 8, 0.18); color: #FDE047; border-color: rgba(250, 204, 21, 0.4); }
+    .kpi-val { font-size: 36px; font-weight: 700; color: #E7DFF0; font-family: var(--font-display); line-height: 1.1; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; color: #B8AFC7; font-family: var(--font-sans); }
     .siem-globe-wrap { padding: 8px; overflow: hidden; min-height: 360px; }
     .siem-panel { justify-content: flex-start; gap: 14px; }
+    .siem-panel:hover { border-color: rgba(212, 212, 216, 0.42); box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
     .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-    .panel-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #f1f5f9; }
-    .panel-meta { font-family: var(--font-mono); font-size: 11px; color: #64748b; }
+    .panel-head h3 { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: #E7DFF0; }
+    .panel-meta { font-family: var(--font-mono); font-size: 11px; color: #B8AFC7; }
     .panel-btn {
-      font-family: var(--font-mono); font-size: 11px; padding: 5px 10px; border-radius: 7px;
-      border: 1px solid rgba(56, 189, 248, 0.3); background: rgba(6, 182, 212, 0.08); color: #67e8f9; cursor: pointer;
+      font-family: var(--font-mono); font-size: 11px; padding: 6px 12px; border-radius: 8px;
+      border: 1px solid rgba(161, 161, 170, 0.22); background: #0C0C11; color: #D2BBFF; cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
     }
-    .panel-btn:hover { background: rgba(6, 182, 212, 0.18); }
+    .panel-btn:hover { background: #14141A; border-color: rgba(212, 212, 216, 0.42); }
     .sev-list { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
     .sev-row { display: grid; grid-template-columns: 130px 1fr 48px; align-items: center; gap: 10px; }
     .sev-tag { font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 5px; text-align: center; }
-    .sev-tag.crit { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
-    .sev-tag.high { background: rgba(249, 115, 22, 0.18); color: #fdba74; }
-    .sev-tag.med { background: rgba(234, 179, 8, 0.18); color: #fde047; }
-    .sev-tag.low { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
-    .sev-track { height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.12); overflow: hidden; }
+    .sev-tag.crit { background: rgba(255, 180, 171, 0.16); color: #FFB4AB; }
+    .sev-tag.high { background: rgba(249, 115, 22, 0.18); color: #FFB690; }
+    .sev-tag.med { background: rgba(251, 191, 36, 0.18); color: #FBBF24; }
+    .sev-tag.low { background: rgba(124, 58, 237, 0.22); color: #D2BBFF; }
+    .sev-track { height: 5px; border-radius: 999px; background: #252033; overflow: hidden; }
     .sev-fill { height: 100%; border-radius: 999px; transition: width 300ms ease; }
-    .sev-fill.crit { background: #f43f5e; }
-    .sev-fill.high { background: #f97316; }
-    .sev-fill.med { background: #eab308; }
-    .sev-fill.low { background: #38bdf8; }
-    .sev-num { font-family: var(--font-mono); font-size: 12px; color: #e2e8f0; text-align: right; }
+    .sev-fill.crit { background: #FFB4AB; }
+    .sev-fill.high { background: #F97316; }
+    .sev-fill.med { background: #FBBF24; }
+    .sev-fill.low { background: #D2BBFF; }
+    .sev-num { font-family: var(--font-mono); font-size: 12px; color: #E7DFF0; text-align: right; }
     .mitre-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-    .mitre-box { padding: 12px; border-radius: 10px; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(148, 163, 184, 0.14); }
-    .mitre-tactic { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; color: #38bdf8; letter-spacing: 0.08em; }
-    .mitre-tech { font-size: 13px; font-weight: 700; color: #f8fafc; margin: 4px 0; }
-    .mitre-note { font-size: 11px; color: #94a3b8; }
+    .mitre-box { padding: 12px; border-radius: 10px; background: #0A0A0F; border: 1px solid rgba(161, 161, 170, 0.2); transition: border-color 140ms ease, background 140ms ease; }
+    .mitre-box:hover { background: #14141A; border-color: rgba(212, 212, 216, 0.42); }
+    .mitre-tactic { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; color: #D2BBFF; letter-spacing: 0.08em; }
+    .mitre-tech { font-family: var(--font-display); font-size: 13px; font-weight: 700; color: #E7DFF0; margin: 4px 0; }
+    .mitre-note { font-size: 11px; color: #B8AFC7; }
     .table-scroll { overflow-x: auto; }
     .siem-mini-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    .siem-mini-table th { text-align: left; font-family: var(--font-mono); font-size: 10px; color: #64748b; padding: 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.15); }
-    .siem-mini-table td { padding: 9px 8px; border-bottom: 1px solid rgba(148, 163, 184, 0.08); color: #e2e8f0; }
-    .siem-mini-table tbody tr { cursor: pointer; }
-    .siem-mini-table tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
+    .siem-mini-table th { text-align: left; font-family: var(--font-mono); font-size: 10px; color: #B8AFC7; padding: 8px; border-bottom: 1px solid #322B42; }
+    .siem-mini-table td { padding: 9px 8px; border-bottom: 1px solid rgba(50, 43, 66, 0.6); color: #E7DFF0; }
+    .siem-mini-table tbody tr { cursor: pointer; transition: background 120ms ease; }
+    .siem-mini-table tbody tr:hover { background: rgba(124, 58, 237, 0.12); }
     .mono { font-family: var(--font-mono); }
-    .muted { color: #94a3b8; }
-    .cyan { color: #22d3ee; }
-    .lvl-pill { font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px; background: rgba(234, 179, 8, 0.16); color: #fde047; }
-    .lvl-pill.crit { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
-    .lvl-pill.high { background: rgba(249, 115, 22, 0.2); color: #fdba74; }
-    .agent-pill { font-family: var(--font-mono); font-size: 11px; padding: 2px 7px; border-radius: 6px; background: rgba(34, 197, 94, 0.12); color: #86efac; }
-    .empty-row { text-align: center; color: #64748b; padding: 20px !important; }
+    .muted { color: #B8AFC7; }
+    .cyan { color: #D2BBFF; }
+    .lvl-pill { font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px; background: rgba(251, 191, 36, 0.16); color: #FBBF24; }
+    .lvl-pill.crit { background: rgba(255, 180, 171, 0.2); color: #FFB4AB; }
+    .lvl-pill.high { background: rgba(249, 115, 22, 0.2); color: #FFB690; }
+    .agent-pill { font-family: var(--font-mono); font-size: 11px; padding: 2px 7px; border-radius: 6px; background: rgba(124, 58, 237, 0.2); border: 1px solid rgba(210, 187, 255, 0.3); color: #D2BBFF; }
+    .empty-row { text-align: center; color: #B8AFC7; padding: 20px !important; }
   `]
 })
 export class SiemWidgetComponent {

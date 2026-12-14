@@ -25,17 +25,19 @@ use crate::AppState;
 const TOP_COUNTRIES: usize = 15;
 const IPS_PER_COUNTRY: usize = 25;
 
+/// The places a database file may be, those that exist.
+fn candidates(env: &str, file: &str) -> Vec<std::path::PathBuf> {
+    let ndr = format!("ndr/rust/ndr-engine/data/{file}");
+    std::env::var(env).ok().map(std::path::PathBuf::from).into_iter()
+        .chain([crate::data_file_path(file), format!("../../{ndr}").into(), format!("../{ndr}").into(), ndr.into()])
+        .filter(|p| p.exists())
+        .collect()
+}
+
 fn geo() -> Option<&'static GeoIpLookup> {
     static G: OnceLock<Option<GeoIpLookup>> = OnceLock::new();
     G.get_or_init(|| {
-        let candidates = [
-            std::env::var("GEOIP_CITY_DB").ok().map(std::path::PathBuf::from),
-            Some(crate::data_file_path("GeoLite2-City.mmdb")),
-            Some(std::path::PathBuf::from("../../ndr/rust/ndr-engine/data/GeoLite2-City.mmdb")),
-            Some(std::path::PathBuf::from("../ndr/rust/ndr-engine/data/GeoLite2-City.mmdb")),
-            Some(std::path::PathBuf::from("ndr/rust/ndr-engine/data/GeoLite2-City.mmdb")),
-        ];
-        for p in candidates.into_iter().flatten().filter(|p| p.exists()) {
+        for p in candidates("GEOIP_CITY_DB", "GeoLite2-City.mmdb") {
             match GeoIpLookup::open(&p) {
                 Ok(g) => {
                     tracing::info!("GeoIP: {}", p.display());
@@ -57,10 +59,8 @@ fn locate(ip: &str) -> Option<GeoInfo> {
 fn asn_db() -> Option<&'static provigil_common::enrichment::AsnLookup> {
     static A: OnceLock<Option<provigil_common::enrichment::AsnLookup>> = OnceLock::new();
     A.get_or_init(|| {
-        [std::env::var("GEOIP_ASN_DB").ok().map(std::path::PathBuf::from), Some(crate::data_file_path("GeoLite2-ASN.mmdb")), Some("../../ndr/rust/ndr-engine/data/GeoLite2-ASN.mmdb".into()), Some("../ndr/rust/ndr-engine/data/GeoLite2-ASN.mmdb".into()), Some("ndr/rust/ndr-engine/data/GeoLite2-ASN.mmdb".into())]
+        candidates("GEOIP_ASN_DB", "GeoLite2-ASN.mmdb")
             .into_iter()
-            .flatten()
-            .filter(|p| p.exists())
             .find_map(|p| provigil_common::enrichment::AsnLookup::open(&p).ok())
     })
     .as_ref()
@@ -86,7 +86,8 @@ pub fn describe(ip: &str) -> Value {
     }
     json!({
         "country": g.as_ref().map(|g| g.country_name.clone()), "country_code": g.as_ref().map(|g| g.country_code.clone()),
-        "city": g.as_ref().and_then(|g| g.city.clone()), "asn": a.as_ref().map(|a| a.asn), "org": a.as_ref().map(|a| a.org.clone()),
+        "city": g.as_ref().and_then(|g| g.city.clone()), "lat": g.as_ref().and_then(|g| g.latitude), "lon": g.as_ref().and_then(|g| g.longitude),
+        "asn": a.as_ref().map(|a| a.asn), "org": a.as_ref().map(|a| a.org.clone()),
     })
 }
 
@@ -228,6 +229,16 @@ mod tests {
         assert_eq!(c[0]["attacks"][0], json!({ "tag": "Credential Access", "count": 6 }));
         assert_eq!(c[1]["code"], "US");
         assert_eq!(rollup(vec![Seen { ip: "45.1.1.1".into(), count: 1, tags: vec![] }], fake, 0).len(), 0);
+    }
+
+    /// The files the installers ship (siem-api.Dockerfile, build-msi.ps1) are in the repository and readable.
+    #[test]
+    fn the_shipped_files_place_a_public_address() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../ndr/rust/ndr-engine/data");
+        let g = GeoIpLookup::open(format!("{dir}/GeoLite2-City.mmdb")).unwrap().lookup("8.8.8.8").unwrap();
+        assert!(g.country_code == "US" && g.latitude.is_some() && g.longitude.is_some());
+        let a = provigil_common::enrichment::AsnLookup::open(format!("{dir}/GeoLite2-ASN.mmdb")).unwrap().lookup("8.8.8.8").unwrap();
+        assert_eq!(a.asn, 15169);
     }
 
     #[test]

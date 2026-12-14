@@ -65,6 +65,6 @@ pub async fn handle(
     issue_full_token(
         &state, &headers,
         &user.id, &user.username, &user.role, &user.tenant_id,
-        &user.permissions, &user.gmail, &user.secret_code, must_reset_password,
+        &user.permissions, &user.gmail, &user.secret_code, must_reset_password, None,
     ).await
 }

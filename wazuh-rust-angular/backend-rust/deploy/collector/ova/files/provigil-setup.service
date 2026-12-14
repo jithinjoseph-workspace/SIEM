@@ -1,14 +1,15 @@
 [Unit]
 Description=ProVigil collector first-boot setup
 After=systemd-user-sessions.service network.target
+# the login screen comes after this and only once the setup is done (its own condition)
 Before=getty@tty1.service
-Conflicts=getty@tty1.service
 ConditionPathExists=!/var/lib/provigil-setup/done
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/provigil-setup
-ExecStopPost=/bin/systemctl start getty@tty1.service
+# not waited for: the login screen itself waits until this service has ended
+ExecStopPost=/bin/systemctl --no-block start getty@tty1.service
 StandardInput=tty
 StandardOutput=tty
 TTYPath=/dev/tty1

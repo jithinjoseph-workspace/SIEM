@@ -282,6 +282,11 @@ pub async fn init_valkey() -> Result<(), String> {
     Ok(())
 }
 
+/// The session store's connection (None before `init_valkey`).
+pub(crate) fn valkey() -> Option<redis::aio::ConnectionManager> {
+    VALKEY.get().cloned()
+}
+
 /// Whether the session store answers (the platform health page).
 pub async fn valkey_ok() -> bool {
     let Some(cm) = VALKEY.get() else { return false };
@@ -451,7 +456,7 @@ fn percent_decode(s: &str) -> String {
 
 /// Token from `Authorization: Bearer`, the auth-service `ndr_token` cookie,
 /// or (WebSockets only) `?token=`.
-fn extract_token(req: &Request<Body>, allow_query: bool) -> Option<String> {
+pub(crate) fn extract_token(req: &Request<Body>, allow_query: bool) -> Option<String> {
     let h = req.headers();
     if let Some(t) = h
         .get(axum::http::header::AUTHORIZATION)

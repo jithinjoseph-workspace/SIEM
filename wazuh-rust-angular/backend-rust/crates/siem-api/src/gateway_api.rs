@@ -124,6 +124,14 @@ async fn deploy_report(State(state): State<AppState>, Json(v): Json<Value>) -> R
     }
 }
 
+/// An agent's version as the console compares it, `ProVigil v<version>` (provigil-db and the
+/// inventory write it so): a ProVigil agent's keepalive has the bare number.
+fn shown_version(v: &str) -> Option<String> {
+    let v = v.trim();
+    let bare = v.starts_with(|c: char| c.is_ascii_digit()) && !v.starts_with("4.");
+    (!v.is_empty()).then(|| if bare { format!("ProVigil v{v}") } else { v.to_string() })
+}
+
 /// `POST /internal/gateway/keepalives`: batched agent keepalive updates from `provigil-gateway`.
 async fn keepalives(State(state): State<AppState>, Json(v): Json<Value>) -> Response {
     let Some(items) = v["items"].as_array() else {
@@ -146,7 +154,7 @@ async fn keepalives(State(state): State<AppState>, Json(v): Json<Value>) -> Resp
         let enrolled_opt = state.enrolled.read().unwrap().get(agent_id).cloned();
         let tenant = crate::tenancy::tenant_of(&state.agent_tenants.read().unwrap(), agent_id);
         let ip = item["ip"].as_str().map(str::trim).filter(|s| !s.is_empty());
-        let version = item["version"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let version = item["version"].as_str().and_then(shown_version);
 
         let ag_clone = {
             let mut agents = state.agents.write().unwrap();
@@ -168,7 +176,7 @@ async fn keepalives(State(state): State<AppState>, Json(v): Json<Value>) -> Resp
                     name,
                     ip: ip.unwrap_or("any").to_string(),
                     os: if os_type.eq_ignore_ascii_case("windows") { "Windows".into() } else { "Linux".into() },
-                    version: version.unwrap_or("1.0.0").to_string(),
+                    version: version.clone().unwrap_or_else(|| "1.0.0".into()),
                     status: siem_core::AgentStatus::Active,
                     last_keepalive: now,
                     os_type,
@@ -181,8 +189,8 @@ async fn keepalives(State(state): State<AppState>, Json(v): Json<Value>) -> Resp
                     ag.ip = ip_val.to_string();
                 }
             }
-            if let Some(ver_val) = version {
-                ag.version = ver_val.to_string();
+            if let Some(v) = version {
+                ag.version = v;
             }
             ag.clone()
         };
@@ -237,6 +245,14 @@ pub fn serve(state: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keepalive_version_as_the_console_compares_it() {
+        assert_eq!(shown_version("0.1.0").as_deref(), Some("ProVigil v0.1.0"));
+        assert_eq!(shown_version(" ProVigil v0.2.0 ").as_deref(), Some("ProVigil v0.2.0"));
+        assert_eq!(shown_version("v4.14.7").as_deref(), Some("v4.14.7"));
+        assert_eq!(shown_version(" "), None);
+    }
 
     async fn call(app: &Router, path: &str, token: &str, body: Value) -> (u16, Value) {
         use tower::ServiceExt;

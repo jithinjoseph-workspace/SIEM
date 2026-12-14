@@ -45,7 +45,8 @@ pub fn get_client_ip(headers: &HeaderMap) -> String {
         .or_else(|| headers.get("X-Real-IP"))
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(',').next())
-        .map(|s| s.trim().to_string())
+        // an IPv4 address seen through an IPv6 socket
+        .map(|s| s.trim().trim_start_matches("::ffff:").to_string())
         .unwrap_or_else(|| "unknown".into())
 }
 
@@ -277,7 +278,7 @@ async fn sign_in(
     }
 
     issue_full_token(&state, &headers, &user.id, &user.username, &user.role, &user.tenant_id,
-                     &user.permissions, &user.gmail, &user.secret_code, must_reset_password).await
+                     &user.permissions, &user.gmail, &user.secret_code, must_reset_password, None).await
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -319,6 +320,8 @@ pub async fn issue_full_token(
     gmail:       &str,
     secret_code: &str,
     must_reset_password: bool,
+    // when a renewed token's user signed in; None = now
+    signed_in_at: Option<String>,
 ) -> axum::response::Response {
     // Role-based permissions
     let permissions: Vec<String> = if role == "super_admin" || role == "tenant_admin" {
@@ -376,10 +379,10 @@ pub async fn issue_full_token(
 
     // ── Register full session in Valkey ────────────────────────────────────
     let ip = get_client_ip(headers);
-    let device = parse_device_from_ua(
-        headers.get("User-Agent").and_then(|v| v.to_str().ok()).unwrap_or(""),
-    );
+    let user_agent: String = headers.get("User-Agent").and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(400).collect();
+    let device = parse_device_from_ua(&user_agent);
     let login_ts = chrono::Utc::now().timestamp().to_string();
+    let signed_in_at = signed_in_at.unwrap_or_else(|| login_ts.clone());
     {
         let mut conn = state.valkey.clone();
         let session_key    = format!("provigil:session:{}", jti);
@@ -392,6 +395,9 @@ pub async fn issue_full_token(
             ("ip",         ip.as_str()),
             ("device",     device.as_str()),
             ("login_time", login_ts.as_str()),
+            // shown on the Active Sessions page (siem-api sessions.rs)
+            ("signed_in_at", signed_in_at.as_str()),
+            ("user_agent", user_agent.as_str()),
         ]).await;
         let _: redis::RedisResult<bool> = conn.expire(&session_key, state.token_ttl).await;
         let _: redis::RedisResult<i64>  = conn.sadd(&user_set_key, &jti).await;

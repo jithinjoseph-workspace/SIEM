@@ -21,7 +21,26 @@ ETC=$R/etc/provigil-agent
 DONE=$R/var/lib/provigil-setup/done
 TITLE="ProVigil Collector setup"
 
-die() { echo "provigil-setup: $*" >&2; exit 1; }
+# the setup screen's answers and last error, kept in memory only for its next try
+AGAIN=$R/run/provigil-setup.again
+KEYS="ADMIN_PASSWORD COLLECTOR_NAME NET_MODE NET_ADDRESS NET_GATEWAY NET_DNS NTP_SERVERS MASTER_HOST DEPLOY_TOKEN CA_SHA256 SYSLOG_ALLOW SYSLOG_TLS PAIR_ROLE PAIR_VIP PAIR_PEER PAIR_SECRET"
+UNATTENDED=1
+
+die() { echo "provigil-setup: $*" >&2; [ "$UNATTENDED" = 1 ] || echo "$*" > "$AGAIN.error"; exit 1; }
+# The setup screen never ends on an error: it says why and opens again with the answers filled in.
+# Before the first setup there is no login to fall back to, so it can only be left after that.
+try_again() {
+  local code=$? why
+  [ $code != 0 ] || { rm -f "$AGAIN" "$AGAIN.error"; return 0; }
+  why=$(cat "$AGAIN.error" 2>/dev/null || echo "The setup was not finished."); rm -f "$AGAIN.error"
+  if [ -f "$DONE" ]; then
+    whiptail --title "$TITLE" --yes-button "Try again" --no-button Quit --yesno "$why" 14 74 || { rm -f "$AGAIN"; exit $code; }
+  else
+    whiptail --title "$TITLE" --msgbox "$why\n\nThe questions open again with your answers." 14 74 || sleep 2
+  fi
+  local k; for k in $KEYS; do printf '%s=%s\n' "$k" "${!k}"; done > "$AGAIN"
+  exec "$0"
+}
 log() { [ "$APPLY" = 1 ] && logger -t provigil-setup "$*" || true; echo "$*"; }
 
 # ---------------------------------------------------------------- checks (input is untrusted)
@@ -31,6 +50,14 @@ valid_net() { valid_ipv4 "$1" || valid_cidr "$1"; }
 valid_host() { [[ $1 =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]]; }
 valid_name() { [[ $1 =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; }
 list() { tr ',' ' ' <<<"$1" | xargs -n1 2>/dev/null || true; }
+read_answers() { # KEY=value lines only, never run as shell
+  local line k v
+  while IFS= read -r line || [ -n "$line" ]; do
+    k=${line%%=*} v=${line#*=} # `IFS==` would drop the '=' a token may end with
+    [[ " $KEYS " == *" $k "* ]] && printf -v "$k" '%s' "${v%$'\r'}"
+  done < "$1"
+  return 0
+}
 # the first network card (the appliance has one)
 first_nic() { local n; for n in /sys/class/net/*; do n=${n##*/}; [ "$n" = lo ] || { echo "$n"; return; }; done; echo eth0; }
 
@@ -61,8 +88,12 @@ check_answers() {
 # ---------------------------------------------------------------- the master's CA (pinned here)
 fetch_ca() {
   if [ -n "${CA_PEM_FILE:-}" ]; then cat "$CA_PEM_FILE"; return; fi
-  local chain; chain=$(openssl s_client -connect "$MASTER_HOST:8443" -servername "$MASTER_HOST" -showcerts </dev/null 2>/dev/null) \
-    || die "cannot reach $MASTER_HOST:8443 (outbound 8443 open? address right?)"
+  # three tries: just after the address is set the switch port or ARP may need a moment
+  local chain n=1
+  until chain=$(timeout 10 openssl s_client -connect "$MASTER_HOST:8443" -servername "$MASTER_HOST" -showcerts </dev/null 2>/dev/null); do
+    [ $n -lt 3 ] || die "cannot reach $MASTER_HOST:8443 (outbound 8443 open? address right?)"
+    n=$((n + 1)); sleep 2
+  done
   # the self-signed certificate of the chain is the install's CA; else the last one sent
   awk '/BEGIN CERT/{c++; on=1} on{print > ("/tmp/pv-ca-" c ".pem")} /END CERT/{on=0}' <<<"$chain"
   local pick="" f
@@ -81,33 +112,34 @@ ask() { whiptail --title "$TITLE" --inputbox "$1" 12 74 "${2:-}" 3>&1 1>&2 2>&3;
 ask_pw() { whiptail --title "$TITLE" --passwordbox "$1" 10 74 3>&1 1>&2 2>&3; }
 interactive() {
   whiptail --title "$TITLE" --msgbox "Welcome. This sets the admin password, the network, the ProVigil address and the deployment token (Console > Agent Deployment), and how computers and devices send their logs here.\n\nNothing is sent until you finish." 14 74
-  while :; do
+  while [ ${#ADMIN_PASSWORD} -lt 12 ]; do # kept from the last try
     ADMIN_PASSWORD=$(ask_pw "New password for the console user 'provigil' (at least 12 characters):")
     [ "$(ask_pw "The same password again:")" = "$ADMIN_PASSWORD" ] && [ ${#ADMIN_PASSWORD} -ge 12 ] && break
+    ADMIN_PASSWORD=''
     whiptail --title "$TITLE" --msgbox "The passwords differ or are shorter than 12 characters." 8 60
   done
-  COLLECTOR_NAME=$(ask "Collector name (shown in the console):" "$(hostname -s)")
+  COLLECTOR_NAME=$(ask "Collector name (shown in the console):" "${COLLECTOR_NAME:-$(hostname -s)}")
   # devices send syslog to this address: a DHCP address that changes stops their logs
   if whiptail --title "$TITLE" --yes-button Static --no-button DHCP --yesno "Network address (devices send their logs to it, so a fixed address is recommended):" 9 70; then
     NET_MODE=static
-    NET_ADDRESS=$(ask "Address with prefix (10.0.0.5/24):")
-    NET_GATEWAY=$(ask "Gateway:")
-    NET_DNS=$(ask "DNS servers (comma separated):")
+    NET_ADDRESS=$(ask "Address with prefix (10.0.0.5/24):" "$NET_ADDRESS")
+    NET_GATEWAY=$(ask "Gateway:" "$NET_GATEWAY")
+    NET_DNS=$(ask "DNS servers (comma separated):" "$NET_DNS")
   else
     NET_MODE=dhcp
     whiptail --title "$TITLE" --msgbox "DHCP: reserve this collector's address on the DHCP server, or devices and computers stop sending when it changes." 9 70
   fi
-  NTP_SERVERS=$(ask "Time servers (comma separated, empty = Ubuntu's):")
-  MASTER_HOST=$(ask "ProVigil address (host name or IP):")
-  DEPLOY_TOKEN=$(ask "Deployment token (Console > Agent Deployment):")
-  SYSLOG_ALLOW=$(ask "Who may send syslog: addresses or networks, comma separated (empty = any):")
+  NTP_SERVERS=$(ask "Time servers (comma separated, empty = Ubuntu's):" "$NTP_SERVERS")
+  MASTER_HOST=$(ask "ProVigil address (host name or IP):" "$MASTER_HOST")
+  DEPLOY_TOKEN=$(ask "Deployment token (Console > Agent Deployment):" "$DEPLOY_TOKEN")
+  SYSLOG_ALLOW=$(ask "Who may send syslog: addresses or networks, comma separated (empty = any):" "$SYSLOG_ALLOW")
   if whiptail --title "$TITLE" --yesno "Receive syslog over TLS on 6514 too (a certificate is made for this collector)?" 8 70; then SYSLOG_TLS=yes; else SYSLOG_TLS=no; fi
   PAIR_ROLE=$(whiptail --title "$TITLE" --menu "High availability pair (two collectors share one address):" 13 70 3 \
     none "One collector" primary "First of a pair" backup "Second of a pair" 3>&1 1>&2 2>&3)
   if [ "$PAIR_ROLE" != none ]; then
-    PAIR_VIP=$(ask "Shared address the devices send to, with prefix (10.0.0.10/24):")
-    PAIR_PEER=$(ask "The partner collector's own address:")
-    PAIR_SECRET=$(ask "Pair secret: 8 letters or digits, the same on both:")
+    PAIR_VIP=$(ask "Shared address the devices send to, with prefix (10.0.0.10/24):" "$PAIR_VIP")
+    PAIR_PEER=$(ask "The partner collector's own address:" "$PAIR_PEER")
+    PAIR_SECRET=$(ask "Pair secret: 8 letters or digits, the same on both:" "$PAIR_SECRET")
   fi
 }
 
@@ -124,6 +156,20 @@ write_network() {
       "$nic" "$NET_ADDRESS" "$NET_GATEWAY" "$dns" > "$f"
   fi
   chmod 600 "$f"
+  # .local names answered on this card (netplan has no setting for it)
+  mkdir -p "$R/etc/systemd/network/10-netplan-$nic.network.d"
+  printf '[Network]\nMulticastDNS=resolve\n' > "$R/etc/systemd/network/10-netplan-$nic.network.d/provigil.conf"
+  chmod -R u=rwX,go=rX "$R/etc/systemd/network"
+}
+# The address the admin gave is in use before the server is asked: a site may have no DHCP.
+start_network() {
+  [ "$APPLY" = 1 ] || return 0
+  netplan apply || die "the network settings could not be applied"
+  local w=0
+  while [ -z "$(ip -4 route show default)" ] || [ -z "$(ip -4 -o addr show scope global)" ]; do
+    [ $w -lt 30 ] || die "no network address after 30 s ($([ "$NET_MODE" = dhcp ] && echo "no DHCP server answered: choose Static" || echo "is the network cable or adapter connected?"))"
+    sleep 1; w=$((w + 1))
+  done
 }
 
 write_time() {
@@ -216,12 +262,14 @@ EOF
   chmod 600 "$ka"
 }
 
+# the agent's last enrollment error, from its log (it does not write to the journal)
+agent_reason() { grep -o 'Enrollment failed error=.*' | tail -n 1 | sed 's/^Enrollment failed error=//; s/ url=.*//'; }
+
 apply() {
   [ "$APPLY" = 1 ] || return 0
   echo "provigil:$ADMIN_PASSWORD" | chpasswd && passwd -u provigil >/dev/null
   hostnamectl set-hostname "$COLLECTOR_NAME"
   systemd-machine-id-setup >/dev/null 2>&1 || true
-  netplan apply
   systemctl restart chrony nftables
   if [ "$PAIR_ROLE" = none ]; then systemctl disable --now keepalived 2>/dev/null || true
   else systemctl enable keepalived && systemctl restart keepalived; fi
@@ -229,8 +277,12 @@ apply() {
   systemctl restart provigil-agent
   local w=0
   while [ ! -f /opt/provigil-agent/data/agent-identity.json ] && [ $w -lt 90 ]; do sleep 2; w=$((w + 2)); done
-  [ -f /opt/provigil-agent/data/agent-identity.json ] \
-    || die "the collector did not enroll with $MASTER_HOST within 90 s (outbound 8443/8089 open? token valid?): $(journalctl -u provigil-agent -n 3 --no-pager 2>/dev/null | tr '\n' ' ')"
+  [ -f /opt/provigil-agent/data/agent-identity.json ] && return 0
+  local why; why=$(agent_reason < /opt/provigil-agent/logs/provigil-agent.log 2>/dev/null || true)
+  case $why in
+    *"(401)"*|*"(403)"*) die "ProVigil refused the deployment token (mistyped, expired or already used). Make a new one in Console > Agent Deployment. Its answer: $why" ;;
+    *) die "the collector did not enroll with $MASTER_HOST within 90 s (outbound 8443 and 8089 open?). ${why:+Last error: $why}" ;;
+  esac
 }
 
 # ---------------------------------------------------------------- main
@@ -239,33 +291,32 @@ ADMIN_PASSWORD='' COLLECTOR_NAME='' NET_MODE=dhcp NET_ADDRESS='' NET_GATEWAY='' 
 CA_SHA256='' SYSLOG_ALLOW='' SYSLOG_TLS=no PAIR_ROLE=none PAIR_VIP='' PAIR_PEER='' PAIR_SECRET=''
 if [ "${1:-}" = --answers ]; then
   [ -f "${2:-}" ] || die "--answers needs a file"
-  # KEY=value lines only, never run as shell
-  while IFS='=' read -r k v; do
-    case $k in
-      ADMIN_PASSWORD|COLLECTOR_NAME|NET_MODE|NET_ADDRESS|NET_GATEWAY|NET_DNS|NTP_SERVERS|MASTER_HOST|DEPLOY_TOKEN|CA_SHA256|SYSLOG_ALLOW|SYSLOG_TLS|PAIR_ROLE|PAIR_VIP|PAIR_PEER|PAIR_SECRET)
-        printf -v "$k" '%s' "${v%$'\r'}" ;;
-    esac
-  done < "$2"
+  read_answers "$2"
   [ -n "$CA_SHA256" ] || die "CA_SHA256 is required unattended (Console > Agent Deployment shows it)"
-  UNATTENDED=1
 else
-  interactive
   UNATTENDED=0
+  mkdir -p "$R/run"
+  if [ -f "$AGAIN" ]; then read_answers "$AGAIN"; rm -f "$AGAIN"; fi
+  trap try_again EXIT
+  interactive
 fi
 check_answers
+[ "$UNATTENDED" = 1 ] || { clear; echo "Connecting to $MASTER_HOST ..."; }
 
 mkdir -p "$ETC" "$(dirname "$DONE")"
+write_network
+start_network
 ca=$(fetch_ca)
 fp=$(fingerprint <<<"$ca")
 want=$(tr -d ': ' <<<"$CA_SHA256" | tr 'a-f' 'A-F')
 if [ "$UNATTENDED" = 1 ]; then
   [ "$fp" = "$want" ] || die "the master's CA fingerprint $fp is not the expected $want"
 else
-  whiptail --title "$TITLE" --yesno "ProVigil at $MASTER_HOST presented this CA:\n\n$fp\n\nIt must match the fingerprint in Console > Agent Deployment. Trust it?" 14 78 || die "CA not trusted; nothing changed"
+  whiptail --title "$TITLE" --yesno "ProVigil at $MASTER_HOST presented this CA:\n\n$fp\n\nIt must match the fingerprint in Console > Agent Deployment. Trust it?" 14 78 || die "CA not trusted: only the network settings were changed"
 fi
 printf '%s\n' "$ca" > "$ETC/ca.pem"; chmod 644 "$ETC/ca.pem"
 
-write_network
+[ "$UNATTENDED" = 1 ] || { clear; echo "Saving the settings and connecting the collector (up to 2 minutes) ..."; }
 write_time
 write_tls
 write_agent

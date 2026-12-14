@@ -13,14 +13,14 @@
   top: 1.5rem;
   right: 2rem;
   z-index: 9999;
-  background: rgba(16, 185, 129, 0.95);
+  background: rgba(168, 85, 247, 0.95);
   color: #ffffff;
   padding: 0.85rem 1.25rem;
   border-radius: 8px;
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4), 0 0 15px rgba(16, 185, 129, 0.4);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4), 0 0 15px rgba(168, 85, 247, 0.4);
   font-weight: 500;
   font-size: 0.9rem;
   animation: slideInToast 0.3s cubic-bezier(0.16, 1, 0.3, 1);
@@ -194,8 +194,8 @@
 }
 
 .kpi-card.highlight-glow {
-  border-color: rgba(16, 185, 129, 0.3);
-  box-shadow: inset 0 0 20px rgba(16, 185, 129, 0.08);
+  border-color: rgba(168, 85, 247, 0.3);
+  box-shadow: inset 0 0 20px rgba(168, 85, 247, 0.08);
 }
 
 .kpi-header {
@@ -553,8 +553,8 @@
 }
 
 .panel-badge-emerald {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  background: rgba(168, 85, 247, 0.15);
+  color: #a855f7;
   padding: 0.25rem 0.65rem;
   border-radius: 12px;
   font-size: 0.775rem;
@@ -584,8 +584,8 @@
 }
 
 .stage-step.milestone-observed {
-  border-color: rgba(16, 185, 129, 0.4);
-  background: rgba(16, 185, 129, 0.05);
+  border-color: rgba(168, 85, 247, 0.4);
+  background: rgba(168, 85, 247, 0.05);
 }
 
 .stage-step.milestone-current {
@@ -624,7 +624,7 @@
 }
 
 .milestone-observed .stage-bubble {
-  background: #10b981;
+  background: #a855f7;
   color: #ffffff;
 }
 
@@ -830,8 +830,8 @@
 }
 
 .action-card.executed {
-  border-color: rgba(16, 185, 129, 0.3);
-  background: rgba(16, 185, 129, 0.04);
+  border-color: rgba(168, 85, 247, 0.3);
+  background: rgba(168, 85, 247, 0.04);
 }
 
 .action-top {
@@ -848,9 +848,9 @@
 }
 
 .reduction-badge {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.3);
   padding: 0.2rem 0.55rem;
   border-radius: 6px;
   font-size: 0.75rem;
@@ -885,7 +885,7 @@
 }
 
 .status-executed {
-  color: #34d399;
+  color: #c084fc;
   font-size: 0.8rem;
   font-weight: 600;
   display: inline-flex;
@@ -1080,8 +1080,8 @@
 }
 
 .reduction-pill {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
   font-weight: 700;
@@ -1333,7 +1333,7 @@
 .text-crimson { color: #f43f5e; }
 .text-orange { color: #f97316; }
 .text-purple { color: #a855f7; }
-.text-emerald { color: #10b981; }
+.text-emerald { color: #a855f7; }
 .text-amber { color: #f59e0b; }
 .text-slate { color: #64748b; }
 .font-bold { font-weight: 700; }
@@ -1515,8 +1515,8 @@
 }
 
 .step-milestone.step-done .step-dot {
-  background: #10b981;
-  border-color: #10b981;
+  background: #a855f7;
+  border-color: #a855f7;
   color: #020617;
 }
 
@@ -1530,8 +1530,8 @@
 .sim-result-card {
   margin-top: 1rem;
   padding: 1rem;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.08);
+  border: 1px solid rgba(168, 85, 247, 0.3);
   border-radius: 8px;
   animation: fadeIn 0.3s ease-out;
 }
@@ -1591,13 +1591,13 @@
 }
 
 .btn-apply {
-  background: linear-gradient(135deg, #10b981, #059669) !important;
+  background: linear-gradient(135deg, #a855f7, #059669) !important;
   color: #ffffff !important;
 }
 
 .btn-apply:hover {
   background: linear-gradient(135deg, #059669, #047857) !important;
-  box-shadow: 0 0 15px rgba(16, 185, 129, 0.4) !important;
+  box-shadow: 0 0 15px rgba(168, 85, 247, 0.4) !important;
 }
 
 @keyframes fadeIn {
@@ -1626,10 +1626,10 @@
 }
 
 .badge-scenario.live {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.2);
 }
 
 .badge-scenario.simulated {
@@ -1676,8 +1676,8 @@
   max-width: 780px !important;
   width: 95% !important;
   background: #090d16 !important;
-  border: 1px solid rgba(16, 185, 129, 0.3) !important;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 30px rgba(16, 185, 129, 0.15) !important;
+  border: 1px solid rgba(168, 85, 247, 0.3) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), 0 0 30px rgba(168, 85, 247, 0.15) !important;
 }
 
 .log-modal-header {
@@ -1698,7 +1698,7 @@
 }
 .dot-red { background: #ef4444; }
 .dot-yellow { background: #f59e0b; }
-.dot-green { background: #10b981; }
+.dot-green { background: #a855f7; }
 
 .log-meta-grid {
   display: grid;
@@ -1780,7 +1780,7 @@
 .terminal-status {
   font-size: 0.65rem;
   font-weight: 700;
-  color: #34d399;
+  color: #c084fc;
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -1790,8 +1790,8 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 8px #10b981;
+  background: #a855f7;
+  box-shadow: 0 0 8px #a855f7;
   animation: pulseDot 1.5s infinite;
 }
 
@@ -1940,9 +1940,9 @@
 }
 
 .mini-scenario-tag.live {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.3);
 }
 
 

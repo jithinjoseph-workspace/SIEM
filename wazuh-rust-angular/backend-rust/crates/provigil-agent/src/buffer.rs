@@ -9,8 +9,9 @@
 //! manager unreachable, or a burst), events go to files of [`SEG_LINES`] lines instead of being
 //! dropped, and new ones follow them there while any are left, so the order is kept; the oldest
 //! file comes back into memory as the queue empties, and files left by a previous run are sent
-//! after a restart. Only past the spool's size limit is anything dropped (its oldest file), and
-//! the state events then measure the spool, not the memory queue.
+//! after a restart. While the manager does not answer (`hold_on_disk`) everything waits there, so a
+//! sudden power-off loses nothing either. Only past the spool's size limit is anything dropped
+//! (its oldest file), and the state events then measure the spool, not the memory queue.
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -54,6 +55,11 @@ struct Seg {
     /// when its newest event was written (seconds)
     at: u64,
     gz: bool,
+}
+
+/// Waits until a file is on the disk itself, not only in the system's memory.
+fn sync_file(path: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().append(true).open(path)?.sync_data()
 }
 
 /// Events on disk, oldest file first, kept at most `keep_secs` and `max_bytes`.
@@ -112,7 +118,8 @@ impl Spool {
         let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         let packed = enc.write_all(&text).and_then(|_| enc.finish());
         if let Ok(b) = packed {
-            if std::fs::write(&gz_path, &b).is_ok() {
+            // on the disk itself before the plain file goes: a power cut must not take both
+            if std::fs::write(&gz_path, &b).and_then(|_| sync_file(&gz_path)).is_ok() {
                 let _ = std::fs::remove_file(&seg.path);
                 seg.path = gz_path;
                 seg.bytes = b.len() as u64;
@@ -226,6 +233,8 @@ struct Inner {
     pushed: u64,
     /// Events of the last batch taken, until the sender says how it went (`batch_done`).
     sending: u64,
+    /// The manager did not answer the last batch: events wait on disk, not in memory.
+    offline: bool,
 }
 
 pub struct EventBuffer {
@@ -269,6 +278,7 @@ impl EventBuffer {
                 spool: None,
                 pushed: 0,
                 sending: 0,
+                offline: false,
             }),
             max_size,
             limits: Mutex::new(limits),
@@ -322,6 +332,37 @@ impl EventBuffer {
         n
     }
 
+    /// The manager did not answer: what is in memory goes to disk, and new events follow it there,
+    /// until `back_online`. Without a spool they stay in memory.
+    pub fn hold_on_disk(&self) {
+        let held = {
+            let mut q = self.inner.lock().unwrap();
+            q.offline = q.spool.is_some();
+            q.offline
+        };
+        if held {
+            self.persist();
+        }
+    }
+
+    pub fn back_online(&self) {
+        self.inner.lock().unwrap().offline = false;
+    }
+
+    /// Whether the events wait on disk; the newest file is then put on the disk itself, so a power
+    /// cut takes at most what came since the last try to reach the manager.
+    pub fn is_held(&self) -> bool {
+        let (offline, newest) = {
+            let q = self.inner.lock().unwrap();
+            (q.offline, q.spool.as_ref().and_then(|s| s.segs.back()).map(|s| s.path.clone()))
+        };
+        if let (true, Some(path)) = (offline, newest) {
+            // compressed or sent meanwhile: nothing to do
+            let _ = sync_file(&path);
+        }
+        offline
+    }
+
     /// Events dropped: counted and logged once a minute.
     fn count_dropped(q: &mut Inner, n: u64) {
         q.dropped += n;
@@ -346,8 +387,10 @@ impl EventBuffer {
         true
     }
 
-    /// Brings the oldest spool files into memory while the queue has room for them.
+    /// Brings the oldest spool files into memory while the queue has room for them; one file at a
+    /// time until a batch is delivered again, so a failed try rewrites little.
     fn refill(q: &mut Inner, cap: usize) {
+        let cap = if q.offline { 1 } else { cap };
         while q.spool.as_ref().is_some_and(|s| !s.is_empty()) {
             let next = q.spool.as_ref().and_then(|s| s.segs.front()).map_or(0, |s| s.lines as usize);
             if !q.queue.is_empty() && q.queue.len() + next > cap {
@@ -785,6 +828,26 @@ mod tests {
         let b = limited(10, 1000).with_spool(dir.path(), 100_000_000, DEFAULT_KEEP_SECS);
         assert_eq!(drain_all(&b), (0..25).map(|n| format!("e{n}")).collect::<Vec<_>>(), "all of it, in order, after the restart");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "sent: deleted from the computer");
+    }
+
+    #[test]
+    fn an_outage_then_a_power_cut_loses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = EventBuffer::new(50_000).with_spool(dir.path(), 100_000_000, DEFAULT_KEEP_SECS);
+        for n in 0..5 {
+            b.push(ev(n));
+        }
+        let batch = b.drain_batch(3);
+        b.prepend_batch(batch);
+        b.hold_on_disk();
+        b.batch_done();
+        for n in 5..8 {
+            b.push(ev(n));
+        }
+        assert_eq!((b.len(), b.spooled()), (0, 8), "all on disk, the new ones too");
+        std::mem::forget(b); // the power goes: nothing is written at the end
+        let b = EventBuffer::new(50_000).with_spool(dir.path(), 100_000_000, DEFAULT_KEEP_SECS);
+        assert_eq!(drain_all(&b), (0..8).map(|n| format!("e{n}")).collect::<Vec<_>>());
     }
 
     #[test]

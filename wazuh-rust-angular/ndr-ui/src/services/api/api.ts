@@ -1071,16 +1071,16 @@ export class Api {
     return this.http.get(`${this.baseUrl}/admin/active-sessions`);
   }
 
+  saveSiteLocation(site: { name: string; lat: number; lon: number }): Observable<any> {
+    return this.http.put(`${this.baseUrl}/admin/site-location`, site);
+  }
+
   forceLogoutUser(username: string): Observable<any> {
     return this.http.delete(`${this.baseUrl}/admin/sessions/${encodeURIComponent(username)}`);
   }
 
-  forceLogoutDevice(username: string, ip: string, device: string): Observable<any> {
-    return this.http.delete(`${this.baseUrl}/admin/sessions/${encodeURIComponent(username)}/device`, { body: { ip, device } });
-  }
-
-  geoLookup(ips: string[]): Observable<any> {
-    return this.http.post(`${this.baseUrl}/geo-lookup`, { ips });
+  forceLogoutSession(username: string, jti: string): Observable<any> {
+    return this.http.delete(`${this.baseUrl}/admin/sessions/${encodeURIComponent(username)}/device`, { body: { jti } });
   }
 
   // ── Honeypots ──────────────────────────────────────────────────────────────

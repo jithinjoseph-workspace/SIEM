@@ -77,16 +77,16 @@
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(168, 85, 247, 0.08);
+  border: 1px solid rgba(168, 85, 247, 0.35);
   padding: 0.3rem 0.75rem;
   border-radius: 9999px;
   font-size: 0.75rem;
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.12);
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.12);
 }
 
 .engine-status-text {
-  color: #10b981;
+  color: #a855f7;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -104,8 +104,8 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background-color: #10b981;
-  box-shadow: 0 0 8px #10b981;
+  background-color: #a855f7;
+  box-shadow: 0 0 8px #a855f7;
   animation: pulse-live 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   flex-shrink: 0;
 }
@@ -250,9 +250,9 @@
 }
 
 .success-banner {
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(16, 185, 129, 0.3);
-  color: #34d399;
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  color: #c084fc;
 }
 
 .error-banner {
@@ -828,9 +828,9 @@
 }
 
 .score-dial.tier-low {
-  border-color: #10b981;
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.08);
+  border-color: #a855f7;
+  color: #a855f7;
+  background: rgba(168, 85, 247, 0.08);
 }
 
 .score-details {
@@ -963,12 +963,12 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.08);
+  border: 1px solid rgba(168, 85, 247, 0.3);
   padding: 0.3rem 0.75rem;
   border-radius: 6px;
   font-size: 0.78rem;
-  color: #34d399;
+  color: #c084fc;
   font-weight: 600;
 }
 
@@ -1061,8 +1061,8 @@
 }
 
 .status-indicator.active {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
 }
 
 .multiplier-tag {
@@ -1079,8 +1079,8 @@
 }
 
 .multiplier-tag.suppressed {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
 }
 
 .score-badge-cell {
@@ -1185,9 +1185,9 @@
 }
 
 .tier-low {
-  background: rgba(16, 185, 129, 0.25);
-  color: #10b981;
-  border: 1px solid rgba(16, 185, 129, 0.5);
+  background: rgba(168, 85, 247, 0.25);
+  color: #a855f7;
+  border: 1px solid rgba(168, 85, 247, 0.5);
 }
 
 /* ───────────────────────────────────────────────────────────

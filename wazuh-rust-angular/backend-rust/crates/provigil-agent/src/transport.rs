@@ -890,17 +890,30 @@ impl AgentTransport {
             return Ok(0);
         }
 
+        // after a failure the events stay on disk until the manager answers a small question: taken
+        // out for each try, they would be lost if the computer lost power meanwhile
+        if self.buffer.is_held() {
+            let (m, link, grpc) = self.link(false);
+            let r = link.config().await;
+            self.done(m, grpc, &r).await;
+            if let Err(Fail::Down(e)) = r {
+                return Err(e);
+            }
+        }
+
         let limit = self.batch.load(Ordering::SeqCst);
-        let batch = self.buffer.next_batch(limit).await;
-        let count = batch.len();
+        let mut held = Held { buffer: &self.buffer, batch: self.buffer.next_batch(limit).await };
+        let count = held.batch.len();
         if count == 0 {
             return Ok(0);
         }
 
         let (m, link, grpc) = self.link(false);
-        let r = link.events(&batch).await;
+        let r = link.events(&held.batch).await;
+        let batch = std::mem::take(&mut held.batch);
         let result = match &r {
             Ok(()) => {
+                self.buffer.back_online();
                 debug!(count = count, "Successfully transmitted event batch to manager");
                 self.sent.fetch_add(count as u64, Ordering::SeqCst);
                 self.batch.store((limit * 2).min(BATCH), Ordering::SeqCst);
@@ -925,6 +938,7 @@ impl AgentTransport {
             Err(Fail::Down(e)) => {
                 error!(error = %e, "Network transmission error; events preserved in offline buffer");
                 self.buffer.prepend_batch(batch);
+                self.buffer.hold_on_disk();
                 Err(e.clone())
             }
             Err(e) => {
@@ -937,6 +951,21 @@ impl AgentTransport {
         // after the re-queue: a switch sends these events to the next manager
         self.done(m, grpc, &r).await;
         result
+    }
+}
+
+/// The batch being sent: put back when the sending is cut off (the agent stops meanwhile).
+struct Held<'a> {
+    buffer: &'a EventBuffer,
+    batch: Vec<Value>,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        if !self.batch.is_empty() {
+            self.buffer.prepend_batch(std::mem::take(&mut self.batch));
+            self.buffer.batch_done();
+        }
     }
 }
 

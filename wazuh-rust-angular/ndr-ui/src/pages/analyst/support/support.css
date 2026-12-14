@@ -6,11 +6,11 @@
   --sup-card: #0d1322;
   --sup-inset: #080d18;
   --sup-row: #121a2d;
-  --sup-border: rgba(16, 185, 129, 0.28);
-  --sup-border-hover: rgba(52, 211, 153, 0.62);
-  --sup-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 20px rgba(16, 185, 129, 0.08);
+  --sup-border: rgba(168, 85, 247, 0.28);
+  --sup-border-hover: rgba(232, 121, 249, 0.62);
+  --sup-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 20px rgba(168, 85, 247, 0.08);
   --sup-accent: #059669;
-  --sup-accent-hover: #10b981;
-  --sup-accent-bright: #34d399;
-  --sup-accent-soft: rgba(16, 185, 129, 0.18);
+  --sup-accent-hover: #a855f7;
+  --sup-accent-bright: #c084fc;
+  --sup-accent-soft: rgba(168, 85, 247, 0.18);
 }

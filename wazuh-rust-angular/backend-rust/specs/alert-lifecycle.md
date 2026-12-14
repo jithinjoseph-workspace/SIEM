@@ -111,6 +111,8 @@ Problems, from the live data of tenant acm:
 - **L-13 The work queue is level 7+.** The SIEM console's alert list asks the server for level 7
   and up (the level that opens an incident) and filters live alerts the same way; "All levels"
   shows the rest, which stay stored and searchable (issue 1).
+  Changed 2026-12-13 (owner): the list opens at level 5 and up, so single failed logins show, with
+  buttons for 5+, 7+ and all levels. Incidents still open at level 7.
 - **L-14 Simulations never count.** One check, `is_simulation` (the attack simulator's `simulation`
   and Red Swarm's `redswarm_simulation` groups), keeps simulated alerts out of everything with a
   real effect: `deliver` only shows them live (never stored, scored, grouped, acted on or mailed),

@@ -13,6 +13,9 @@ apt-get -y install --no-install-recommends nftables keepalived chrony unattended
 apt-get -y purge gcc g++ make gdb 2>/dev/null || true
 apt-get -y purge snapd apport 2>/dev/null || true
 rm -rf /snap /var/snap /var/lib/snapd
+# mdadm makes every boot load the RAID drivers, whose speed test stops the boot for minutes when
+# the hypervisor is busy; the one virtual disk uses no RAID
+apt-get -y purge mdadm btrfs-progs 2>/dev/null || true
 apt-get -y autoremove --purge
 apt-get clean
 
@@ -25,6 +28,17 @@ install -m 0644 $F/provigil-setup.service /etc/systemd/system/provigil-setup.ser
 install -m 0750 $F/provigil-setup /usr/local/sbin/provigil-setup
 install -m 0750 $F/provigil-support /usr/local/sbin/provigil-support
 systemctl enable provigil-agent.service provigil-setup.service
+# the login screen waits for the first setup by a condition: `Conflicts=` in the setup service
+# also removed it on every later boot
+install -d -m 0755 /etc/systemd/system/getty@tty1.service.d
+printf '[Unit]\nConditionPathExists=/var/lib/provigil-setup/done\n' > /etc/systemd/system/getty@tty1.service.d/10-provigil.conf
+# Ubuntu 24.04 has no pam_lastlog.so any more but still names it: a false alert at every login
+sed -i '/pam_lastlog\.so/d' /etc/pam.d/login
+# .local names (multicast DNS): how a collector finds its server again when the server's address
+# changed and the site has no DNS name for it; asked only, never answered (provigil-setup turns
+# it on for the network card)
+install -d -m 0755 /etc/systemd/resolved.conf.d
+printf '[Resolve]\nMulticastDNS=resolve\nLLMNR=no\n' > /etc/systemd/resolved.conf.d/10-provigil.conf
 
 # firewall
 install -m 0644 $F/nftables.conf /etc/nftables.conf
@@ -60,6 +74,17 @@ systemctl mask ctrl-alt-del.target
 # build's password-less sudo goes in the shutdown command)
 echo 'provigil ALL=(ALL) ALL' > /etc/sudoers.d/90-provigil && chmod 0440 /etc/sudoers.d/90-provigil
 passwd -l provigil
+
+# the boot files without the RAID drivers; the build stops if they are still loaded at boot
+update-initramfs -u -k all
+for i in /boot/initrd.img-*; do
+  rm -rf /tmp/ird && unmkinitramfs "$i" /tmp/ird
+  conf=$(dirname "$(find /tmp/ird -path '*conf/initramfs.conf')")
+  [ -f "$conf/initramfs.conf" ] || { echo "$i could not be read" >&2; exit 1; }
+  # no such file when nothing is forced to load
+  if [ -f "$conf/modules" ] && grep -E '^(raid|linear|multipath|btrfs)' "$conf/modules"; then echo "$i still loads RAID drivers at boot" >&2; exit 1; fi
+done
+rm -rf /tmp/ird
 
 # make each copy of the image unique on first boot
 rm -f /etc/ssh/ssh_host_*

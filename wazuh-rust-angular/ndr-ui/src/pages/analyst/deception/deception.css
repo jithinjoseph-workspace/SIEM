@@ -31,14 +31,14 @@ lucide-angular svg {
   top: 1.5rem;
   right: 2rem;
   z-index: 9999;
-  background: rgba(16, 185, 129, 0.95);
+  background: rgba(168, 85, 247, 0.95);
   color: #ffffff;
   padding: 0.85rem 1.25rem;
   border-radius: 8px;
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4), 0 0 15px rgba(16, 185, 129, 0.4);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4), 0 0 15px rgba(168, 85, 247, 0.4);
   font-weight: 500;
   font-size: 0.9rem;
   animation: slideInToast 0.3s cubic-bezier(0.16, 1, 0.3, 1);
@@ -216,8 +216,8 @@ lucide-angular svg {
 }
 
 .kpi-card.highlight-glow {
-  border-color: rgba(16, 185, 129, 0.3);
-  box-shadow: inset 0 0 20px rgba(16, 185, 129, 0.08);
+  border-color: rgba(168, 85, 247, 0.3);
+  box-shadow: inset 0 0 20px rgba(168, 85, 247, 0.08);
 }
 
 .kpi-header {
@@ -520,9 +520,9 @@ lucide-angular svg {
 }
 
 .reduction-badge {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.3);
   padding: 0.2rem 0.55rem;
   border-radius: 6px;
   font-size: 0.725rem;
@@ -642,9 +642,9 @@ lucide-angular svg {
 }
 
 .status-armed {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.3);
 }
 
 .status-triggered {
@@ -994,7 +994,7 @@ textarea.form-input {
 .text-cyan { color: #06b6d4; }
 .text-crimson { color: #f43f5e; }
 .text-purple { color: #a855f7; }
-.text-emerald { color: #10b981; }
+.text-emerald { color: #a855f7; }
 .text-amber { color: #f59e0b; }
 .text-slate { color: #64748b; }
 .font-bold { font-weight: 700; }
@@ -1032,8 +1032,8 @@ textarea.form-input {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.3);
   border-radius: 9999px;
   padding: 0.35rem 0.85rem;
   font-size: 0.8rem;
@@ -1044,8 +1044,8 @@ textarea.form-input {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 10px #10b981;
+  background: #a855f7;
+  box-shadow: 0 0 10px #a855f7;
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
@@ -1233,8 +1233,8 @@ textarea.form-input {
 
 /* Host Ground-Truth CLI Verification Box */
 .verify-cmd-box {
-  background: rgba(16, 185, 129, 0.06);
-  border: 1px solid rgba(16, 185, 129, 0.25);
+  background: rgba(168, 85, 247, 0.06);
+  border: 1px solid rgba(168, 85, 247, 0.25);
   border-radius: 8px;
   padding: 0.65rem 0.75rem;
   margin: 0.35rem 0;
@@ -1269,10 +1269,10 @@ textarea.form-input {
   margin: 0;
   padding: 0.45rem 0.6rem;
   background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(168, 85, 247, 0.15);
   border-radius: 5px;
   font-size: 0.72rem;
-  color: #6ee7b7;
+  color: #f0abfc;
   overflow-x: auto;
   overflow-y: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -1363,13 +1363,13 @@ textarea.form-input {
 
 /* Button & Utility Helpers */
 .btn-evidence {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border-color: rgba(168, 85, 247, 0.35);
 }
 
 .btn-evidence:hover {
-  background: rgba(16, 185, 129, 0.25);
+  background: rgba(168, 85, 247, 0.25);
   color: #ffffff;
 }
 

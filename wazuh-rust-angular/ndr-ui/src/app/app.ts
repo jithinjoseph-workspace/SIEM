@@ -55,6 +55,9 @@ export class App implements OnInit {
         this.showShell = !isLoginPage && this.auth.isLoggedIn();
         if (isLoginPage) {
           this.auth.stopSessionPoll();
+        } else if (this.showShell) {
+          // also after a fresh sign-in, which does not reload the page
+          this.auth.startSessionPoll();
         }
       }
     });

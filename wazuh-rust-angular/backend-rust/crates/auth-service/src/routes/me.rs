@@ -46,6 +46,10 @@ pub async fn handle(
     }
     // Sliding TTL — refresh session on each /me call so active users never expire mid-session.
     let _: redis::RedisResult<bool> = conn.expire(&session_key, state.token_ttl).await;
+    // When and from where the console was last open (Active Sessions page). A key of its own:
+    // writing into the session hash could bring back one that was signed out this moment.
+    let seen = format!("{} {}", chrono::Utc::now().timestamp(), super::login::get_client_ip(&headers));
+    let _: redis::RedisResult<()> = conn.set_ex(format!("provigil:session_seen:{}", claims.jti), seen, state.token_ttl as _).await;
 
     // Re-fetch live user data — catches role changes, disables, etc.
     let user = match state.db.get_user(&claims.sub, &claims.tenant_id).await {

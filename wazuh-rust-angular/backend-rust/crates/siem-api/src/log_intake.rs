@@ -453,10 +453,13 @@ pub(crate) fn analyse_records(state: &AppState, tenant: &str, source_id: &str, n
 ///
 /// Answers only once the events are with the engine and stored: an error (the engine or
 /// ClickHouse not taking them) makes the gateway refuse the batch, and the collector keeps it on
-/// disk and sends it again (Windows events already handed over are then recognised as duplicates).
+/// disk and sends it again (events already handed over are then recognised as duplicates).
 pub(crate) async fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: &str, name: &str, events: &[Value]) -> Result<usize, String> {
     let mut datagrams = Vec::new();
     let mut keys = Vec::new();
+    let before = LAST_LINES.lock().unwrap().get(agent_id).cloned().unwrap_or_default();
+    let mut line_keys = std::collections::HashSet::new();
+    let mut again = false;
     let mut lines: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
     for e in events.iter().take(MAX_DOCS) {
         let msg = e["message"].as_str().unwrap_or_default();
@@ -481,6 +484,13 @@ pub(crate) async fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: 
                 }
             }
             Some("forwarded_syslog") => {
+                if let Some(k) = line_key(e) {
+                    if before.contains(&k) {
+                        again = true;
+                        continue;
+                    }
+                    line_keys.insert(k);
+                }
                 // the agent's word: only a real address is kept
                 let peer = e["peer"].as_str().filter(|p| p.parse::<std::net::IpAddr>().is_ok()).unwrap_or("collector");
                 let host = syslog_host(msg).and_then(host_name);
@@ -509,8 +519,28 @@ pub(crate) async fn analyse_forwarded(state: &AppState, tenant: &str, agent_id: 
             return Err("ClickHouse did not take the syslog lines".into());
         }
         crate::keep_events(state, stored.iter().cloned());
+        // a batch holding repeats may be followed by the rest of them: both are remembered then
+        if again {
+            line_keys.extend(before.iter());
+        }
+        LAST_LINES.lock().unwrap().insert(agent_id.to_string(), std::sync::Arc::new(line_keys));
     }
     Ok(n + stored.len())
+}
+
+/// The syslog lines of each collector's last stored batch. A collector whose answer got lost (a
+/// network drop) sends that batch again next: its lines are known here and not stored twice.
+// shortcut: in memory, so a batch repeated across a restart of this server is stored twice; move to
+// the cluster's shared store with `delivered`
+static LAST_LINES: Mutex<std::collections::BTreeMap<String, std::sync::Arc<std::collections::HashSet<u64>>>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// What tells a collected line apart: when the collector received it, from whom, and its text;
+/// `None` without a time (equal lines could then not be told apart).
+fn line_key(e: &Value) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (e["timestamp"].as_str()?, e["peer"].as_str(), e["message"].as_str()).hash(&mut h);
+    Some(h.finish())
 }
 
 /// A collected Windows event as the rule engine's message, labelled `[<collector>] (<computer>)`

@@ -407,9 +407,9 @@ export class SiemService {
     );
   }
 
-  /** Checks the packages the agents reported against the CVE feed again (all agents of the tenant without an id). */
-  triggerVulnScan(agentId?: string): Observable<any> {
-    return this.http.post(`${this.apiUrl}/api/v1/vulnerabilities`, agentId ? { agent_id: agentId } : {});
+  /** Checks the packages the agents reported against the CVE feed again (all agents of the tenant without ids). */
+  triggerVulnScan(agentIds?: string[]): Observable<any> {
+    return this.http.post(`${this.apiUrl}/api/v1/vulnerabilities`, agentIds ? { agent_ids: agentIds } : {});
   }
 
   /** Each agent's re-scan state: queued, scanning, done, failed or waiting (unix seconds `at`). */

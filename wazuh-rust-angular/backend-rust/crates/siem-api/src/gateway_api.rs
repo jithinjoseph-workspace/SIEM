@@ -308,6 +308,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn syslog_lines_sent_again_are_stored_once() {
+        let state = crate::test_state::state().await;
+        let ev = |n: u32| json!({ "event_type": "forwarded_syslog", "timestamp": format!("2026-12-14T06:55:48.{n:09}Z"), "peer": "10.1.2.3", "message": "<34>Dec 14 10:00:00 web1 app: the same text" });
+        let batch = |r: std::ops::Range<u32>| json!({ "agent_id": "044", "tenant_id": "acme", "name": "col01", "events": r.map(ev).collect::<Vec<_>>() });
+        assert_eq!(take_forwarded(state.clone(), batch(0..10)).await, Ok(10), "equal texts at other times are all kept");
+        assert_eq!(take_forwarded(state.clone(), batch(0..10)).await, Ok(0), "its answer was lost");
+        // cut differently the second time: the rest of the repeats, then new lines
+        assert_eq!(take_forwarded(state.clone(), batch(10..20)).await, Ok(10));
+        assert_eq!(take_forwarded(state.clone(), batch(15..25)).await, Ok(5));
+        assert_eq!(take_forwarded(state.clone(), batch(12..15)).await, Ok(0));
+        assert_eq!(take_forwarded(state, batch(25..30)).await, Ok(5));
+    }
+
+    #[tokio::test]
     async fn collector_events() {
         let state = crate::test_state::state().await;
         let app = app(state.clone(), "secret".into());

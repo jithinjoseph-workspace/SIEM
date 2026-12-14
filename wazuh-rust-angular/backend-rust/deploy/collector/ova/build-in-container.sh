@@ -27,6 +27,9 @@ PACKER_LOG=0 packer build -color=false \
   -var iso_url="$rel/$iso" -var iso_checksum="file:$rel/SHA256SUMS" collector.pkr.hcl
 
 o=output/provigil-collector-$ver
+# not a Packer post-processor: its helper waits idle through the whole build and quits when the PC is
+# too busy to answer for 10 s, which failed a finished build (0.1.4)
+./make-images.sh "$o/provigil-collector-$ver.qcow2" "$ver"
 cp "$o"/provigil-collector-"$ver".{ova,vhdx,qcow2} /out/
 grep -v "\.raw$" "$o"/SHA256SUMS > /out/SHA256SUMS
 echo "BUILD DONE"; ls -la /out

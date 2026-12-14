@@ -446,217 +446,32 @@
 
   </main>
 
-  <!-- Alert Inspection Modal -->
-  <div class="modal-backdrop" *ngIf="selectedAlert()" (click)="closeAlertDetails()">
-    <div class="modal-card card" (click)="$event.stopPropagation()">
-      <div class="modal-header">
-        <div class="modal-title-area">
-          <span [class]="'badge ' + getLevelBadgeClass(selectedAlert()!.rule.level)">
-            LEVEL {{ selectedAlert()!.rule.level }}
-          </span>
-          <h3>Rule #{{ selectedAlert()!.rule.id }}: {{ selectedAlert()!.rule.description }}</h3>
-          <a *ngIf="selectedAlert()!.data?.['incident'] as inc" [routerLink]="['/cases', inc.id]" class="text-xs mono text-cyan">Incident {{ inc.number }} · {{ inc.status }}</a>
-        </div>
-        <button class="close-btn" (click)="closeAlertDetails()">✕</button>
-      </div>
-
-      <div class="modal-body">
-        <div class="detail-grid">
-          <div class="detail-col">
-            <span class="text-muted text-xs">AGENT NAME / IP</span>
-            <div class="text-main font-semibold">{{ selectedAlert()!.agent.name }} ({{ selectedAlert()!.agent.ip }})</div>
-          </div>
-          <div class="detail-col">
-            <span class="text-muted text-xs">LOG LOCATION</span>
-            <div class="mono text-cyan">{{ selectedAlert()!.location }}</div>
-          </div>
-          <div class="detail-col">
-            <span class="text-muted text-xs">TIMESTAMP</span>
-            <div class="mono text-main">{{ selectedAlert()!.timestamp | date:'medium' }}</div>
-          </div>
-          <div class="detail-col">
-            <span class="text-muted text-xs">MITRE ATT&CK</span>
-            <div class="badge-mitre" *ngIf="selectedAlert()!.rule.mitre">
-              {{ selectedAlert()!.rule.mitre?.id }} - {{ selectedAlert()!.rule.mitre?.technique }}
-            </div>
-            <div *ngIf="!selectedAlert()!.rule.mitre" class="text-dim">None</div>
-          </div>
-        </div>
-
-        <div class="section-title mt-4">Decoded Telemetry Fields</div>
-        <div class="decoded-chips">
-          <div class="chip" *ngIf="selectedAlert()!.decoded.src_ip">
-            <span class="chip-key">SRC IP:</span>
-            <span class="chip-val">{{ selectedAlert()!.decoded.src_ip }}</span>
-          </div>
-          <div class="chip" *ngIf="selectedAlert()!.decoded.user">
-            <span class="chip-key">USER:</span>
-            <span class="chip-val">{{ selectedAlert()!.decoded.user }}</span>
-          </div>
-          <div class="chip" *ngIf="selectedAlert()!.decoded.file_path">
-            <span class="chip-key">FILE:</span>
-            <span class="chip-val">{{ selectedAlert()!.decoded.file_path }}</span>
-          </div>
-          <div class="chip">
-            <span class="chip-key">DECODER:</span>
-            <span class="chip-val">{{ selectedAlert()!.decoded.decoder_name }}</span>
-          </div>
-        </div>
-
-        <!-- 1-Click Endpoint Active Response Remediation -->
-        <div class="active-response-actions mt-3 p-3 bg-dark-card border rounded flex flex-col gap-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs text-muted font-bold tracking-wider">ENDPOINT ACTIVE RESPONSE REMEDIATION:</span>
-            <span class="text-xs text-emerald mono" *ngIf="activeResponseStatus()">{{ activeResponseStatus() }}</span>
-          </div>
-          <div class="flex gap-2 flex-wrap items-center">
-            <button class="btn btn-danger btn-xs" *ngIf="selectedAlert()!.decoded.src_ip" (click)="executeActiveResponse('block_ip', selectedAlert()!.decoded.src_ip!, selectedAlert()!.agent.id)">
-              Block IP in Firewall (netsh)
-            </button>
-            <button class="btn btn-warning btn-xs" *ngIf="selectedAlert()!.decoded.file_path" (click)="executeActiveResponse('quarantine_file', selectedAlert()!.decoded.file_path!, selectedAlert()!.agent.id, { path: selectedAlert()!.decoded.file_path })">
-              Quarantine File
-            </button>
-            <button class="btn btn-outline btn-xs" *ngIf="selectedAlert()!.decoded.file_path" title="Scan with the YARA rules; a match becomes an alert" (click)="executeActiveResponse('yara_scan', selectedAlert()!.decoded.file_path!, selectedAlert()!.agent.id, { path: selectedAlert()!.decoded.file_path })">
-              YARA Scan File
-            </button>
-            <ng-container *ngIf="alertProcess(selectedAlert()!) as proc">
-              <button class="btn btn-outline btn-xs" [title]="proc.image" (click)="executeActiveResponse('kill_process', '' + proc.pid, selectedAlert()!.agent.id, { pid: proc.pid, image: proc.image })">
-                Terminate {{ processName(proc.image) }} (PID {{ proc.pid }})
-              </button>
-              <button class="btn btn-outline btn-xs" *ngIf="proc.image" [title]="proc.image" (click)="executeActiveResponse('quarantine_file', proc.image, selectedAlert()!.agent.id, { path: proc.image })">
-                Quarantine {{ processName(proc.image) }}
-              </button>
-              <button class="btn btn-outline btn-xs" *ngIf="proc.image" [title]="'YARA scan ' + proc.image" (click)="executeActiveResponse('yara_scan', proc.image, selectedAlert()!.agent.id, { path: proc.image })">
-                YARA Scan {{ processName(proc.image) }}
-              </button>
-            </ng-container>
-          </div>
-        </div>
-
-        <!-- Process tree (EDR): from the agent's Sysmon events around the alert -->
-        <ng-container *ngIf="alertProcessGuid(selectedAlert()!)">
-          <div class="section-title mt-4">Process Tree</div>
-          <div class="text-xs text-dim" *ngIf="processTreeState() === 'loading'">Reading the agent's Sysmon events…</div>
-          <div class="text-xs text-rose" *ngIf="processTreeState() === 'error'">The agent's events cannot be read right now.</div>
-          <div class="text-xs text-dim" *ngIf="processTreeState() === 'not-found'">This process started more than 7 days before the alert (or Sysmon did not record its start), so what started it is not known.{{ (processTree()?.length ?? 0) > 1 ? ' What it started is shown below.' : '' }}</div>
-          <div class="process-tree mono text-xs" *ngIf="processTree()?.length">
-            <div *ngFor="let n of processTree()" class="pt-row" [style.padding-left.px]="8 + n.depth * 16"
-                 [class.pt-focal]="n.role === 'focal'" [class.pt-unknown]="!n.known">
-              <div class="pt-line" (click)="expandedProcess.set(expandedProcess() === n.guid ? null : n.guid)">
-                <span class="text-dim">{{ n.depth ? '└─' : '' }}</span>
-                <b [title]="n.image">{{ processName(n.image) }}</b>
-                <span class="text-dim" *ngIf="n.pid">PID {{ n.pid }}</span>
-                <span class="text-dim" *ngIf="n.user">{{ n.user }}</span>
-                <span class="text-dim" *ngIf="n.started">{{ n.started | date:'d MMM HH:mm:ss' }}</span>
-                <span class="text-dim" *ngIf="n.ended">ended {{ n.ended | date:'HH:mm:ss' }}</span>
-                <span class="text-dim" *ngIf="!n.known">(started earlier)</span>
-                <span *ngFor="let k of activityKinds(n)" class="pt-chip">{{ k[0] }} {{ k[1] }}</span>
-              </div>
-              <div class="pt-cmd text-dim" [title]="n.command_line">{{ n.command_line }}</div>
-              <div *ngIf="expandedProcess() === n.guid" class="pt-detail">
-                <div *ngIf="n.image">Image: {{ n.image }}</div>
-                <div *ngIf="n.hashes">Hashes: {{ n.hashes }}</div>
-                <div *ngFor="let a of n.activity?.samples">{{ a.ts | date:'HH:mm:ss' }} · {{ a.kind }} · {{ a.detail }}</div>
-                <div class="flex gap-2 mt-1" *ngIf="n.pid && !n.ended && n.known">
-                  <button class="btn btn-outline btn-xs" (click)="executeActiveResponse('kill_process', '' + n.pid, selectedAlert()!.agent.id, { pid: n.pid, image: n.image })">Terminate PID {{ n.pid }}</button>
-                  <button class="btn btn-outline btn-xs" (click)="executeActiveResponse('quarantine_file', n.image, selectedAlert()!.agent.id, { path: n.image })">Quarantine {{ processName(n.image) }}</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </ng-container>
-
-        <div class="section-title mt-4">Raw Log Payload</div>
-        <pre class="raw-log-box mono">{{ selectedAlert()!.full_log }}</pre>
-
-        <!-- AI SOC Threat Analysis Box -->
-        <div class="ai-analysis-container mt-4">
-          <div class="ai-box-header">
-            <div class="flex items-center gap-2">
-              <span class="ai-icon font-mono text-cyan">[AI]</span>
-              <span class="ai-title font-bold">Groq AI Threat Triage & Incident Analysis</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <select class="ai-select" [ngModel]="selectedAiModel()" (ngModelChange)="selectedAiModel.set($event)">
-                <option *ngFor="let m of aiAvailableModels" [value]="m">{{ m }}</option>
-              </select>
-              <button class="btn btn-ai btn-sm" [disabled]="isAnalyzingAi()" (click)="triggerAiAnalyzeForAlert(selectedAlert()!)">
-                <span class="spinner" *ngIf="isAnalyzingAi()"></span>
-                {{ isAnalyzingAi() ? 'Analyzing with Groq...' : 'Run AI Analysis' }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Loading State -->
-          <div *ngIf="isAnalyzingAi()" class="ai-loading-box mt-3">
-            <div class="ai-pulse-bar"></div>
-            <div class="text-xs text-cyan mono mt-2">Groq AI is evaluating event payload, MITRE ATT&CK tactics, and compiling remediation playbooks...</div>
-          </div>
-
-          <!-- Error State -->
-          <div *ngIf="aiAnalysisError()" class="ai-error-box mt-2">
-            Error: {{ aiAnalysisError() }}
-          </div>
-
-          <!-- Analysis Results -->
-          <div *ngIf="currentAiAnalysis() as ai" class="ai-result-card mt-3">
-            <div class="ai-top-row">
-              <div class="ai-classification-badge" [class.badge-crit]="ai.severity === 'critical' || ai.severity === 'high'" [class.badge-med]="ai.severity === 'medium'" [class.badge-low]="ai.severity === 'low' || ai.severity === 'info'">
-                {{ ai.classification | uppercase }} ({{ ai.confidence_score }}% CONFIDENCE)
-              </div>
-              <div class="mono text-xs text-muted">Model: {{ ai.model_used }}</div>
-            </div>
-
-            <div class="ai-summary-text mt-2">{{ ai.summary }}</div>
-
-            <!-- MITRE & Impact Grid -->
-            <div class="ai-meta-grid mt-3">
-              <div class="ai-meta-item" *ngIf="ai.mitre_attack as mitre">
-                <span class="ai-meta-label">MITRE ATT&CK</span>
-                <span class="badge-mitre">{{ mitre.technique_id }} : {{ mitre.technique_name }} ({{ mitre.tactic }})</span>
-              </div>
-              <div class="ai-meta-item">
-                <span class="ai-meta-label">HOST / ASSET IMPACT</span>
-                <span class="text-xs text-white">{{ ai.impact }}</span>
-              </div>
-            </div>
-
-            <!-- Indicators -->
-            <div class="mt-3" *ngIf="ai.indicators.length">
-              <span class="ai-meta-label">KEY INDICATORS & OBSERVATIONS</span>
-              <ul class="ai-indicator-list">
-                <li *ngFor="let ind of ai.indicators">{{ ind }}</li>
-              </ul>
-            </div>
-
-            <!-- Remediation Playbook -->
-            <div class="mt-3" *ngIf="ai.remediation_commands.length">
-              <span class="ai-meta-label">AUTOMATED REMEDIATION PLAYBOOK (POWERSHELL)</span>
-              <div *ngFor="let cmd of ai.remediation_commands; let i = index" class="ai-cmd-box">
-                <code class="mono text-xs text-cyan">{{ cmd }}</code>
-                <button class="copy-cmd-btn" (click)="copyCommand(cmd, i)">
-                  {{ copiedCmdIndex() === i ? '✓ Copied' : 'Copy' }}
-                </button>
-              </div>
-            </div>
-
-            <!-- Deep Technical Explanation -->
-            <div class="mt-3">
-              <span class="ai-meta-label">IN-DEPTH TECHNICAL EXPLANATION</span>
-              <p class="ai-explanation-text">{{ ai.explanation }}</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="section-title mt-4">Raw JSON Alert Payload</div>
-        <pre class="raw-json-box mono">{{ selectedAlert() | json }}</pre>
-      </div>
-
-      <div class="modal-footer">
-        <button class="btn btn-outline" (click)="closeAlertDetails()">Dismiss</button>
-      </div>
-    </div>
-  </div>
+  <!-- Alert Causality & Incident Investigation Modal (Lazy-loaded on alert click) -->
+  @defer (when selectedAlert()) {
+    @if (selectedAlert(); as alert) {
+      <app-alert-causality-modal
+        [alert]="alert"
+        [processTree]="processTree()"
+        [processTreeState]="processTreeState()"
+        [chainAlerts]="processAlerts()"
+        [agent]="alertAgent()"
+        [allAlerts]="alerts()"
+        [activeResponseStatus]="activeResponseStatus()"
+        [isAnalyzingAi]="isAnalyzingAi()"
+        [currentAiAnalysis]="currentAiAnalysis()"
+        [aiAnalysisError]="aiAnalysisError()"
+        [selectedAiModel]="selectedAiModel()"
+        [aiAvailableModels]="aiAvailableModels"
+        [copiedCmdIndex]="copiedCmdIndex()"
+        (close)="closeAlertDetails()"
+        (selectAlert)="openAlertDetails($event)"
+        (activeResponse)="executeActiveResponse($event.action, $event.target, $event.agentId, $event.extra || {})"
+        (runAiAnalysis)="triggerAiAnalyzeForAlert($event)"
+        (aiModelChange)="selectedAiModel.set($event)"
+        (copyCmd)="copyCommand($event.cmd, $event.index)"
+      />
+    }
+  }
 
   <!-- Raw Telemetry Event Details Modal -->
   <div class="modal-backdrop" *ngIf="selectedRawEvent()" (click)="closeRawEventDetails()">

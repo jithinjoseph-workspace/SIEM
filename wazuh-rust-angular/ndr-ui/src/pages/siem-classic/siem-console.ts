@@ -9,6 +9,7 @@ import { SiemService } from './core/services/siem.service';
 import { SiemService as TenantSiemService } from '../../services/siem/siem.service';
 import { Agent, Alert, RawEvent, Rule, SiemStats, AiAnalysisResponse, AiAnalysisRequest, AiChatMessage, ProcessNode } from './core/models/siem.models';
 import { CyberThreatGlobeComponent } from './components/cyber-threat-globe/cyber-threat-globe.component';
+import { AlertCausalityModalComponent } from './components/alert-causality-modal/alert-causality-modal';
 
 /** The console's own tabs; agents, MITRE, vulnerabilities, compliance, FIM, logtest,
  *  active response and parsers are their own pages (the analyst menu). */
@@ -23,7 +24,7 @@ export const CONSOLE_TAB_PATHS: Record<string, string> = {
 @Component({
   selector: 'app-siem-console',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, CyberThreatGlobeComponent],
+  imports: [CommonModule, FormsModule, RouterLink, CyberThreatGlobeComponent, AlertCausalityModalComponent],
   templateUrl: './siem-console.html',
   styleUrls: ['./siem-console.css']
 })
@@ -291,6 +292,8 @@ export class SiemConsole implements OnInit, OnDestroy {
   /** The alert's process tree (EDR): null = none for this alert (not a Sysmon process event). */
   processTree = signal<ProcessNode[] | null>(null);
   processTreeState = signal<'idle' | 'loading' | 'error' | 'not-found'>('idle');
+  /** The alerts raised on any process of the tree. */
+  processAlerts = signal<Alert[]>([]);
   expandedProcess = signal<string | null>(null);
 
   /** The Sysmon process the alert is about (its event's ProcessGuid, or the source process's). */
@@ -303,6 +306,7 @@ export class SiemConsole implements OnInit, OnDestroy {
 
   loadProcessTree(alert: Alert) {
     this.processTree.set(null);
+    this.processAlerts.set([]);
     this.expandedProcess.set(null);
     const guid = this.alertProcessGuid(alert);
     if (!guid) { this.processTreeState.set('idle'); return; }
@@ -315,12 +319,16 @@ export class SiemConsole implements OnInit, OnDestroy {
         const own = ed.processGuid ? { image: ed.image, pid: ed.processId } : { image: ed.sourceImage, pid: ed.sourceProcessId };
         const nodes = (r.nodes ?? []).map(n => n.role === 'focal' && !n.image && typeof own.image === 'string'
           ? { ...n, image: own.image.replace(/\\\\/g, '\\'), pid: n.pid ?? (Number(own.pid) || null) } : n);
+        this.processAlerts.set(r.alerts ?? []);
         this.processTree.set(nodes);
         this.processTreeState.set(r.found ? 'idle' : 'not-found');
       },
-      error: () => this.processTreeState.set('error'),
+      error: () => { if (this.selectedAlert()?.id === alert.id) this.processTreeState.set('error'); },
     });
   }
+
+  /** The endpoint of the open alert, from the agent list: whether it is online, its system. */
+  alertAgent = computed(() => this.agents().find(a => a.id === this.selectedAlert()?.agent.id) ?? null);
 
   processName(path: string): string {
     return (path || '').split('\\').pop() || path || '(unknown)';

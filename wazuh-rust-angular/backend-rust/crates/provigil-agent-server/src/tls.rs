@@ -69,9 +69,52 @@ pub fn hosts(extra: &[String]) -> Vec<String> {
     hosts
 }
 
+/// An adapter that exists only inside this machine: VirtualBox, VMware and Hyper-V host
+/// networks, Docker, the Windows hotspot. All but two kinds have a locally made MAC address.
+fn virtual_adapter(name: &str, mac: [u8; 6]) -> bool {
+    name.starts_with("vEthernet") || mac[0] & 2 != 0 || mac.starts_with(&[0x00, 0x50, 0x56, 0xC0])
+}
+
+/// [`hosts`] without the addresses no other computer reaches: those of virtual adapters, of
+/// adapters that are off, and 169.254.x.x. The address this machine uses to reach others always stays (a server that is
+/// itself a VM or a cloud machine has such an adapter).
+pub fn reachable_hosts(extra: &[String]) -> Vec<String> {
+    // no packet is sent: connecting a UDP socket only picks the route
+    let main = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect("8.8.8.8:53").and_then(|_| s.local_addr())).ok().map(|a| a.ip());
+    let mut all = hosts(extra);
+    let Some(main) = main else { return all };
+    let adapters = sysinfo::Networks::new_with_refreshed_list();
+    let inner: Vec<std::net::IpAddr> = local_ip_address::list_afinet_netifas()
+        .into_iter()
+        .flatten()
+        // an adapter that is off is not in `adapters`
+        .filter(|(name, _)| !adapters.iter().any(|(n, a)| n == name && !virtual_adapter(n, a.mac_address().0)))
+        .map(|(_, ip)| ip)
+        .collect();
+    all.retain(|h| match h.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip == main || !(inner.contains(&ip) || matches!(ip, std::net::IpAddr::V4(v) if v.is_link_local())),
+        Err(_) => true,
+    });
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_adapters_are_not_sent_to_agents() {
+        assert!(virtual_adapter("vEthernet (WSL (Hyper-V firewall))", [0x00, 0x15, 0x5D, 1, 2, 3]));
+        assert!(virtual_adapter("Ethernet 2", [0x0A, 0x00, 0x27, 0, 0, 5]), "VirtualBox");
+        assert!(virtual_adapter("docker0", [0x02, 0x42, 0, 0, 0, 1]));
+        assert!(virtual_adapter("Ethernet 3", [0x00, 0x50, 0x56, 0xC0, 0, 1]), "VMware host network");
+        assert!(!virtual_adapter("Ethernet0", [0x00, 0x50, 0x56, 0x9A, 0, 1]), "a server that is a VMware VM");
+        assert!(!virtual_adapter("Wi-Fi", [0xF4, 0x28, 0x9D, 1, 2, 3]));
+        let (all, sent) = (hosts(&[]), reachable_hosts(&[]));
+        println!("{all:?}\n{sent:?}");
+        assert!(sent.iter().all(|h| all.contains(h) && !h.starts_with("169.254.")));
+        assert_eq!(all.iter().filter(|h| h.parse::<std::net::IpAddr>().is_err()).count(), sent.iter().filter(|h| h.parse::<std::net::IpAddr>().is_err()).count(), "every name stays");
+    }
 
     #[test]
     fn ca_read_only_and_hosts() {

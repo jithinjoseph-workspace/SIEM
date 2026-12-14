@@ -5,6 +5,7 @@
 #
 #   packer init collector.pkr.hcl
 #   packer build -var agent_binary=/path/to/provigil-agent -var version=1.0.0 collector.pkr.hcl
+#   ./make-images.sh output/provigil-collector-1.0.0/provigil-collector-1.0.0.qcow2 1.0.0
 #
 # Needs a Linux build host with QEMU/KVM, qemu-img and tar.
 
@@ -113,9 +114,5 @@ build {
     execute_command = "echo '${var.build_password}' | sudo -S -E bash '{{ .Path }}'"
     environment_vars = ["PROVIGIL_VERSION=${var.version}"]
     script          = "provision.sh"
-  }
-
-  post-processor "shell-local" {
-    inline = ["./make-images.sh output/provigil-collector-${var.version}/provigil-collector-${var.version}.qcow2 ${var.version}"]
   }
 }

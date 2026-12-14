@@ -48,6 +48,7 @@ export interface Alert {
 /** One process of an alert's process tree (GET /api/v1/agents/:id/process-tree). */
 export interface ProcessNode {
   guid: string;
+  parent_guid?: string;
   pid: number | null;
   image: string;
   command_line: string;

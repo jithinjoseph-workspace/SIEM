@@ -655,7 +655,7 @@ pub async fn store(agent_id: &str, items: &[Value]) {
 /// (the table's name in a delta event, its provigil-db table, the columns).
 type Table = (&'static str, &'static str, &'static str);
 
-const OS: Table = ("os", "sys_osinfo", "scan_id, scan_time, hostname, architecture, os_name, os_version, os_major, os_minor, os_patch, os_build, os_platform, sysname, release, os_display_version, version, checksum, reference");
+const OS: Table = ("os", "sys_osinfo", "scan_id, scan_time, hostname, architecture, os_name, os_version, os_major, os_minor, os_patch, os_build, os_platform, sysname, release, os_display_version, version, checksum, reference, os_codename");
 const HARDWARE: Table = ("hardware", "sys_hwinfo", "scan_id, scan_time, board_serial, cpu_name, cpu_cores, cpu_mhz, ram_total, ram_free, ram_usage, checksum");
 const PACKAGES: Table = ("packages", "sys_programs", "scan_id, scan_time, format, name, size, vendor, install_time, version, architecture, location, description, checksum, item_id");
 const HOTFIXES: Table = ("hotfixes", "sys_hotfixes", "scan_id, scan_time, hotfix, checksum");
@@ -689,7 +689,10 @@ fn row_ck(item: &Value, ck: String) -> String {
 fn os_row(scan_id: i64, scan_time: &str, os: &Value) -> String {
     let vals: Vec<String> = OS_FIELDS.iter().map(|k| lit(&text(os, k))).collect();
     let ck = checksum(&OS_FIELDS.iter().map(|k| os[*k].as_str().unwrap_or("")).collect::<Vec<_>>());
-    format!("({scan_id}, {scan_time}, {}, {}, {}, '')", vals.join(", "), lit(&text(os, "os_version")), lit(&row_ck(os, ck)))
+    // a Linux agent sends the codename ("noble") as its display version; the vulnerability scanner
+    // finds Ubuntu and Debian packages by it
+    let codename = if text(os, "sysname") == "Linux" { lit(&text(os, "os_display_version")) } else { "NULL".into() };
+    format!("({scan_id}, {scan_time}, {}, {}, {}, '', {codename})", vals.join(", "), lit(&text(os, "os_version")), lit(&row_ck(os, ck)))
 }
 
 fn hardware_row(scan_id: i64, scan_time: &str, hw: &Value) -> String {
@@ -1980,7 +1983,7 @@ mod tests {
             "os_major": "24",
             "os_minor": "04",
             "os_build": "6.8.0-45-generic",
-            "os_display_version": "Noble Numbat",
+            "os_display_version": "noble",
             "os_platform": "ubuntu",
             "sysname": "Linux",
             "release": "6.8.0-45-generic"
@@ -2045,7 +2048,7 @@ mod tests {
         let ev = json!({ "event_type": "system_inventory", "os_info": os, "hotfixes": hotfixes });
         store_inventory(&db, id, &ev, &inv).await;
 
-        assert_eq!(db.rows(id, "SELECT os_name, os_platform FROM sys_osinfo").await, [json!({ "os_name": "Ubuntu", "os_platform": "ubuntu" })]);
+        assert_eq!(db.rows(id, "SELECT os_name, os_platform, os_codename FROM sys_osinfo").await, [json!({ "os_name": "Ubuntu", "os_platform": "ubuntu", "os_codename": "noble" })]);
         assert_eq!(db.rows(id, "SELECT name, format, architecture FROM sys_programs").await, [json!({ "name": "openssl", "format": "deb", "architecture": "amd64" })]);
         assert_eq!(db.rows(id, "SELECT name, mac FROM sys_netiface").await, [json!({ "name": "eth0", "mac": "00:50:56:01:02:03" })]);
         assert_eq!(db.rows(id, "SELECT process, local_port FROM sys_ports").await, [json!({ "process": "sshd", "local_port": 22 })]);

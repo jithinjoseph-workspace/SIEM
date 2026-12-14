@@ -1,6 +1,6 @@
 //! Process tree of a Windows alert (EDR step 3): the alert's process, the processes that
 //! started it and the ones it started, each with what it did (network, files, registry,
-//! DNS, ...). Built from the Sysmon events ClickHouse already keeps for the agent
+//! DNS, ...) and the alerts raised on it. Built from the Sysmon events ClickHouse already keeps for the agent
 //! (`siem_events` of the caller's tenant), around the alert's time: nothing new is stored.
 //!
 //! `GET /api/v1/agents/:id/process-tree?guid=<Sysmon ProcessGuid>&at=<alert time, ms>`
@@ -30,6 +30,7 @@ const MAX_ANCESTORS: usize = 32;
 const MAX_DESCENDANTS: usize = 300;
 const MAX_ACTIVITY: u64 = 5_000;
 const SAMPLES_PER_NODE: usize = 25;
+const MAX_ALERTS: u64 = 100;
 
 /// The agent's Sysmon events in the window, with their event data (`d`). The text search is
 /// only a cheap first filter: other events can contain the channel's name (a logged script).
@@ -61,6 +62,7 @@ pub struct Start {
     pub parent_pid: String,
     pub parent_image: String,
     pub parent_command_line: String,
+    pub parent_user: String,
 }
 
 #[derive(clickhouse::Row, Deserialize, Clone, Debug)]
@@ -126,7 +128,7 @@ pub fn assemble(focal: &str, starts: &[Start], ends: &HashMap<String, u64>) -> V
     if let Some(o) = oldest.filter(|o| !o.parent_guid.is_empty() && !o.parent_image.is_empty() && !seen.contains(o.parent_guid.as_str())) {
         out.push(json!({
             "guid": o.parent_guid, "parent_guid": "", "pid": o.parent_pid.parse::<u64>().ok(),
-            "image": undouble(&o.parent_image), "command_line": undouble(&o.parent_command_line), "user": "",
+            "image": undouble(&o.parent_image), "command_line": undouble(&o.parent_command_line), "user": undouble(&o.parent_user),
             "hashes": "", "started": null, "ended": ends.get(&o.parent_guid), "role": "ancestor", "depth": 0, "known": false,
         }));
     }
@@ -182,8 +184,8 @@ pub fn attach_activity(nodes: &mut [Value], activity: &[Activity]) {
 /// The columns of a [`Start`] read from the Sysmon events.
 fn start_columns() -> String {
     format!(
-        "timestamp AS ts, {EVENT_ID} AS event_id, {} AS guid, {} AS parent_guid, {} AS pid, {} AS image, {} AS command_line, {} AS user, {} AS hashes, {} AS parent_pid, {} AS parent_image, {} AS parent_command_line",
-        ed("processGuid"), ed("parentProcessGuid"), ed("processId"), ed("image"), ed("commandLine"), ed("user"), ed("hashes"), ed("parentProcessId"), ed("parentImage"), ed("parentCommandLine"),
+        "timestamp AS ts, {EVENT_ID} AS event_id, {} AS guid, {} AS parent_guid, {} AS pid, {} AS image, {} AS command_line, {} AS user, {} AS hashes, {} AS parent_pid, {} AS parent_image, {} AS parent_command_line, {} AS parent_user",
+        ed("processGuid"), ed("parentProcessGuid"), ed("processId"), ed("image"), ed("commandLine"), ed("user"), ed("hashes"), ed("parentProcessId"), ed("parentImage"), ed("parentCommandLine"), ed("parentUser"),
     )
 }
 
@@ -253,8 +255,21 @@ pub async fn get(State(state): State<AppState>, Extension(ctx): Extension<AuthCt
         Vec::new()
     });
     attach_activity(&mut nodes, &activity);
+    // the alerts raised on any process of the tree, the highest first
+    let of = |k: &str| format!("JSONExtractString(alert_json, 'data', 'win', 'eventdata', '{k}')");
+    let alerts_sql = format!(
+        "SELECT ?fields FROM siem_alerts WHERE timestamp >= ? AND timestamp <= ? AND agent_id = ? AND location = 'EventChannel' \
+         AND (has(?, {}) OR has(?, {})) ORDER BY rule_level DESC, timestamp DESC LIMIT ?",
+        of("processGuid"), of("sourceProcessGuid"),
+    );
+    let rows = client.query(&alerts_sql).bind(from).bind(to).bind(&agent_id).bind(&guids).bind(&guids).bind(MAX_ALERTS).fetch_all::<crate::db::ClickHouseAlertRow>().await.unwrap_or_else(|e| {
+        tracing::warn!("process alerts of agent {agent_id}: {e}");
+        Vec::new()
+    });
+    let mut alerts: Vec<siem_core::Alert> = rows.into_iter().map(|r| crate::tenancy::tag_alert(r.to_alert(), &ctx.scope())).collect();
+    crate::incidents::attach(&state, &ctx.scope(), &mut alerts).await;
     let found = nodes.iter().any(|n| n["role"] == "focal" && n["known"] == true);
-    Json(json!({ "agent_id": agent_id, "guid": guid, "from": from, "to": to, "found": found, "processes": starts.len(), "nodes": nodes })).into_response()
+    Json(json!({ "agent_id": agent_id, "guid": guid, "from": from, "to": to, "found": found, "processes": starts.len(), "nodes": nodes, "alerts": alerts })).into_response()
 }
 
 #[cfg(test)]
@@ -262,7 +277,7 @@ mod tests {
     use super::*;
 
     fn start(ts: u64, guid: &str, parent: &str, image: &str) -> Start {
-        Start { ts, event_id: "1".into(), guid: guid.into(), parent_guid: parent.into(), pid: ts.to_string(), image: image.into(), parent_image: format!("parent-of-{image}"), ..Default::default() }
+        Start { ts, event_id: "1".into(), guid: guid.into(), parent_guid: parent.into(), pid: ts.to_string(), image: image.into(), parent_image: format!("parent-of-{image}"), parent_user: "PC\\\\owner".into(), ..Default::default() }
     }
 
     #[test]
@@ -288,6 +303,7 @@ mod tests {
             ("p".into(), "focal".into(), 3), ("net".into(), "descendant".into(), 4), ("x".into(), "descendant".into(), 5), ("who".into(), "descendant".into(), 4),
         ]);
         assert_eq!(t[0]["known"], false, "explorer's parent is only known from explorer's start");
+        assert_eq!(t[0]["user"], "PC\\owner", "its user too");
         assert_eq!(t[1]["image"], "C:\\Windows\\explorer.exe", "backslashes un-doubled");
         assert_eq!(t[6]["ended"], 10);
         assert_eq!(assemble("l1", &starts, &HashMap::new()).len(), 2, "loop: l2 and l1 once each");

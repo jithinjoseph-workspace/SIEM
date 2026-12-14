@@ -13,6 +13,8 @@ static RE_KV: OnceLock<Regex> = OnceLock::new();
 static RE_QUOTED: OnceLock<Regex> = OnceLock::new();
 static RE_NUMBERS: OnceLock<Regex> = OnceLock::new();
 static RE_MULTI_SPACE: OnceLock<Regex> = OnceLock::new();
+static RE_HOST: OnceLock<Regex> = OnceLock::new();
+static RE_USER: OnceLock<Regex> = OnceLock::new();
 
 pub struct FingerprintEngine;
 
@@ -109,11 +111,11 @@ impl FingerprintEngine {
         let s = Self::get_re_num().replace_all(&s, "<NUM>");
 
         // 6. Mask Syslog header hostnames: "<TIMESTAMP> <HOSTNAME> <PROG>[<NUM>]:" -> "<TIMESTAMP> <HOST> <PROG>[<NUM>]:"
-        let syslog_host_re = Regex::new(r"(<TIMESTAMP>)\s+([^\s:]+)\s+([\w\.\-]+)(?:\[<NUM>\])?:\s*").unwrap();
+        let syslog_host_re = RE_HOST.get_or_init(|| Regex::new(r"(<TIMESTAMP>)\s+([^\s:]+)\s+([\w\.\-]+)(?:\[<NUM>\])?:\s*").unwrap());
         let s = syslog_host_re.replace_all(&s, "$1 <HOST> $3[<NUM>]: ");
 
         // 7. Mask user phrases: "for invalid user root" -> "for invalid user <VAL>"
-        let user_re = Regex::new(r"\b(for invalid user|for user|user)\s+([a-zA-Z0-9_\-\.]+)\b").unwrap();
+        let user_re = RE_USER.get_or_init(|| Regex::new(r"\b(for invalid user|for user|user)\s+([a-zA-Z0-9_\-\.]+)\b").unwrap());
         let s = user_re.replace_all(&s, "$1 <VAL>");
 
         // 8. Normalize multiple whitespaces
@@ -131,6 +133,18 @@ impl FingerprintEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `cargo test --release -p siem-parser-gen -- --ignored --nocapture speed`
+    #[test]
+    #[ignore]
+    fn speed() {
+        let l = r#"<189>Dec 14 10:12:00 lab-fw01 date=2026-12-14 time=10:12:00 devname="lab-fw01" logid="0000000013" type="traffic" srcip=10.20.1.5 srcport=20001 dstip=198.51.100.1 dstport=443 action="accept" service="HTTPS" msg="x""#;
+        let t = std::time::Instant::now();
+        for _ in 0..2000 {
+            std::hint::black_box(FingerprintEngine::compute(l));
+        }
+        println!("{:?} per line", t.elapsed() / 2000);
+    }
 
     #[test]
     fn test_fingerprint_matching() {

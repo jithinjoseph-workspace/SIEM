@@ -4996,11 +4996,23 @@ async fn get_agent_vulnerabilities(
 }
 
 /// `POST /api/v1/vulnerabilities`: the scanner re-scans the caller's agents
-/// from provigil-db's package inventory, then the results are read again.
+/// from provigil-db's package inventory, then the results are read again. `{"agent_ids": [..]}`:
+/// only those.
 async fn post_scan_now(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
+    body: axum::body::Bytes,
 ) -> axum::response::Response {
+    let picked = match vulnerability::picked_agents(&body) {
+        Ok(p) => p,
+        Err(e) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "status": "error", "message": e }))).into_response(),
+    };
+    if let Some(ids) = picked {
+        if !ids.iter().all(|a| agent_in_scope(&state, &ctx, a)) {
+            return tenancy::forbidden();
+        }
+        return start_scans(&ids);
+    }
     // shortcut: agents of the default tenant are not in agent_tenants; they get re-scanned only when they already have results
     let mut agents: std::collections::BTreeSet<String> = state
         .agent_tenants
@@ -5017,8 +5029,12 @@ async fn post_scan_now(
             .into_iter()
             .map(|v| v.agent_id),
     );
-    // connected agents send a fresh software list first; the scan follows in the background
-    for a in &agents {
+    start_scans(&agents)
+}
+
+/// Connected agents send a fresh software list first; the scan follows in the background.
+fn start_scans(agents: &std::collections::BTreeSet<String>) -> axum::response::Response {
+    for a in agents {
         vulnerability::set_scan_status(a, "queued");
         vulnerability::scan_now(a.clone());
     }
@@ -6983,6 +6999,10 @@ async fn activate_agent_handler(
     };
     if !cleared_deactivates.is_empty() {
         persist::save_commands(&state, &id, &cleared_deactivates, true).await;
+    }
+    // deactivating removed its vulnerabilities, and the scanner sends only what changes: sent again in full
+    if let Err(e) = vulnerability::request_rescan(&id, true) {
+        tracing::warn!("vulnerability re-scan of agent {id} not requested: {e}");
     }
     if let Some(e) = entry {
         let now = Utc::now();

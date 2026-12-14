@@ -507,6 +507,10 @@
   background: transparent;
   border-radius: 0;
 }
+.tm-shell.tm-preview .tm-map-wrap::before,
+.tm-shell.tm-preview .tm-map-wrap::after {
+  display: none;
+}
 .tm-shell.tm-preview .tm-map-canvas {
   height: 100%;
   width: 100%;

@@ -106,11 +106,11 @@ describe('Dashboard (Unified CMS Overview)', () => {
     expect(el.querySelector('.cms-settings-trigger')).toBeTruthy();
   });
 
-  it('opens settings modal and enters edit mode', () => {
+  it('opens settings modal without entering edit mode until customize is triggered', () => {
     component.openSettings('templates');
     fixture.detectChanges();
     expect(component.showSettingsModal()).toBe(true);
-    expect(component.layoutService.isEditMode()).toBe(true);
+    expect(component.layoutService.isEditMode()).toBe(false);
   });
 
   it('resizes widgets and commits changes immediately on saveLayoutChanges()', () => {

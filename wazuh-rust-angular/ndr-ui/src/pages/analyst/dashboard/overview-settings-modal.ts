@@ -870,7 +870,6 @@ export class OverviewSettingsModalComponent {
 
   ngOnInit(): void {
     this.activeTab.set(this.initialTab());
-    this.layoutService.enterEditMode();
     this.metricService.ensureLoaded();
     const firstSec = this.workingLayout().sections[0];
     if (firstSec) {
@@ -987,6 +986,7 @@ export class OverviewSettingsModalComponent {
   }
 
   enterVisualEditor(): void {
+    this.layoutService.enterEditMode();
     this.startVisualEdit.emit();
   }
 

@@ -143,7 +143,7 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     const height = canvas.clientHeight || 460;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x060b19, 0.0018);
+    this.scene.fog = new THREE.FogExp2(0x09070e, 0.0018);
 
     this.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
     this.camera.position.set(0, 0, 23.5);
@@ -159,14 +159,14 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
     // Ambient and Point Lights
-    const ambientLight = new THREE.AmbientLight(0x0a2540, 1.5);
+    const ambientLight = new THREE.AmbientLight(0x2e1065, 1.5);
     this.scene.add(ambientLight);
 
-    const cyanLight = new THREE.PointLight(0x00e5ff, 3.5, 50);
+    const cyanLight = new THREE.PointLight(0xa855f7, 3.5, 50);
     cyanLight.position.set(15, 20, 15);
     this.scene.add(cyanLight);
 
-    const roseLight = new THREE.PointLight(0xf43f5e, 2.8, 50);
+    const roseLight = new THREE.PointLight(0xf97316, 2.8, 50);
     roseLight.position.set(-15, -10, -15);
     this.scene.add(roseLight);
 
@@ -190,9 +190,9 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     // 1. Inner Holographic Core Sphere
     const coreGeo = new THREE.SphereGeometry(radius * 0.98, 36, 36);
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0x051329,
+      color: 0x0f0c17,
       transparent: true,
-      opacity: 0.88
+      opacity: 0.92
     });
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
     this.globeGroup.add(coreMesh);
@@ -200,10 +200,10 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     // 2. Wireframe Lat/Lon Grid
     const wireGeo = new THREE.SphereGeometry(radius, 28, 28);
     const wireMat = new THREE.MeshBasicMaterial({
-      color: 0x00e5ff,
+      color: 0x7c3aed,
       wireframe: true,
       transparent: true,
-      opacity: 0.16
+      opacity: 0.24
     });
     this.sphereWireframe = new THREE.Mesh(wireGeo, wireMat);
     this.globeGroup.add(this.sphereWireframe);
@@ -211,10 +211,10 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     // 3. Equator and Prime Meridian Rings
     const ringGeo = new THREE.RingGeometry(radius * 1.01, radius * 1.03, 64);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x00e5ff,
+      color: 0xd2bbff,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.4
+      opacity: 0.35
     });
     const equatorRing = new THREE.Mesh(ringGeo, ringMat);
     equatorRing.rotation.x = Math.PI / 2;
@@ -223,9 +223,9 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     // 4. Outer Atmospheric Holographic Glow Shell
     const glowGeo = new THREE.SphereGeometry(radius * 1.08, 32, 32);
     const glowMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xa855f7,
       transparent: true,
-      opacity: 0.08,
+      opacity: 0.05,
       side: THREE.BackSide
     });
     this.glowSphere = new THREE.Mesh(glowGeo, glowMat);
@@ -239,8 +239,8 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     const positions = new Float32Array(pointsCount * 3);
     const colors = new Float32Array(pointsCount * 3);
 
-    const baseColor = new THREE.Color(0x00e5ff);
-    const landColor = new THREE.Color(0x34d399);
+    const baseColor = new THREE.Color(0xd2bbff);
+    const landColor = new THREE.Color(0xa855f7);
 
     let idx = 0;
     for (let i = 0; i < pointsCount; i++) {
@@ -296,10 +296,10 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
 
     const ringGeo = new THREE.RingGeometry(radius * 1.35, radius * 1.37, 64);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x6366f1,
+      color: 0xd946ef,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.4
+      opacity: 0.45
     });
     const defenseRing = new THREE.Mesh(ringGeo, ringMat);
     defenseRing.rotation.x = Math.PI / 3;
@@ -309,11 +309,11 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
     this.satelliteMesh = new THREE.Group();
     const satBody = new THREE.Mesh(
       new THREE.BoxGeometry(0.35, 0.2, 0.2),
-      new THREE.MeshBasicMaterial({ color: 0x00e5ff })
+      new THREE.MeshBasicMaterial({ color: 0xd2bbff })
     );
     const satWingL = new THREE.Mesh(
       new THREE.BoxGeometry(0.5, 0.04, 0.3),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      new THREE.MeshBasicMaterial({ color: 0xf97316 })
     );
     satWingL.position.x = -0.45;
     const satWingR = satWingL.clone();

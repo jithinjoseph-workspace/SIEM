@@ -1,69 +1,69 @@
-<div class="agents-page w-full max-w-[1780px] mx-auto px-4 sm:px-6 pt-5 sm:pt-6 pb-28 space-y-5" data-check-root>
+<div class="agents-page w-full max-w-[1480px] mx-auto px-4 sm:px-7 pt-6 pb-20 space-y-5" data-check-root>
 
   <!-- ── Header ── -->
-  <header class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+  <header class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 class="text-xl sm:text-2xl font-bold text-white flex items-center gap-2.5 tracking-tight">
-          <span class="w-9 h-9 rounded-xl bg-cyan-950/80 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shadow-lg shadow-cyan-500/20 flex-none">
+        <h1 class="text-xl sm:text-2xl font-bold text-[#E7DFF0] flex items-center gap-2.5 tracking-tight" style="font-family: var(--font-display)">
+          <span class="w-9 h-9 rounded-xl bg-[#1C1828] border border-[#322B42] flex items-center justify-center text-[#D2BBFF] shadow-lg shadow-[#7C3AED]/15 flex-none">
             <lucide-angular [img]="ServerIcon" class="w-5 h-5"></lucide-angular>
           </span>
           Endpoint Agent Fleet
         </h1>
         <span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-semibold border"
-          [ngClass]="activeCount() > 0 ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60' : 'bg-slate-900 text-slate-400 border-slate-700'">
-          <span class="pulse-dot" [class.live]="activeCount() > 0" [style.background]="activeCount() > 0 ? 'var(--st-good)' : '#64748b'"></span>
+          [ngClass]="activeCount() > 0 ? 'bg-[#14532D]/45 text-[#4ADE80] border-[#4ADE80]/45' : 'bg-[#1C1828] text-[#B8AFC7] border-[#322B42]'">
+          <span class="pulse-dot" [class.live]="activeCount() > 0" [style.background]="activeCount() > 0 ? 'var(--st-good)' : '#8C839C'"></span>
           {{ activeCount() }} of {{ totalCount() }} online
         </span>
       </div>
-      <p class="text-sm text-slate-400 mt-2 leading-relaxed">
+      <p class="text-sm text-[#B8AFC7] mt-1.5 leading-relaxed">
         Inventory, posture and response for this tenant's ProVigil agents.
-        <span class="whitespace-nowrap">Manager <span class="font-mono text-cyan-300 break-all">{{ deployManagerUrl() }}</span></span>
-        <span class="text-slate-500"> · agents connect to the gateway over TLS</span>
+        <span class="whitespace-nowrap">Manager <span class="font-mono text-[#D2BBFF] break-all">{{ deployManagerUrl() }}</span></span>
+        <span class="text-[#8C839C]"> · agents connect over TLS</span>
       </p>
     </div>
 
     <div class="flex flex-wrap lg:flex-nowrap lg:flex-none items-center gap-2">
       <button type="button" (click)="toggleAdvanced()" [attr.aria-pressed]="advanced()"
         class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border transition"
-        [ngClass]="advanced() ? 'bg-indigo-950/70 text-indigo-200 border-indigo-500/50' : 'bg-slate-900/90 text-slate-300 border-slate-700/80'">
-        <lucide-angular [img]="ChartIcon" class="w-3.5 h-3.5"></lucide-angular>
+        [ngClass]="advanced() ? 'bg-[#7C3AED]/25 text-[#F3EBFF] border-[#D2BBFF]/50' : 'bg-[#1C1828] hover:bg-[#252033] text-[#E7DFF0] border-[#322B42]'">
+        <lucide-angular [img]="ChartIcon" class="w-3.5 h-3.5 text-[#D2BBFF]"></lucide-angular>
         Advanced view
       </button>
       <button type="button" (click)="loadAgents()"
-        class="inline-flex items-center gap-2 px-3.5 py-2 bg-slate-900/90 hover:bg-slate-800 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700/80 transition">
-        <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5" [class.animate-spin]="loading()"></lucide-angular>
+        class="inline-flex items-center gap-2 px-3.5 py-2 bg-[#1C1828] hover:bg-[#252033] text-[#E7DFF0] text-xs font-semibold rounded-lg border border-[#322B42] hover:border-[#D2BBFF]/45 transition">
+        <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5 text-[#D2BBFF]" [class.animate-spin]="loading()"></lucide-angular>
         Refresh
       </button>
       @if (tamper(); as t) {
         <button type="button" (click)="toggleTamper()" [disabled]="!t.editable" [attr.aria-pressed]="t.settings.enabled"
           [title]="t.editable ? 'Lock every Windows agent so it cannot be stopped or removed' : 'Only a tenant admin can change this'"
           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border transition disabled:cursor-default"
-          [ngClass]="t.settings.enabled ? 'bg-emerald-950/70 text-emerald-200 border-emerald-500/50' : 'bg-slate-900/90 text-slate-300 border-slate-700/80'">
+          [ngClass]="t.settings.enabled ? 'bg-[#14532D]/45 text-[#4ADE80] border-[#4ADE80]/50' : 'bg-[#1C1828] hover:bg-[#252033] text-[#E7DFF0] border-[#322B42]'">
           <lucide-angular [img]="LockIcon" class="w-3.5 h-3.5"></lucide-angular>
           Tamper protection: {{ t.settings.enabled ? 'on' : 'off' }}
         </button>
       }
       <button *ngIf="canDeploy" type="button" (click)="showDeployModal.set(true)"
-        class="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-bold rounded-lg shadow-lg shadow-cyan-500/25 border border-cyan-400/40 transition hover:-translate-y-0.5">
+        class="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-[#7C3AED] to-[#AF09C7] hover:from-[#6D28D9] hover:to-[#9333EA] text-[#F3EBFF] text-xs font-bold rounded-lg shadow-lg shadow-[#7C3AED]/35 border border-[#D2BBFF]/40 transition hover:-translate-y-0.5">
         <lucide-angular [img]="PlusIcon" class="w-4 h-4"></lucide-angular>
         Enroll agent
       </button>
     </div>
   </header>
   @if (tamperMsg()) {
-    <div class="text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-900/80 text-slate-200">{{ tamperMsg() }}</div>
+    <div class="text-xs px-3 py-2 rounded-lg border border-[#322B42] bg-[#15121F] text-[#E7DFF0]">{{ tamperMsg() }}</div>
   }
 
   <!-- ── KPI cards ── -->
   <section class="grid grid-cols-1 min-[480px]:grid-cols-2 xl:grid-cols-4 gap-4" aria-label="Fleet summary">
     <!-- Enrolled -->
-    <div class="panel kpi-card rise p-4 sm:p-5" style="--i: 0; --accent: #06b6d4">
+    <div class="panel kpi-card kpi-teal rise p-4 sm:p-5" style="--i: 0">
       <div class="flex items-center justify-between gap-3">
-        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Enrolled agents</span>
-        <lucide-angular [img]="LayersIcon" class="w-4 h-4 text-cyan-400"></lucide-angular>
+        <span class="text-[11px] font-bold font-mono uppercase tracking-wider text-white/95">Enrolled agents</span>
+        <lucide-angular [img]="LayersIcon" class="w-4 h-4 text-white"></lucide-angular>
       </div>
-      <div class="text-3xl font-extrabold font-mono text-white mt-2">{{ totalCount() }}</div>
+      <div class="text-3xl font-bold text-white mt-2" style="font-family: var(--font-display)">{{ totalCount() }}</div>
       @if (platformSplit().length) {
         <div class="track mt-3" role="img" [attr.aria-label]="'Platforms: ' + windowsCount() + ' Windows, ' + linuxCount() + ' Linux'">
           @for (p of platformSplit(); track p.label) {
@@ -73,7 +73,7 @@
           }
         </div>
       }
-      <div class="text-xs text-slate-400 mt-2 flex flex-wrap gap-x-3 gap-y-1">
+      <div class="text-xs text-white/85 mt-2 flex flex-wrap gap-x-3 gap-y-1">
         @for (p of platformSplit(); track p.label) {
           <button type="button" class="hover:text-white inline-flex items-center gap-1.5" (click)="osFilter.set(p.os)"><span class="swatch" [style.background]="p.color"></span>{{ p.n }} {{ p.label }}</button>
         } @empty { <span>No agents enrolled yet</span> }
@@ -81,50 +81,49 @@
     </div>
 
     <!-- Online -->
-    <div class="panel kpi-card rise p-4 sm:p-5 flex items-center gap-4" style="--i: 1; --accent: #22c55e">
-      <div class="ring" [style.--p]="onlinePct()" style="--ring: var(--st-good)" role="img" [attr.aria-label]="onlinePct() + '% online'">
+    <div class="panel kpi-card kpi-emerald rise p-4 sm:p-5 flex items-center gap-4" style="--i: 1">
+      <div class="ring" [style.--p]="onlinePct()" role="img" [attr.aria-label]="onlinePct() + '% online'">
         <span class="text-sm font-bold font-mono text-white">{{ onlinePct() }}%</span>
       </div>
       <div class="min-w-0">
-        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Online</span>
-        <div class="text-3xl font-extrabold font-mono text-white leading-tight">{{ activeCount() }}</div>
-        <button type="button" (click)="statusFilter.set('disconnected')" class="text-xs hover:underline text-left"
-          [class.text-rose-300]="disconnectedCount() > 0" [class.text-slate-400]="disconnectedCount() === 0">
+        <span class="text-[11px] font-bold font-mono uppercase tracking-wider text-white/95">Online</span>
+        <div class="text-3xl font-bold text-white leading-tight" style="font-family: var(--font-display)">{{ activeCount() }}</div>
+        <button type="button" (click)="statusFilter.set('disconnected')" class="text-xs hover:underline text-left text-white/85">
           {{ disconnectedCount() }} not connected
         </button>
       </div>
     </div>
 
     <!-- CVE exposure -->
-    <a routerLink="/analyst/vulnerabilities" class="panel kpi-card rise p-4 sm:p-5 block" style="--i: 2; --accent: #f43f5e">
+    <a routerLink="/analyst/vulnerabilities" class="panel kpi-card kpi-orange rise p-4 sm:p-5 block" style="--i: 2">
       <div class="flex items-center justify-between gap-3">
-        <span class="text-[11px] font-bold uppercase tracking-wider text-rose-300">Open CVEs</span>
-        <lucide-angular [img]="ShieldAlertIcon" class="w-4 h-4 text-rose-400"></lucide-angular>
+        <span class="text-[11px] font-bold font-mono uppercase tracking-wider text-white/95">Open CVEs</span>
+        <lucide-angular [img]="ShieldAlertIcon" class="w-4 h-4 text-white"></lucide-angular>
       </div>
       @if (fleetVulns(); as v) {
         <div class="flex items-baseline gap-4 mt-2">
-          <div><span class="text-3xl font-extrabold font-mono text-white">{{ v.critical }}</span><span class="text-xs text-slate-400 ml-1.5">critical</span></div>
-          <div><span class="text-2xl font-bold font-mono text-slate-200">{{ v.high }}</span><span class="text-xs text-slate-400 ml-1.5">high</span></div>
+          <div><span class="text-3xl font-bold text-white" style="font-family: var(--font-display)">{{ v.critical }}</span><span class="text-xs text-white/85 ml-1.5">critical</span></div>
+          <div><span class="text-2xl font-bold text-white" style="font-family: var(--font-display)">{{ v.high }}</span><span class="text-xs text-white/85 ml-1.5">high</span></div>
         </div>
-        <div class="text-xs text-slate-400 mt-2">{{ cveTop().length }} agent{{ cveTop().length === 1 ? '' : 's' }} with open CVEs · details</div>
+        <div class="text-xs text-white/85 mt-2">{{ cveTop().length }} agent{{ cveTop().length === 1 ? '' : 's' }} with open CVEs · details</div>
       } @else {
-        <div class="text-sm text-slate-500 mt-3">CVE status unavailable</div>
+        <div class="text-sm text-white/85 mt-3">CVE status unavailable</div>
       }
     </a>
 
     <!-- EDR telemetry -->
-    <div class="panel kpi-card rise p-4 sm:p-5" style="--i: 3; --accent: #6366f1">
+    <div class="panel kpi-card kpi-fuchsia rise p-4 sm:p-5" style="--i: 3">
       <div class="flex items-center justify-between gap-3">
-        <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-300">Sysmon telemetry</span>
-        <lucide-angular [img]="ActivityIcon" class="w-4 h-4 text-indigo-400"></lucide-angular>
+        <span class="text-[11px] font-bold font-mono uppercase tracking-wider text-white/95">Sysmon telemetry</span>
+        <lucide-angular [img]="ActivityIcon" class="w-4 h-4 text-white"></lucide-angular>
       </div>
       @if (sysmonTelemetry() === null) {
-        <div class="text-sm text-slate-500 mt-3">Unknown (the events could not be read)</div>
+        <div class="text-sm text-white/85 mt-3">Unknown (the events could not be read)</div>
       } @else {
-        <div class="mt-2"><span class="text-3xl font-extrabold font-mono text-white">{{ sysmonCovered() }}</span><span class="text-lg font-mono text-slate-500">/{{ windowsCount() }}</span></div>
-        <div class="text-xs text-slate-400 mt-1">Windows agents sending Sysmon events (24 h)</div>
+        <div class="mt-2"><span class="text-3xl font-bold text-white" style="font-family: var(--font-display)">{{ sysmonCovered() }}</span><span class="text-lg font-mono text-white/75">/{{ windowsCount() }}</span></div>
+        <div class="text-xs text-white/85 mt-1">Windows agents sending Sysmon events (24 h)</div>
       }
-      <div class="text-xs mt-1" [class.text-amber-300]="outdatedCount() > 0" [class.text-slate-500]="outdatedCount() === 0">
+      <div class="text-xs mt-1 text-white/80">
         {{ outdatedCount() ? outdatedCount() + ' agent' + (outdatedCount() === 1 ? '' : 's') + ' not on ' + managerVersion : 'All agents on ' + managerVersion }}
       </div>
     </div>
@@ -238,10 +237,10 @@
   <!-- ── Search, filters, view ── -->
   <section class="panel p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center gap-3" aria-label="Filters">
     <div class="relative flex-1 min-w-0 xl:max-w-md">
-      <span class="absolute inset-y-0 left-3 flex items-center pointer-events-none text-slate-500"><lucide-angular [img]="SearchIcon" class="w-4 h-4"></lucide-angular></span>
+      <span class="absolute inset-y-0 left-3 flex items-center pointer-events-none text-[#8C839C]"><lucide-angular [img]="SearchIcon" class="w-4 h-4"></lucide-angular></span>
       <label for="agent-search" class="sr-only">Search agents</label>
       <input id="agent-search" [(ngModel)]="searchQuery" placeholder="Search name, IP, ID or OS"
-        style="padding-left: 2.25rem" class="w-full pr-3 py-2 bg-slate-950/80 border border-slate-800 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition" />
+        style="padding-left: 2.25rem" class="w-full pr-3 py-2 bg-[#09070E] border border-[#322B42] rounded-lg text-sm text-[#E7DFF0] placeholder-[#8C839C] focus:outline-none focus:border-[#D2BBFF] transition" />
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
@@ -252,7 +251,7 @@
         <span class="pulse-dot" style="background: var(--st-critical)"></span>Disconnected</button>
       <label for="os-filter" class="sr-only">Platform</label>
       <select id="os-filter" [(ngModel)]="osFilter"
-        class="px-3 py-1.5 bg-slate-950/80 border border-slate-700/70 rounded-full text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+        class="px-3 py-1.5 bg-[#09070E] border border-[#322B42] rounded-full text-xs text-[#E7DFF0] focus:outline-none focus:border-[#D2BBFF]">
         <option value="all">All platforms</option>
         <option value="windows">Windows</option>
         <option value="linux">Linux</option>
@@ -261,20 +260,20 @@
     </div>
 
     <div class="flex items-center gap-2 xl:ml-auto">
-      <span class="text-xs text-slate-500 mr-auto xl:mr-1 whitespace-nowrap">{{ filteredAgents().length }} of {{ totalCount() }}</span>
+      <span class="text-xs text-[#8C839C] font-mono mr-auto xl:mr-1 whitespace-nowrap">{{ filteredAgents().length }} of {{ totalCount() }}</span>
       <button type="button" (click)="exportCsv()" [disabled]="!filteredAgents().length" title="Export the shown agents as CSV"
-        class="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 transition disabled:opacity-40">
-        <lucide-angular [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-angular>
+        class="inline-flex items-center gap-1.5 px-3 py-2 bg-[#1C1828] hover:bg-[#252033] text-[#E7DFF0] text-xs font-semibold rounded-lg border border-[#322B42] transition disabled:opacity-40">
+        <lucide-angular [img]="DownloadIcon" class="w-3.5 h-3.5 text-[#D2BBFF]"></lucide-angular>
         CSV
       </button>
-      <div class="hidden min-[1400px]:inline-flex rounded-lg border border-slate-800 p-0.5 bg-slate-950" role="group" aria-label="View">
+      <div class="hidden min-[1400px]:inline-flex rounded-lg border border-[#322B42] p-0.5 bg-[#09070E]" role="group" aria-label="View">
         <button type="button" (click)="setView('table')" [attr.aria-pressed]="viewMode() === 'table'"
-          [class.bg-slate-800]="viewMode() === 'table'" [class.text-cyan-400]="viewMode() === 'table'" [class.text-slate-400]="viewMode() !== 'table'"
+          [class.bg-[#7C3AED]]="viewMode() === 'table'" [class.text-[#F3EBFF]]="viewMode() === 'table'" [class.text-[#B8AFC7]]="viewMode() !== 'table'"
           class="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition">
           <lucide-angular [img]="LayersIcon" class="w-4 h-4"></lucide-angular> Table
         </button>
         <button type="button" (click)="setView('grid')" [attr.aria-pressed]="viewMode() === 'grid'"
-          [class.bg-slate-800]="viewMode() === 'grid'" [class.text-cyan-400]="viewMode() === 'grid'" [class.text-slate-400]="viewMode() !== 'grid'"
+          [class.bg-[#7C3AED]]="viewMode() === 'grid'" [class.text-[#F3EBFF]]="viewMode() === 'grid'" [class.text-[#B8AFC7]]="viewMode() !== 'grid'"
           class="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition">
           <lucide-angular [img]="GridIcon" class="w-4 h-4"></lucide-angular> Cards
         </button>
@@ -373,7 +372,13 @@
                     <button type="button" class="icon-btn danger" (click)="deactivateAgent(ag)" title="Deactivate the agent" aria-label="Deactivate the agent">
                       <lucide-angular [img]="PowerIcon" class="w-3.5 h-3.5"></lucide-angular></button>
                   </div>
-                  @if (rowFeedback()[ag.id]) { <div class="mt-1 text-[11px] text-cyan-300 text-right max-w-[260px] ml-auto">{{ rowFeedback()[ag.id] }}</div> }
+                  @if (rowFeedback()[ag.id]) { <div class="mt-1 text-[11px] text-[#D2BBFF] text-right max-w-[260px] ml-auto">{{ rowFeedback()[ag.id] }}</div> }
+                </td>
+              </tr>
+            } @empty {
+              <tr class="fleet-empty-row">
+                <td [attr.colspan]="advanced() ? 6 : 5" class="fleet-empty-cell">
+                  {{ loading() ? 'Loading agents…' : totalCount() ? 'No agents match the search or filters.' : 'No agents enrolled yet.' }}
                 </td>
               </tr>
             }
@@ -468,7 +473,7 @@
   }
 
   @if (filteredAgents().length === 0) {
-    <div class="panel p-10 text-center text-sm text-slate-500">
+    <div class="panel p-10 text-center text-sm text-[#B8AFC7]" [class.min-[1400px]:hidden]="viewMode() === 'table'">
       {{ loading() ? 'Loading agents…' : totalCount() ? 'No agents match the search or filters.' : 'No agents enrolled yet.' }}
     </div>
   }
@@ -477,48 +482,48 @@
   <section class="panel p-4 sm:p-5 space-y-3" aria-labelledby="groups-title">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="min-w-0">
-        <h2 id="groups-title" class="text-sm font-semibold text-white">Agent groups <span class="text-slate-500 font-mono">({{ groups().length }})</span></h2>
-        <p class="text-xs text-slate-500 mt-0.5">Each group has an agent.conf the manager pushes to its agents.</p>
+        <h2 id="groups-title" class="text-sm font-semibold text-[#E7DFF0]">Agent groups <span class="text-[#8C839C] font-mono">({{ groups().length }})</span></h2>
+        <p class="text-xs text-[#B8AFC7] mt-0.5">Each group has an agent.conf the manager pushes to its agents.</p>
       </div>
       <div *ngIf="canUpgrade" class="flex items-center gap-2 w-full sm:w-auto">
         <label for="new-group" class="sr-only">New group name</label>
-        <input id="new-group" class="flex-1 sm:w-48 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-100 font-mono" placeholder="new-group-name"
+        <input id="new-group" class="flex-1 sm:w-48 min-w-0 bg-[#09070E] border border-[#322B42] rounded-lg px-3 py-1.5 text-xs text-[#E7DFF0] font-mono focus:outline-none focus:border-[#D2BBFF]" placeholder="new-group-name"
           [ngModel]="newGroupName()" (ngModelChange)="newGroupName.set($event)" (keyup.enter)="createGroup()" />
-        <button type="button" (click)="createGroup()" [disabled]="!newGroupName().trim()" class="px-3 py-1.5 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">Create group</button>
+        <button type="button" (click)="createGroup()" [disabled]="!newGroupName().trim()" class="px-3 py-1.5 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-[#F3EBFF] text-xs font-semibold disabled:opacity-40 whitespace-nowrap transition">Create group</button>
       </div>
     </div>
-    <div *ngIf="groupFeedback()" class="px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs text-cyan-300 break-words">{{ groupFeedback() }}</div>
-    <div *ngIf="groups().length === 0" class="p-4 rounded-xl border border-slate-800 bg-slate-950/40 text-xs text-slate-500">No groups (the ProVigil manager is not running).</div>
-    <div *ngIf="groups().length > 0" class="rounded-xl border border-slate-800 overflow-x-auto nice-scroll">
+    <div *ngIf="groupFeedback()" class="px-4 py-2 rounded-lg border border-[#322B42] bg-[#1C1828] text-xs text-[#D2BBFF] break-words">{{ groupFeedback() }}</div>
+    <div *ngIf="groups().length === 0" class="p-4 rounded-xl border border-[#322B42] bg-[#09070E]/60 text-xs text-[#B8AFC7]">No groups (the ProVigil manager is not running).</div>
+    <div *ngIf="groups().length > 0" class="rounded-xl border border-[#322B42] overflow-x-auto nice-scroll">
       <table class="w-full text-xs min-w-[420px] table-cards">
-        <thead class="bg-slate-950 text-slate-400 uppercase text-[11px] tracking-wider">
-          <tr><th class="text-left px-4 py-2">Group</th><th class="text-left px-4 py-2">Agents</th><th class="text-right px-4 py-2">Actions</th></tr>
+        <thead class="bg-[#09070E] text-[#B8AFC7] font-mono uppercase text-[11px] tracking-wider">
+          <tr><th class="text-left px-4 py-2.5">Group</th><th class="text-left px-4 py-2.5">Agents</th><th class="text-right px-4 py-2.5">Actions</th></tr>
         </thead>
         <tbody>
-          <tr *ngFor="let g of groups()" class="border-t border-slate-800 text-slate-300">
-            <td class="px-4 py-2.5 font-mono">{{ g.name }}<span *ngIf="g.name === 'default'" class="text-slate-500 font-sans"> (every tenant; platform admin only)</span></td>
+          <tr *ngFor="let g of groups()" class="border-t border-[#322B42] text-[#E7DFF0]">
+            <td class="px-4 py-2.5 font-mono">{{ g.name }}<span *ngIf="g.name === 'default'" class="text-[#8C839C] font-sans"> (every tenant; platform admin only)</span></td>
             <td class="px-4 py-2.5 font-mono">{{ g.agents }}</td>
             <td class="px-4 py-2.5">
               <div class="flex flex-wrap justify-end gap-2">
-                <button type="button" (click)="editGroupConf(g.name)" class="px-3 py-1 rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 font-semibold whitespace-nowrap">{{ g.editable ? 'Edit agent.conf' : 'View agent.conf' }}</button>
-                <button type="button" *ngIf="g.editable && g.name !== 'default'" (click)="deleteGroup(g.name)" class="px-3 py-1 rounded-lg border border-rose-700 text-rose-300 hover:bg-rose-950 font-semibold">Delete</button>
+                <button type="button" (click)="editGroupConf(g.name)" class="px-3 py-1 rounded-lg border border-[#322B42] bg-[#1C1828] text-[#E7DFF0] hover:bg-[#252033] hover:border-[#D2BBFF]/45 font-semibold whitespace-nowrap transition">{{ g.editable ? 'Edit agent.conf' : 'View agent.conf' }}</button>
+                <button type="button" *ngIf="g.editable && g.name !== 'default'" (click)="deleteGroup(g.name)" class="px-3 py-1 rounded-lg border border-[#6B2130] bg-[#2D1119] text-[#FFB4AB] hover:bg-[#DC2626] hover:text-white font-semibold transition">Delete</button>
               </div>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
-    <div *ngIf="editingGroup() as eg" class="p-4 rounded-xl border border-slate-700 bg-slate-950 space-y-2">
+    <div *ngIf="editingGroup() as eg" class="p-4 rounded-xl border border-[#322B42] bg-[#09070E] space-y-2">
       <div class="flex items-center justify-between gap-3">
-        <label for="group-conf" class="text-xs font-semibold text-white truncate">agent.conf of <span class="font-mono">{{ eg }}</span></label>
-        <button type="button" (click)="editingGroup.set(null)" class="text-xs text-slate-400 hover:text-white flex-none">Close</button>
+        <label for="group-conf" class="text-xs font-semibold text-[#E7DFF0] truncate">agent.conf of <span class="font-mono text-[#D2BBFF]">{{ eg }}</span></label>
+        <button type="button" (click)="editingGroup.set(null)" class="text-xs text-[#B8AFC7] hover:text-white flex-none">Close</button>
       </div>
       <textarea id="group-conf" rows="16" spellcheck="false" [readonly]="!isGroupEditable(eg)"
-        class="w-full bg-slate-900 border border-slate-800 rounded-lg p-3 text-xs text-slate-100 font-mono nice-scroll"
+        class="w-full bg-[#15121F] border border-[#322B42] rounded-lg p-3 text-xs text-[#E7DFF0] font-mono nice-scroll focus:outline-none focus:border-[#D2BBFF]"
         [ngModel]="groupConf()" (ngModelChange)="groupConf.set($event)"></textarea>
       <div class="flex flex-col sm:flex-row sm:items-center gap-3">
-        <button type="button" *ngIf="isGroupEditable(eg)" (click)="saveGroupConf()" [disabled]="groupConfBusy()" class="px-4 py-2 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">Save and push to agents</button>
-        <span class="text-[11px] text-slate-500">Checked like the agent checks it (&lt;agent_config&gt; blocks; os/name/profile filters allowed). Agents pick it up on their next keepalive.</span>
+        <button type="button" *ngIf="isGroupEditable(eg)" (click)="saveGroupConf()" [disabled]="groupConfBusy()" class="px-4 py-2 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-[#F3EBFF] text-xs font-semibold disabled:opacity-40 whitespace-nowrap transition">Save and push to agents</button>
+        <span class="text-[11px] text-[#8C839C]">Checked like the agent checks it (&lt;agent_config&gt; blocks; os/name/profile filters allowed). Agents pick it up on their next keepalive.</span>
       </div>
     </div>
   </section>
@@ -526,18 +531,18 @@
   <!-- ── Deactivated agents: kept in the registry, stopped on the endpoint ── -->
   <section class="panel p-4 sm:p-5 space-y-3" aria-labelledby="deact-title">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-      <h2 id="deact-title" class="text-sm font-semibold text-white">Deactivated agents <span class="text-slate-500 font-mono">({{ deactivatedAgents().length }})</span></h2>
-      <span class="text-xs text-slate-500">Stopped on the endpoint; data is refused until reactivated.</span>
+      <h2 id="deact-title" class="text-sm font-semibold text-[#E7DFF0]">Deactivated agents <span class="text-[#8C839C] font-mono">({{ deactivatedAgents().length }})</span></h2>
+      <span class="text-xs text-[#B8AFC7]">Stopped on the endpoint; data is refused until reactivated.</span>
     </div>
-    <div *ngIf="deactivatedFeedback()" class="px-4 py-2 rounded-lg border border-slate-700 bg-slate-900 text-xs text-cyan-300 break-words">{{ deactivatedFeedback() }}</div>
-    <div *ngIf="deactivatedAgents().length === 0" class="p-4 rounded-xl border border-slate-800 bg-slate-950/40 text-xs text-slate-500">No deactivated agents.</div>
-    <div *ngIf="deactivatedAgents().length > 0" class="rounded-xl border border-slate-800 overflow-x-auto nice-scroll">
+    <div *ngIf="deactivatedFeedback()" class="px-4 py-2 rounded-lg border border-[#322B42] bg-[#1C1828] text-xs text-[#D2BBFF] break-words">{{ deactivatedFeedback() }}</div>
+    <div *ngIf="deactivatedAgents().length === 0" class="p-4 rounded-xl border border-[#322B42] bg-[#09070E]/60 text-xs text-[#B8AFC7]">No deactivated agents.</div>
+    <div *ngIf="deactivatedAgents().length > 0" class="rounded-xl border border-[#322B42] overflow-x-auto nice-scroll">
       <table class="w-full text-xs min-w-[560px] table-cards">
-        <thead class="bg-slate-950 text-slate-400 uppercase text-[11px] tracking-wider">
-          <tr><th class="text-left px-4 py-2">ID</th><th class="text-left px-4 py-2">Name</th><th class="text-left px-4 py-2">OS</th><th class="text-left px-4 py-2">Group</th><th class="text-right px-4 py-2">Actions</th></tr>
+        <thead class="bg-[#09070E] text-[#B8AFC7] font-mono uppercase text-[11px] tracking-wider">
+          <tr><th class="text-left px-4 py-2.5">ID</th><th class="text-left px-4 py-2.5">Name</th><th class="text-left px-4 py-2.5">OS</th><th class="text-left px-4 py-2.5">Group</th><th class="text-right px-4 py-2.5">Actions</th></tr>
         </thead>
         <tbody>
-          <tr *ngFor="let d of deactivatedAgents()" class="border-t border-slate-800 text-slate-300">
+          <tr *ngFor="let d of deactivatedAgents()" class="border-t border-[#322B42] text-[#E7DFF0]">
             <td class="px-4 py-2.5 font-mono">{{ d.id }}</td>
             <td class="px-4 py-2.5">{{ d.name }}</td>
             <td class="px-4 py-2.5">{{ d.os_type || '—' }}</td>
@@ -562,7 +567,7 @@
 
 <!-- ══ Agent details modal: full screen on phones, a centered panel from 640px ══ -->
 @if (selectedAgent(); as sa) {
-  <div class="fixed inset-0 z-[10001] bg-black/75 backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4" (click)="closeAgentDetails()">
+  <div class="fixed inset-0 z-[10001] bg-black/75 backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4 overflow-y-auto" (click)="closeAgentDetails()">
     <div data-agent-modal role="dialog" aria-modal="true" aria-labelledby="agent-modal-title" (click)="$event.stopPropagation()"
       class="modal-card bg-slate-900 sm:border border-slate-700 sm:rounded-2xl w-full sm:max-w-5xl h-[100dvh] sm:h-[min(90dvh,900px)] flex flex-col overflow-hidden">
 
@@ -1610,7 +1615,7 @@
 
 <!-- ══ Enroll agent modal ══ -->
 @if (showDeployModal()) {
-  <div class="fixed inset-0 z-[10001] bg-black/80 backdrop-blur-md flex items-stretch sm:items-center justify-center sm:p-4 md:p-6" (click)="showDeployModal.set(false)">
+  <div class="fixed inset-0 z-[10001] bg-black/80 backdrop-blur-md flex items-stretch sm:items-center justify-center sm:p-4 md:p-6 overflow-y-auto" (click)="showDeployModal.set(false)">
     <div class="modal-card bg-slate-900 sm:border border-cyan-500/40 sm:rounded-2xl w-full sm:max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[90dvh] flex flex-col overflow-hidden"
       role="dialog" aria-modal="true" aria-labelledby="deploy-modal-title" (click)="$event.stopPropagation()">
       <div class="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-800 flex items-center gap-3 bg-slate-950/90 flex-none">

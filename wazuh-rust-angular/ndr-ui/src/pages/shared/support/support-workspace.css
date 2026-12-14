@@ -17,16 +17,21 @@
 .sup-shell {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 6px 0 36px;
+  width: 100%;
+  max-width: 1480px;
+  margin-inline: auto;
+  box-sizing: border-box;
+  gap: 20px;
+  padding: 8px 0 36px;
 }
 
 /* ── HEADER ── */
 .sup-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 16px 20px;
 }
 
 .sup-eyebrow {
@@ -147,8 +152,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* ── KPI STRIP ── */
 .sup-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(clamp(180px, 18vw, 240px), 1fr));
-  gap: var(--gap-grid, 14px);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap-grid, 16px);
+}
+
+@media (max-width: 960px) {
+  .sup-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .sup-kpi-strip {
+    grid-template-columns: 1fr;
+  }
 }
 
 .sup-kpi-card {

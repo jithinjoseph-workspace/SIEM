@@ -1,7 +1,7 @@
 import {
   Activity, Bell, Bot, Bug, Cpu, FileCheck, FileText, FolderSearch,
   Gem, Globe, Inbox, Layers, LayoutDashboard, Network, Radio, RotateCcw,
-  ScrollText, Server, Shield, ShieldAlert, ShieldCheck, Terminal, Zap
+  ScrollText, Server, Shield, ShieldAlert, ShieldCheck, Terminal, Users, Zap
 } from 'lucide-angular';
 
 export interface PermissionOption {
@@ -15,7 +15,7 @@ export interface PermissionOption {
 }
 
 export interface PermissionCategory {
-  id: 'shared' | 'ndr' | 'siem' | 'edr';
+  id: 'shared' | 'ndr' | 'siem' | 'edr' | 'ueba';
   title: string;
   accent: 'cyan' | 'emerald' | 'sky' | 'violet';
   options: (PermissionOption & { resolvedSubPages: string[] })[];
@@ -62,7 +62,6 @@ export const TENANT_PERMISSION_OPTIONS: PermissionOption[] = [
       'Alert Triage',
       'Attack Map',
       'Machine Learning',
-      ...(f.includes('ndr') && !f.includes('siem') ? ['Identity (UEBA)'] : []),
       ...(f.includes('siem') || f.includes('edr') ? ['XDR Incidents'] : []),
     ],
   },
@@ -113,7 +112,6 @@ export const TENANT_PERMISSION_OPTIONS: PermissionOption[] = [
       'Investigation',
       'Suppressions',
       'Security Posture',
-      'Identity (UEBA)',
       'XDR Incidents',
       ...(f.includes('ai') ? ['AI Copilot', 'AI Oversight'] : []),
       ...(f.includes('threat_intel') ? ['Threat Intel', 'Threat Swarm'] : []),
@@ -162,6 +160,9 @@ export const TENANT_PERMISSION_OPTIONS: PermissionOption[] = [
   { key: 'siem-compliance',      label: 'EDR Compliance Audit',          description: 'Endpoint configuration assessment',       icon: ShieldCheck, requiredFeatures: ['edr'] },
   { key: 'siem-fim',             label: 'EDR File Integrity (FIM)',      description: 'Real-time endpoint file integrity events',icon: FileCheck,   requiredFeatures: ['edr'] },
   { key: 'siem-active-response', label: 'EDR Active Response',           description: 'Host containment & IP block actions',     icon: Zap,         requiredFeatures: ['edr'] },
+
+  // UEBA
+  { key: 'ueba', label: 'Identity (UEBA)', description: 'User risk, unusual sign-ins, sessions & Active Directory', icon: Users, requiredFeatures: ['ueba'] },
 ];
 
 export function buildPermissionCategories(feats: string[]): PermissionCategory[] {
@@ -174,7 +175,7 @@ export function buildPermissionCategories(feats: string[]): PermissionCategory[]
     return p.requiredFeatures.some(f => feats.includes(f));
   });
 
-  const cats: { id: 'shared' | 'ndr' | 'siem' | 'edr'; title: string; accent: 'cyan' | 'emerald' | 'sky' | 'violet'; keys: string[] }[] = [
+  const cats: { id: PermissionCategory['id']; title: string; accent: 'cyan' | 'emerald' | 'sky' | 'violet'; keys: string[] }[] = [
     {
       id: 'shared',
       title: 'OVERVIEW & SHARED',
@@ -204,6 +205,12 @@ export function buildPermissionCategories(feats: string[]): PermissionCategory[]
       keys: hasEdr
         ? ['edr', 'siem-agents', 'siem-agent-deploy', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response']
         : [],
+    },
+    {
+      id: 'ueba',
+      title: 'UEBA · USERS & IDENTITY',
+      accent: 'violet',
+      keys: ['ueba'],
     },
   ];
 

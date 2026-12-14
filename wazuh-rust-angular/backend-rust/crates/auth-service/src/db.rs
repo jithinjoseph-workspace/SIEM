@@ -30,31 +30,33 @@ pub struct Mfa {
     pub backup: Vec<String>,
 }
 
-/// EDR became a module of its own on 2026-12-10 (it was part of SIEM): once, every client with
-/// `siem` gets `edr`, and every user with the whole-SIEM permission `siem` gets `edr`, so nobody
-/// loses the agent pages. A marker row in `schema_migrations` stops it from running again (an
-/// admin may later take EDR away).
-async fn edr_module_migration(client: &Client) {
+/// A module that was part of others became one of its own: once, every client with one of
+/// `clients_with` gets it, and every user with one of `users_with` gets its permission, so nobody
+/// loses its pages. A marker row in `schema_migrations` stops it from running again (an admin may
+/// later take the module away).
+async fn split_module(client: &Client, module: &str, clients_with: &[&str], users_with: &[&str]) {
     #[derive(Deserialize, clickhouse::Row)]
     struct Cnt { n: u64 }
     let _ = client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name String, at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree ORDER BY name").execute().await;
-    let done = client.query("SELECT count() AS n FROM schema_migrations WHERE name = 'edr-module'").fetch_one::<Cnt>().await;
+    let marker = format!("{module}-module");
+    let done = client.query("SELECT count() AS n FROM schema_migrations WHERE name = ?").bind(&marker).fetch_one::<Cnt>().await;
     if !matches!(done, Ok(Cnt { n: 0 })) {
         return;
     }
     let list = |col: &str| format!("arrayMap(x -> trimBoth(x), splitByChar(',', coalesce({col}, '')))");
-    let add = |table: &str, col: &str| format!(
-        "ALTER TABLE {table} UPDATE {col} = concat({col}, ',edr') WHERE has({l}, 'siem') AND NOT has({l}, 'edr') SETTINGS mutations_sync = 1",
+    let add = |table: &str, col: &str, with: &[&str]| format!(
+        "ALTER TABLE {table} UPDATE {col} = concat({col}, ',{module}') WHERE hasAny({l}, ['{}']) AND NOT has({l}, '{module}') SETTINGS mutations_sync = 1",
+        with.join("','"),
         l = list(col)
     );
-    for q in [add("tenants", "features"), add("users", "permissions")] {
+    for q in [add("tenants", "features", clients_with), add("users", "permissions", users_with)] {
         if let Err(e) = client.query(&q).execute().await {
-            return tracing::warn!("EDR module migration not done (tried again at the next start): {e}");
+            return tracing::warn!("{marker} migration not done (tried again at the next start): {e}");
         }
     }
-    match client.query("INSERT INTO schema_migrations (name) VALUES ('edr-module')").execute().await {
-        Ok(_) => tracing::info!("EDR module migration: clients and users with SIEM now also have EDR"),
-        Err(e) => tracing::warn!("EDR module migration: marker not written: {e}"),
+    match client.query("INSERT INTO schema_migrations (name) VALUES (?)").bind(&marker).execute().await {
+        Ok(_) => tracing::info!("{marker} migration: clients with {clients_with:?} now also have {module}"),
+        Err(e) => tracing::warn!("{marker} migration: marker not written: {e}"),
     }
 }
 
@@ -71,7 +73,8 @@ impl AuthDb {
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at DateTime DEFAULT now()").execute().await;
         let _ = client.query(ACTIVITY_DDL).execute().await;
         let _ = client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await;
-        edr_module_migration(&client).await;
+        split_module(&client, "edr", &["siem"], &["siem"]).await; // 2026-12-10
+        split_module(&client, "ueba", &["siem", "ndr"], &["siem", "siem-alerts", "alerts"]).await; // 2026-12-15
         Ok(Self { client })
     }
 
@@ -892,5 +895,37 @@ mod tests {
         assert_eq!(super::escape(r"o'neil"), r"o\'neil");
         assert_eq!(super::escape(r"x\' UNION ALL SELECT"), r"x\\\' UNION ALL SELECT");
         assert_eq!(super::escape(r"x\"), r"x\\");
+    }
+}
+
+#[cfg(test)]
+mod split_module_tests {
+    use super::*;
+
+    /// Needs ClickHouse; works in a database of its own.
+    #[tokio::test]
+    #[ignore]
+    async fn nobody_loses_ueba_and_it_runs_once() {
+        let root = provigil_common::clickhouse::ClickHouseConfig::from_env().build_client();
+        let name = format!("split_module_test_{}", std::process::id());
+        let run = |c: Client, q: String| async move { c.query(&q).execute().await.unwrap() };
+        run(root.clone(), format!("CREATE DATABASE {name}")).await;
+        let db = root.clone().with_database(&name);
+        run(db.clone(), "CREATE TABLE tenants (id String, features Nullable(String)) ENGINE = MergeTree ORDER BY id".into()).await;
+        run(db.clone(), "CREATE TABLE users (id String, permissions String) ENGINE = MergeTree ORDER BY id".into()).await;
+        run(db.clone(), "INSERT INTO tenants VALUES ('a', 'ndr, ai'), ('b', 'edr,soar'), ('c', 'siem,ueba'), ('d', ''), ('e', NULL)".into()).await;
+        run(db.clone(), "INSERT INTO users VALUES ('a', 'dashboard,alerts'), ('b', 'siem-agents'), ('c', 'siem'), ('d', '')".into()).await;
+        let read = |q: &'static str| { let db = db.clone(); async move { db.query(q).fetch_all::<String>().await.unwrap() } };
+        split_module(&db, "ueba", &["siem", "ndr"], &["siem", "siem-alerts", "alerts"]).await;
+        let tenants = read("SELECT coalesce(features, 'null') FROM tenants ORDER BY id").await;
+        let users = read("SELECT permissions FROM users ORDER BY id").await;
+        // an admin takes it away: the next start leaves it so
+        run(db.clone(), "ALTER TABLE tenants UPDATE features = 'ndr' WHERE id = 'a' SETTINGS mutations_sync = 1".into()).await;
+        split_module(&db, "ueba", &["siem", "ndr"], &["siem"]).await;
+        let after = read("SELECT coalesce(features, '') FROM tenants WHERE id = 'a'").await;
+        run(root, format!("DROP DATABASE {name}")).await;
+        assert_eq!(tenants, ["ndr, ai,ueba", "edr,soar", "siem,ueba", "", "null"]);
+        assert_eq!(users, ["dashboard,alerts,ueba", "siem-agents", "siem,ueba", ""]);
+        assert_eq!(after, ["ndr"]);
     }
 }

@@ -591,8 +591,9 @@ pub async fn auth_middleware(
     resp
 }
 
-/// An API any of these modules allows (split on `|` by the auth middleware).
-pub(crate) const NDR_OR_SIEM: &str = "ndr|siem|edr";
+/// Taking in logs (ingest keys, syslog devices, Microsoft 365, connectors): for the SIEM, or for
+/// UEBA's sign-ins. Alternatives are split on `|` by the auth middleware.
+pub(crate) const LOG_MODULES: &str = "siem|ueba";
 /// The EDR pages' permissions. They keep their `siem-` names from when EDR was part of SIEM, so
 /// the pages already given to users stay given; the `edr` suite grants them, `siem` no longer does.
 /// SIEM clients have no agent on their PCs: their page is Collectors (`siem-collectors`).
@@ -602,7 +603,7 @@ pub(crate) const EDR_PERMISSIONS: [&str; 5] = ["siem-agents", "siem-vulnerabilit
 /// sessions, the platform figures and sensor lists) and SIEM-shaped copies of NDR addresses the
 /// one console no longer calls (NDR pages call the NDR engine under /api/ndr).
 fn required_module(path: &str) -> Option<&'static str> {
-    use provigil_common::modules::{AI, SIEM, SOAR, THREAT_INTEL};
+    use provigil_common::modules::{AI, SIEM, SOAR, THREAT_INTEL, UEBA};
     let p = path.trim_end_matches('/');
     let under = |prefix: &str| p == prefix || p.starts_with(&format!("{prefix}/"));
     const SIEM_PREFIXES: [&str; 31] = [
@@ -624,13 +625,21 @@ fn required_module(path: &str) -> Option<&'static str> {
     if ["/api/v1/ai", "/api/aria"].iter().any(|x| under(x)) {
         return Some(AI);
     }
-    // what an NDR licence also needs (agentless logs, UEBA and AD, reports)
-    const SHARED: [&str; 9] = [
-        "/api/v1/ad", "/api/v1/ueba", "/api/v1/siem/history-import",
-        "/api/siem/connectors", "/api/siem/ingest-keys", "/api/siem/sources", "/api/sources", "/api/v1/syslog", "/api/v1/reports",
+    if under("/api/v1/ueba") || under("/api/v1/ad") {
+        return Some(UEBA);
+    }
+    if under("/api/v1/reports") {
+        return Some("ndr|siem|edr|ueba");
+    }
+    // Azure flow logs are network flows: NDR reads them too
+    if under("/api/siem/connectors/azure-flows") {
+        return Some("ndr|siem|ueba");
+    }
+    const LOG_INTAKE: [&str; 6] = [
+        "/api/v1/siem/history-import", "/api/siem/connectors", "/api/siem/ingest-keys", "/api/siem/sources", "/api/sources", "/api/v1/syslog",
     ];
-    if SHARED.iter().any(|x| under(x)) {
-        return Some(NDR_OR_SIEM);
+    if LOG_INTAKE.iter().any(|x| under(x)) {
+        return Some(LOG_MODULES);
     }
     // a SIEM client's collectors are agents too, so the agent list, groups and deployment answer
     // both (who sees what: required_permission, get_agents); the agent's EDR parts (inventory, FIM, configuration checks,
@@ -678,7 +687,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
     } else if starts("/api/v1/siem/intel") || starts("/api/threat-intel") || starts("/api/v1/threat-intel") {
         Some("siem-alerts|intel")
     } else if starts("/api/v1/ueba") || starts("/api/v1/ad") {
-        Some("siem-alerts|alerts")
+        Some("ueba")
     } else if starts("/api/v1/assets") {
         Some("siem-agents")
     } else if ["/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/imported", "/api/v1/vulnerabilities/passive"].iter().any(|x| starts(x)) {
@@ -913,12 +922,15 @@ mod tests {
             assert_eq!(required_module(p), Some("siem|edr"), "{p}");
             assert_eq!(required_permission(&Method::GET, p), Some("alerts|siem-alerts"), "{p}");
         }
-        assert_eq!(required_permission(&Method::GET, "/api/v1/ueba/all-users"), Some("siem-alerts|alerts"));
-        assert_eq!(required_permission(&Method::GET, "/api/v1/ad/objects"), Some("siem-alerts|alerts"));
-        // what an NDR-only licence needs too (agentless UEBA, logs)
-        for p in ["/api/v1/ueba/all-users", "/api/v1/ad/sync", "/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices"] {
-            assert_eq!(required_module(p), Some(NDR_OR_SIEM), "{p}");
+        for p in ["/api/v1/ueba/all-users", "/api/v1/ad/objects"] {
+            assert_eq!(required_module(p), Some("ueba"), "{p}");
+            assert_eq!(required_permission(&Method::GET, p), Some("ueba"), "{p}");
         }
+        // UEBA without SIEM still takes in sign-in logs
+        for p in ["/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices"] {
+            assert_eq!(required_module(p), Some(LOG_MODULES), "{p}");
+        }
+        assert_eq!(required_module("/api/siem/connectors/azure-flows"), Some("ndr|siem|ueba"), "network flows");
         assert_eq!(required_module("/api/v1/vulnerabilities/summary"), Some("edr"), "agent vulnerabilities are EDR");
         assert_eq!(required_module("/api/v1/xdr/incidents"), Some("siem|edr"));
         assert_eq!(required_module("/api/v1/agents"), Some("siem|edr"), "SIEM pages read the agent list");
@@ -1058,6 +1070,7 @@ mod tests {
         assert!(c.has_permission("siem-alerts|intel") && !c.has_permission("siem-alerts|alerts"), "either alternative");
         c.permissions = vec!["siem".into()];
         assert!(c.has_permission("siem-alerts") && !c.has_permission("dashboard"));
+        assert!(!c.has_permission("ueba"), "UEBA is its own module, not in the SIEM suite");
         assert!(!c.has_permission("siem-fim"), "EDR pages are not in the SIEM suite");
         c.permissions = vec!["edr".into()];
         assert!(c.has_permission("siem-fim") && c.has_permission("siem-agents") && !c.has_permission("siem-alerts"), "the EDR suite");

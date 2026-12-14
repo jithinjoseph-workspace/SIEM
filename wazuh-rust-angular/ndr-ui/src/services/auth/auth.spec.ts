@@ -29,6 +29,14 @@ describe('AuthService', () => {
     expect(service.licensedFor('siem-agents')).toBe(false);
     expect(service.licensedFor('siem-collectors')).toBe(true);
     expect(service.siemHomeRoute()).toBe('/analyst/siem-collectors');
+    // UEBA is its own module: not in the SIEM suite, and needs its licence
+    as(['siem'], ['siem', 'ueba']);
+    expect(service.hasPermission('ueba')).toBe(false);
+    as(['ueba'], ['ndr']);
+    expect(service.licensedFor('ueba')).toBe(false);
+    as(['ueba'], ['ueba']);
+    expect(service.licensedFor('ueba')).toBe(true);
+    expect(service.getDefaultRoute(), 'UEBA alone opens its own page').toBe('/analyst/siem-identity');
     as(['assets'], ['ndr']);
     expect(service.licensedFor('siem-agents|assets'), 'shared with NDR').toBe(true);
   });

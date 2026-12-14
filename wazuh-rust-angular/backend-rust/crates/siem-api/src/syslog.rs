@@ -15,6 +15,31 @@ pub enum Origin {
     Source { id: String, name: String, tenant: String },
 }
 
+impl Origin {
+    /// The client: the device's certificate, else the source-IP map, else the default client.
+    fn tenant(&self, peer_ip: &str) -> String {
+        match self {
+            Origin::Device(d) => d.tenant_id.clone(),
+            Origin::Source { tenant, .. } => tenant.clone(),
+            Origin::Ip => crate::syslog_tenancy::get().and_then(|st| st.tenant_for_ip(peer_ip)).unwrap_or_else(|| tenancy::DEFAULT_TENANT.to_string()),
+        }
+    }
+}
+
+/// `log_intake::takes_logs`, kept 10 s per client: it verifies the licence, too slow for every line.
+fn takes_logs(state: &AppState, tenant: &str) -> bool {
+    use std::{collections::HashMap, sync::{LazyLock, Mutex}, time::{Duration, Instant}};
+    static SEEN: LazyLock<Mutex<HashMap<String, (bool, Instant)>>> = LazyLock::new(Default::default);
+    if let Some((ok, at)) = SEEN.lock().unwrap().get(tenant) {
+        if at.elapsed() < Duration::from_secs(10) {
+            return *ok;
+        }
+    }
+    let ok = crate::log_intake::takes_logs(state, tenant);
+    SEEN.lock().unwrap().insert(tenant.to_string(), (ok, Instant::now()));
+    ok
+}
+
 /// Spawns background tasks for UDP and TCP syslog ingestion
 pub fn start_syslog_listeners(state: AppState) {
     let udp_port = std::env::var("SYSLOG_UDP_PORT")
@@ -156,6 +181,10 @@ fn next_frame(p: &[u8]) -> Option<(Vec<u8>, usize)> {
 }
 
 pub(crate) async fn process_syslog_line(line: &str, peer_ip: &str, origin: &Origin, state: &AppState) {
+    // accepted from the sender and dropped without SIEM or UEBA, as the gateway does
+    if !takes_logs(state, &origin.tenant(peer_ip)) {
+        return;
+    }
     let raw_event = syslog_event(line, peer_ip, origin, state);
     store(state, raw_event).await;
 }
@@ -203,14 +232,11 @@ async fn store(state: &AppState, ev: RawEvent) {
 /// One syslog line as the platform's event: the device or source registered and kept alive, the
 /// client's parsers' fields added, the line checked by the rules (an alert delivered). Not stored.
 pub(crate) fn syslog_event(line: &str, peer_ip: &str, origin: &Origin, state: &AppState) -> RawEvent {
-    // the tenant: the device's certificate, else the source-IP map, else the default tenant
-    let (agent_id, agent_name, tenant) = match origin {
-        Origin::Device(d) => (format!("syslog-{}", d.id), d.name.clone(), d.tenant_id.clone()),
-        Origin::Source { id, name, tenant } => (id.clone(), name.clone(), tenant.clone()),
-        Origin::Ip => {
-            let t = crate::syslog_tenancy::get().and_then(|st| st.tenant_for_ip(peer_ip)).unwrap_or_else(|| tenancy::DEFAULT_TENANT.to_string());
-            (format!("syslog-{}", peer_ip), format!("net-device-{}", peer_ip), t)
-        }
+    let tenant = origin.tenant(peer_ip);
+    let (agent_id, agent_name) = match origin {
+        Origin::Device(d) => (format!("syslog-{}", d.id), d.name.clone()),
+        Origin::Source { id, name, .. } => (id.clone(), name.clone()),
+        Origin::Ip => (format!("syslog-{}", peer_ip), format!("net-device-{}", peer_ip)),
     };
     state.agent_tenants.write().unwrap().insert(agent_id.clone(), tenant.clone());
 
@@ -271,7 +297,19 @@ pub(crate) fn syslog_event(line: &str, peer_ip: &str, origin: &Origin, state: &A
 
 #[cfg(test)]
 mod tests {
-    use super::next_frame;
+    use super::*;
+
+    #[tokio::test]
+    async fn lines_of_a_client_without_siem_or_ueba_are_dropped() {
+        let st = crate::test_state::state().await;
+        for (id, features) in [("sys-ndr", ["ndr"]), ("sys-ueba", ["ueba"])] {
+            st.tenants.write().unwrap().push(serde_json::from_value(serde_json::json!({ "id": id, "name": id, "features": features })).unwrap());
+        }
+        assert!(!takes_logs(&st, "sys-ndr") && takes_logs(&st, "sys-ueba"));
+        let from = Origin::Source { id: "sys-x".into(), name: "x".into(), tenant: "sys-ndr".into() };
+        process_syslog_line("<13>Dec 15 10:00:00 fw test", "10.0.0.1", &from, &st).await;
+        assert!(!st.agents.read().unwrap().contains_key("sys-x"), "nothing is registered or stored");
+    }
 
     #[test]
     fn framing() {

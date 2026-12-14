@@ -204,6 +204,7 @@ export class AuthService implements OnDestroy {
     // No features set in JWT — derive from installed product mode
     if (feature === 'ndr')  return this.config.hasNdr();
     if (feature === 'siem') return this.config.hasSiem();
+    if (feature === 'ueba') return true; // it was part of both
     return false;
   }
 
@@ -266,6 +267,7 @@ export class AuthService implements OnDestroy {
     const pages: [string, string][] = [
       ['siem-dashboard', C + '/overview'],
       ['siem-alerts', C + '/alerts'],
+      ['ueba', '/analyst/siem-identity'],
       ['siem-logs', C + '/telemetry'],
       ['siem-collectors', '/analyst/siem-collectors'],
       ['siem-agents', '/analyst/agents'],
@@ -284,9 +286,10 @@ export class AuthService implements OnDestroy {
   }
 
   /** Whether the client's licence has the product a page belongs to (EDR pages: EDR, other
-   *  `siem-` pages: SIEM). A page shared by products ('siem-agents|assets'): either. */
+   *  `siem-` pages: SIEM, `ueba`: UEBA). A page shared by products ('siem-agents|assets'): either. */
   licensedFor(permission: string): boolean {
     return permission.split('|').some(p => EDR_PERMISSIONS.includes(p) ? this.hasFeature('edr')
+      : p === 'ueba' ? this.hasFeature('ueba')
       : !p.startsWith('siem') || this.hasFeature('siem'));
   }
 

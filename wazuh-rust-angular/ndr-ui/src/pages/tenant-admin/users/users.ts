@@ -101,7 +101,7 @@ export class UsersSection implements OnInit, OnDestroy {
   // ── Identity & Access Studio Modal State ─────────────────────────────────
   readonly showPassword      = signal(false);
   readonly permSearch        = signal('');
-  readonly permServiceFilter = signal<'all' | 'shared' | 'ndr' | 'siem' | 'edr'>('all');
+  readonly permServiceFilter = signal<'all' | PermissionCategory['id']>('all');
   readonly cloneSourceUserId = signal('');
   private readonly permRevision = signal(0);
 

@@ -13,13 +13,20 @@ pub const AI: &str = "ai";
 pub const EDR: &str = "edr";
 /// When EDR became a module of its own (2026-12-10 00:00 UTC, Unix seconds).
 pub const EDR_SINCE: u64 = 1_796_860_800;
+/// Users and entities: unusual sign-ins, Active Directory. Until 2026-12-15 it was part of `siem`
+/// and of `ndr`.
+pub const UEBA: &str = "ueba";
+/// When UEBA became a module of its own (2026-12-15 00:00 UTC, Unix seconds).
+pub const UEBA_SINCE: u64 = 1_797_292_800;
 
-/// A licence's modules as they are today: one issued before EDR was a module of its own and
-/// naming SIEM also covers EDR (the agent came with SIEM then).
-pub fn with_edr(mut features: Vec<String>, issued_at: u64) -> Vec<String> {
-    let has = |m: &str| features.iter().any(|f| f.trim() == m);
-    if issued_at < EDR_SINCE && has(SIEM) && !has(EDR) {
-        features.push(EDR.to_string());
+/// A licence's modules as they are today: one issued before EDR (UEBA) was a module of its own
+/// also covers it when it names the module it was part of.
+pub fn with_split_modules(mut features: Vec<String>, issued_at: u64) -> Vec<String> {
+    for (module, since, part_of) in [(EDR, EDR_SINCE, &[SIEM][..]), (UEBA, UEBA_SINCE, &[SIEM, NDR])] {
+        let has = |m: &str| features.iter().any(|f| f.trim() == m);
+        if issued_at < since && !has(module) && part_of.iter().any(|m| has(m)) {
+            features.push(module.to_string());
+        }
     }
     features
 }
@@ -46,6 +53,7 @@ pub fn refusal(module: &str) -> String {
             SOAR => "SOAR",
             THREAT_INTEL => "Threat Intelligence",
             AI => "AI",
+            UEBA => "UEBA",
             other => other,
         })
         .collect::<Vec<_>>()
@@ -76,10 +84,14 @@ mod tests {
     }
 
     #[test]
-    fn old_siem_licences_keep_edr() {
-        assert_eq!(with_edr(f(&["siem"]), EDR_SINCE - 1), f(&["siem", "edr"]), "issued before EDR was split off");
-        assert_eq!(with_edr(f(&["siem"]), EDR_SINCE), f(&["siem"]), "a new licence says EDR itself");
-        assert_eq!(with_edr(f(&["ndr"]), 1), f(&["ndr"]));
-        assert_eq!(with_edr(f(&["siem", "edr"]), 1), f(&["siem", "edr"]), "no duplicate");
+    fn old_licences_keep_modules_split_off_later() {
+        let now = |list: &[&str], at: u64| with_split_modules(f(list), at);
+        assert_eq!(now(&["siem"], EDR_SINCE - 1), f(&["siem", "edr", "ueba"]), "issued before EDR was split off");
+        assert_eq!(now(&["siem"], EDR_SINCE), f(&["siem", "ueba"]), "a licence since then says EDR itself");
+        assert_eq!(now(&["ndr"], UEBA_SINCE - 1), f(&["ndr", "ueba"]), "UEBA was part of NDR too");
+        assert_eq!(now(&["siem", "ndr"], UEBA_SINCE), f(&["siem", "ndr"]), "a new licence says UEBA itself");
+        assert_eq!(now(&["edr", "soar"], 1), f(&["edr", "soar"]), "never part of these");
+        assert_eq!(now(&["siem", "edr", "ueba"], 1), f(&["siem", "edr", "ueba"]), "no duplicate");
+        assert_eq!(now(&[], 1), f(&[]), "an empty list stays empty (not limited)");
     }
 }

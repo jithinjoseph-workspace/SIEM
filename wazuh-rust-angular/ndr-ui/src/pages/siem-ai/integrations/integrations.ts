@@ -16,7 +16,7 @@ const SOAR = '/analyst/soar', INT = { tab: 'integrations' };
 const SOURCES = '/tenant-admin/siem-sources';
 /** The permission each analyst setup page's route asks for (app.routes.ts). */
 const PAGE_PERMISSION: Record<string, string> = {
-  '/analyst/agents': 'siem-agents', '/analyst/setup': 'setup', '/analyst/siem-identity': 'siem-alerts|alerts',
+  '/analyst/agents': 'siem-agents', '/analyst/setup': 'setup', '/analyst/siem-identity': 'ueba',
   '/analyst/siem-coverage': 'siem-agents', '/analyst/siem-threat-intel': 'siem-alerts|intel', [SOAR]: 'soar',
 };
 const CATALOGUE: Item[] = [
@@ -59,13 +59,18 @@ export class Integrations implements OnInit {
   private auth = inject(AuthService);
 
   readonly admin = this.auth.isAdmin() || this.auth.isTenantAdmin();
+  /** Log sources and connectors come with SIEM or UEBA (siem-api tenancy.rs LOG_MODULES). */
+  readonly takesLogs = this.auth.hasFeature('siem') || this.auth.hasFeature('ueba');
   q = signal('');
   readonly categories = [...new Set(CATALOGUE.map(i => i.category))];
   shown = computed(() => {
     const q = this.q().toLowerCase();
     // the endpoint agent comes with EDR: without it the client is agentless
     const agents = this.auth.hasFeature('edr');
-    return CATALOGUE.filter(i => (agents || i.link !== '/analyst/agents') && (!q || (i.name + ' ' + i.what).toLowerCase().includes(q)));
+    const ueba = this.auth.hasFeature('ueba');
+    const licensed = (link: string) => link === '/analyst/agents' ? agents : link === '/analyst/siem-identity' ? ueba
+      : link === SOURCES || link === '/tenant-admin/syslog-devices' ? this.takesLogs : true;
+    return CATALOGUE.filter(i => licensed(i.link) && (!q || (i.name + ' ' + i.what).toLowerCase().includes(q)));
   });
   inCategory(c: string) { return this.shown().filter(i => i.category === c); }
 
@@ -88,7 +93,7 @@ export class Integrations implements OnInit {
   msg = signal('');
   testResult = signal<any>(null);
 
-  ngOnInit() { this.load(); }
+  ngOnInit() { if (this.takesLogs) this.load(); }
 
   load() {
     this.http.get<any>('/api/siem/connectors/custom').subscribe({

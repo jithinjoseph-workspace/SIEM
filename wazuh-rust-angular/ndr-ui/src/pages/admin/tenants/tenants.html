@@ -515,6 +515,10 @@
       <span>Threat Intel — External feed collection (CISA, OTX, AbuseIPDB)</span>
     </label>
     <label class="toggle-field">
+      <input [(ngModel)]="featureForm.ueba" type="checkbox" />
+      <span>UEBA — User behaviour: unusual sign-ins, Active Directory, sign-in log sources</span>
+    </label>
+    <label class="toggle-field">
       <input [(ngModel)]="featureForm.ai" type="checkbox" />
       <span>AI Analysis — ARIA threat explanations &amp; AI activity</span>
     </label>

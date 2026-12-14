@@ -220,7 +220,7 @@ pub fn spawn(state: AppState) {
         tokio::time::sleep(Duration::from_secs(90)).await;
         loop {
             let now = chrono::Utc::now().timestamp();
-            for tenant in crate::predictions::tenant_ids(&state) {
+            for tenant in crate::predictions::tenant_ids(&state).into_iter().filter(|t| crate::log_intake::takes_logs(&state, t)) {
                 for c in load(&state, &tenant).await {
                     if c.enabled && now - c.last_run >= c.every_minutes.max(1) as i64 * 60 {
                         let done = run_one(&state, &tenant, c).await;

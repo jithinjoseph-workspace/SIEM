@@ -102,10 +102,8 @@ export class Sidebar implements OnInit, OnDestroy {
     if (hasNdr && has('network-map')) networkItems.push({ label: 'Network Map', route: '/analyst/network-map', icon: Network,  permission: 'network-map' });
     if (hasNdr && has('alerts'))      networkItems.push({ label: 'Machine Learning', route: '/analyst/ml', icon: Brain, permission: 'alerts' });
     if (hasNdr && has('assets'))      networkItems.push({ label: 'Assets',      route: '/analyst/assets',      icon: Server,   permission: 'assets'      });
-    // pages NDR shares with SIEM (UEBA from agentless logs, threat feeds): in the
-    // SIEM menu when the client has SIEM, else here
+    // threat feeds, shared by NDR and SIEM: in the SIEM menu when the client has SIEM, else here
     if (hasNdr && !this.auth.hasFeature('siem')) {
-      if (has('alerts')) threatItems.push({ label: 'Identity (UEBA)', route: '/analyst/siem-identity', icon: Users, permission: 'alerts' });
       if (has('intel') && this.auth.hasFeature('threat_intel')) threatItems.push({ label: 'Threat Feeds', route: '/analyst/siem-threat-intel', icon: Globe, permission: 'intel' });
     }
 
@@ -165,7 +163,6 @@ export class Sidebar implements OnInit, OnDestroy {
     ]);
     const intelSiemItems = siemGroup([
       { label: 'Threat Intel',        route: '/analyst/siem-threat-intel',  icon: Globe,       permission: 'siem-alerts' },
-      { label: 'Identity (UEBA)',     route: '/analyst/siem-identity',      icon: Users,       permission: 'siem-alerts' },
       { label: 'Threat Predictions',  route: '/analyst/siem-predictions',   icon: Crosshair,   permission: 'siem-mitre' },
       { label: 'Threat Swarm',        route: '/analyst/siem-swarm',         icon: Share2,      permission: 'siem-alerts' },
       { label: 'Security Posture',    route: '/analyst/siem-posture',       icon: ShieldCheck, permission: 'siem-alerts' },
@@ -183,6 +180,9 @@ export class Sidebar implements OnInit, OnDestroy {
       { label: 'Active Response',     route: '/analyst/active-response', icon: Zap,         permission: 'siem-active-response' },
       { label: 'Deception',           route: '/analyst/deception',       icon: Sparkles,    permission: 'siem-agents' },
     ]);
+    const identityItems = licensed(this.auth.hasFeature('ueba'))([
+      { label: 'Identity (UEBA)',     route: '/analyst/siem-identity',      icon: Users,       permission: 'ueba' },
+    ]);
     const integrityItems = edrGroup([
       { label: 'File Integrity (FIM)', route: '/analyst/fim',            icon: FileCheck,   permission: 'siem-fim' },
       { label: 'Compliance',          route: '/analyst/compliance',      icon: ShieldCheck, permission: 'siem-compliance' },
@@ -198,7 +198,7 @@ export class Sidebar implements OnInit, OnDestroy {
       overviewItems.push({ label: 'XDR Tuning', route: '/xdr/tuning', icon: Settings });
     }
 
-    // Overview (shared) first, then NDR, SIEM and EDR; a product heading above each product's
+    // Overview (shared) first, then NDR, SIEM, EDR and UEBA; a product heading above each product's
     // groups when the client has more than one. Section names are unique (they key the collapse state).
     const group = (section: string, items: NavItem[]): NavGroup[] => items.length ? [{ section, collapsed: false, items }] : [];
     const products = [
@@ -214,7 +214,7 @@ export class Sidebar implements OnInit, OnDestroy {
         ...group('LOG MONITORING', monitorItems),
         ...group('INVESTIGATE', investigateItems),
         ...group('LOG DETECTION', detectionItems),
-        ...group('THREAT INTEL & IDENTITY', intelSiemItems),
+        ...group('THREAT INTEL', intelSiemItems),
         ...group('AI OVERSIGHT', oversightItems),
       ] },
       { name: 'EDR', groups: [
@@ -223,6 +223,7 @@ export class Sidebar implements OnInit, OnDestroy {
         ...group('INTEGRITY & COMPLIANCE', integrityItems),
         ...group('ENDPOINT RISK', endpointRiskItems),
       ] },
+      { name: 'UEBA', groups: group('USERS & IDENTITY', identityItems) },
     ].filter(p => p.groups.length);
     if (products.length > 1) products.forEach(p => p.groups[0].product = p.name);
     this.navGroups = [...group('OVERVIEW', overviewItems), ...products.flatMap(p => p.groups)];

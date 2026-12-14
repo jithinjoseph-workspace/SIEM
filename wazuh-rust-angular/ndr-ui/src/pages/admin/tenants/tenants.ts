@@ -69,7 +69,7 @@ export class Tenants implements OnInit, OnDestroy {
 
   // Feature management
   featureTenant: any  = null;
-  featureForm         = { ndr: false, siem: false, edr: false, soar: false, threat_intel: false, ai: false };
+  featureForm         = { ndr: false, siem: false, edr: false, soar: false, threat_intel: false, ueba: false, ai: false };
   savingFeatures      = false;
 
   // License generation
@@ -503,6 +503,7 @@ export class Tenants implements OnInit, OnDestroy {
       edr:          feats.includes('edr'),
       soar:         feats.includes('soar'),
       threat_intel: feats.includes('threat_intel'),
+      ueba:         feats.includes('ueba'),
       ai:           feats.includes('ai'),
     };
     this.cdr.detectChanges();
@@ -518,6 +519,7 @@ export class Tenants implements OnInit, OnDestroy {
     if (this.featureForm.edr)          features.push('edr');
     if (this.featureForm.soar)         features.push('soar');
     if (this.featureForm.threat_intel) features.push('threat_intel');
+    if (this.featureForm.ueba)         features.push('ueba');
     if (this.featureForm.ai)           features.push('ai');
     this.savingFeatures = true;
     this.api.setTenantFeatures(this.featureTenant.id, features).subscribe({

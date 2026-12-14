@@ -63,7 +63,7 @@ export const routes: Routes = [
       { path: 'dashboards',         redirectTo: '/analyst/dashboard', pathMatch: 'full' },
       { path: 'siem-collectors',    canActivate: [authGuard], data: { permission: 'siem-collectors' }, loadComponent: () => import('../pages/siem-ai/collectors/siem-collectors').then(m => m.SiemCollectors) },
       { path: 'siem-coverage',      canActivate: [authGuard], data: { permission: 'siem-agents' }, loadComponent: () => import('../pages/siem-ai/coverage/siem-coverage').then(m => m.SiemCoverage) },
-      { path: 'siem-identity',      canActivate: [authGuard], data: { permission: 'siem-alerts|alerts' }, loadComponent: () => import('../pages/siem-ai/identity/siem-identity').then(m => m.SiemIdentity) },
+      { path: 'siem-identity',      canActivate: [authGuard], data: { permission: 'ueba' }, loadComponent: () => import('../pages/siem-ai/identity/siem-identity').then(m => m.SiemIdentity) },
       { path: 'siem-posture',       canActivate: [authGuard], data: { permission: 'siem-alerts' }, loadComponent: () => import('../pages/siem-ai/posture/siem-posture').then(m => m.SiemPosture) },
       { path: 'siem-predictions',   canActivate: [authGuard], data: { permission: 'siem-mitre' },  loadComponent: () => import('../pages/siem-ai/predictions/siem-predictions').then(m => m.SiemPredictions) },
       { path: 'siem-retrospective', canActivate: [authGuard], data: { permission: 'siem-rules' },  loadComponent: () => import('../pages/siem-ai/retrospective/siem-retrospective').then(m => m.SiemRetrospective) },

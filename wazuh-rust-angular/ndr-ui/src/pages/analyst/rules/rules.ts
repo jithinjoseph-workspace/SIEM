@@ -1,5 +1,6 @@
 ﻿import { ActivatedRoute } from '@angular/router';
 import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -11,7 +12,7 @@ import { reportRxjsError } from '../../../services/error-reporter/error-reporter
 @Component({
   selector: 'app-rules',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule, FormsModule],
+  imports: [NeedsLevel, CommonModule, LucideAngularModule, FormsModule],
   templateUrl: './rules.html',
   styleUrl: './rules.css'
 })

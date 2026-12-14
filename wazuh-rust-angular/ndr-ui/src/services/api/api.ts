@@ -568,8 +568,9 @@ export class Api {
     return this.http.post(`${this.baseUrl}/auth/users/${id}/status`, { active });
   }
 
-  updateUserPermissions(id: string, permissions: string[]): Observable<any> {
-    return this.http.put(`${this.baseUrl}/auth/users/${id}/permissions`, { permissions });
+  /** The roles the signed-in admin may give, with the permissions each starts with. */
+  getUserRoles(): Observable<{ roles: { role: string; permissions: string[] }[] }> {
+    return this.http.get<any>(`${this.baseUrl}/auth/users/roles`);
   }
 
   resetUserPassword(id: string, password: string): Observable<any> {

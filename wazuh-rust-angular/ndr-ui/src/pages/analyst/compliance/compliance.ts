@@ -1,4 +1,5 @@
 import { Component, OnInit, signal, computed, inject } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -45,7 +46,7 @@ export interface ExtendedFramework extends ComplianceFramework {
 @Component({
   selector: 'app-compliance',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './compliance.html',
   styleUrl: './compliance.css',
 })

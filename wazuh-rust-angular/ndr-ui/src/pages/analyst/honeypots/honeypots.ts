@@ -1,4 +1,5 @@
 import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -18,7 +19,7 @@ interface Honeypot {
 @Component({
   selector: 'app-honeypots',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './honeypots.html',
   styleUrl: './honeypots.scss',
 })

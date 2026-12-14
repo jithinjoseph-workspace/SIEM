@@ -1,4 +1,5 @@
 import { Component, signal, inject } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -11,7 +12,7 @@ import { LogtestResult } from '../../../services/siem/siem.models';
 @Component({
   selector: 'app-logtest',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './logtest.html',
   styleUrl: './logtest.css',
 })

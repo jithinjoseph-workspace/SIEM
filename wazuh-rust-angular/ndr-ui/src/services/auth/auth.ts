@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy } from '@angular/core';
+import { Injectable, OnDestroy, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, of, tap, Subscription } from 'rxjs';
@@ -7,11 +7,9 @@ import { ConfigService } from '../config/config.service';
 
 import { reportRxjsError } from '../error-reporter/error-reporter';
 import { Page, PAGES, pageLicensed, pagesAt } from '../../app/pages';
+import { atLeast, Level, levelOf, parsePermissions } from './permissions';
 
-/** The EDR pages' permissions (siem-api tenancy.rs EDR_PERMISSIONS): `siem-` names kept from when
- *  EDR was part of SIEM; granted by the 'edr' suite, not by 'siem'. SIEM has collectors
- *  ('siem-collectors'), not agents on the PCs. */
-export const EDR_PERMISSIONS = ['siem-agents', 'siem-agent-deploy', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response'];
+export { EDR_PERMISSIONS } from './permissions';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService implements OnDestroy {
@@ -24,6 +22,9 @@ export class AuthService implements OnDestroy {
    * promptly, low enough to not meaningfully increase server load.
    */
   private readonly SESSION_POLL_MS = 30_000;
+  /** Why the server refused the last change, for the bar above the page (analyst-layout). */
+  readonly refused = signal('');
+
   private sessionPollInterval: ReturnType<typeof setInterval> | null = null;
   private sessionPollSub: Subscription | null = null;
 
@@ -78,7 +79,7 @@ export class AuthService implements OnDestroy {
     }
     localStorage.setItem(this.USER_KEY, JSON.stringify({
       ...res.user,
-      permissions: this.normalizePermissions(res.user?.permissions),
+      permissions: parsePermissions(res.user?.permissions),
       sensor_ids: res.user.sensor_ids ?? [],
       expires_at: res.user.expires_at,
     }));
@@ -125,7 +126,7 @@ export class AuthService implements OnDestroy {
           localStorage.setItem(this.USER_KEY, JSON.stringify({
             ...current,
             ...res.user,
-            permissions: this.normalizePermissions(res.user.permissions),
+            permissions: parsePermissions(res.user.permissions),
           }));
           this.userDataFreshAt = Date.now();
         }
@@ -144,7 +145,7 @@ export class AuthService implements OnDestroy {
       const user = JSON.parse(u);
       return {
         ...user,
-        permissions: this.normalizePermissions(user?.permissions),
+        permissions: parsePermissions(user?.permissions),
       };
     } catch {
       return null;
@@ -220,27 +221,25 @@ export class AuthService implements OnDestroy {
     return derived.length ? derived : ['ndr'];
   }
 
-  /** `permission` may name alternatives, 'siem-alerts|alerts': a page shared by SIEM and NDR. */
-  hasPermission(permission: string): boolean {
-    if (permission.includes('|')) return permission.split('|').some(p => this.hasPermission(p));
+  /** The user's level for a permission ('siem-alerts|alerts': the higher of the two); null: none. */
+  level(permission: string): Level | null {
     const user = this.getUser();
-    if (!user) return false;
-    if (this.isAdmin() || user.role === 'tenant_admin') return true;
+    if (!user) return null;
+    if (this.isAdmin() || user.role === 'tenant_admin') return 'full';
+    return permission.split('|')
+      .map(p => levelOf(user.permissions ?? [], p, user.role))
+      .reduce((best, l) => l && (!best || atLeast(l, best)) ? l : best, null);
+  }
 
-    const perms = this.normalizePermissions(user.permissions);
+  /** Whether the user has a permission, at `need` or above. */
+  hasPermission(permission: string, need: Level = 'view'): boolean {
+    return atLeast(this.level(permission), need);
+  }
 
-    // Same rule as siem-api (AuthCtx::has_permission): the page itself, its product's suite
-    // ('siem' for SIEM pages, 'edr' for EDR pages), or 'all'
-    if (perms.includes('all')) return true;
-    // deploying agents is granted on its own, never by a suite
-    if (permission !== 'siem-agent-deploy') {
-      const edr = EDR_PERMISSIONS.includes(permission);
-      if (edr && perms.includes('edr')) return true;
-      if (!edr && permission.startsWith('siem') && perms.includes('siem')) return true;
-    }
-    if (permission === 'dashboard' && (perms.includes('dashboard') || user.role === 'analyst')) return true;
-
-    return perms.includes(permission);
+  /** What the user may do on the page at this address. */
+  pageLevel(url: string): Level {
+    const page = pagesAt(url).find(p => p.permission && this.mayOpen(p));
+    return page ? this.level(page.permission!) ?? 'view' : 'full';
   }
 
   getDefaultRoute(): string {
@@ -273,24 +272,7 @@ export class AuthService implements OnDestroy {
         || (this.hasFeature('siem') && this.hasPermission('siem-dashboard'))
         || this.hasFeature('edr');
     }
-    return !page.permission || this.hasPermission(page.permission);
-  }
-
-  normalizePermissions(value: unknown): string[] {
-    const rawPermissions = Array.isArray(value)
-      ? value
-      : typeof value === 'string'
-        ? value.split(',')
-        : [];
-
-    return Array.from(new Set(rawPermissions
-      .map(permission => String(permission).trim())
-      .filter(Boolean)
-      .map(permission => permission.endsWith(':view')
-        ? permission.replace(':view', '')
-        : permission
-      )
-      .map(permission => permission === 'network' ? 'network-map' : permission)));
+    return !page.permission || this.hasPermission(page.permission, page.level);
   }
 
   // ── Session Poll ─────────────────────────────────────────────────────────

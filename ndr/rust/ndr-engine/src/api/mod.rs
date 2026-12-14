@@ -3,6 +3,7 @@
 
 use axum::response::IntoResponse;
 pub mod websocket;
+pub mod page_rules;
 pub mod response;
 #[allow(unused_imports)]
 pub use response::{ApiResponse, JsonResponse, ok as api_ok, err_response as api_err};
@@ -478,78 +479,6 @@ mod pcap_public_path_tests {
     }
 }
 
-/// What a response or threat-intel address needs on top of NDR (every other address here is NDR's
-/// own): a module, and one of these page permissions. The same keys siem-api's tenancy.rs uses.
-/// Blocks and isolation here are the sensor's, so NDR alone has them, from the Alerts or SOAR page.
-fn extra_requirement(path: &str) -> Option<(Option<&'static str>, &'static [&'static str])> {
-    use provigil_common::modules::{SOAR, THREAT_INTEL};
-    let under = |prefix: &str| path == prefix || path.strip_prefix(prefix).is_some_and(|r| r.starts_with('/'));
-    if under("/api/soar") {
-        return Some((Some(SOAR), &["soar"]));
-    }
-    if ["/api/blocks", "/api/isolations", "/api/isolate", "/api/unisolate"].iter().any(|p| under(p)) {
-        return Some((None, &["alerts", "soar"]));
-    }
-    under("/api/threat-intel").then_some((Some(THREAT_INTEL), &["intel"]))
-}
-
-/// Why the caller may not use `path`, as the 403 body; None when they may.
-fn extra_refusal(path: &str, claims: &AuthClaims) -> Option<String> {
-    let (module, permissions) = extra_requirement(path)?;
-    if let Some(m) = module.filter(|m| !provigil_common::modules::allows(&claims.role, &claims.features, m)) {
-        return Some(provigil_common::modules::refusal(m));
-    }
-    let denied = |why: String| Some(json!({ "status": "error", "code": "PERMISSION_DENIED", "message": why }).to_string());
-    let admin = matches!(claims.role.as_str(), "super_admin" | "admin" | "tenant_admin");
-    if !admin && !claims.permissions.iter().any(|p| permissions.contains(&p.as_str()) || p == "all") {
-        return denied(format!("Missing permission '{}'", permissions.join("' or '")));
-    }
-    if claims.role == "viewer" && ["/api/blocks/", "/api/isolate", "/api/unisolate"].iter().any(|p| path.starts_with(p)) {
-        return denied("Viewers can look, not block or isolate".into());
-    }
-    None
-}
-
-#[cfg(test)]
-mod extra_requirement_tests {
-    use super::*;
-
-    fn claims(role: &str, features: &[&str], permissions: &[&str]) -> AuthClaims {
-        serde_json::from_value(json!({
-            "sub": "u", "role": role, "tenant_id": "t", "features": features, "permissions": permissions,
-            "sensor_ids": [], "exp": 1, "iat": 1, "jti": "j", "ai_enabled": true,
-        })).expect("claims")
-    }
-
-    #[test]
-    fn responses_need_soar_and_feeds_need_threat_intel() {
-        let refused = |p: &str, c: &AuthClaims| extra_refusal(p, c).unwrap_or_default();
-        let ndr_only = claims("analyst", &["ndr"], &["all"]);
-        for p in ["/api/soar/native/playbooks", "/api/threat-intel/add"] {
-            assert!(refused(p, &ndr_only).contains("MODULE_NOT_LICENSED"), "{p}");
-            assert!(refused(p, &claims("tenant_admin", &["ndr"], &[])).contains("MODULE_NOT_LICENSED"), "{p}: an admin has no more modules than the licence");
-            assert!(refused(p, &claims("analyst", &["ndr", "soar", "threat_intel"], &["alerts"])).contains("PERMISSION_DENIED"), "{p}");
-        }
-        // the sensor's own blocks and isolations: NDR alone, with the Alerts or the SOAR page
-        for p in ["/api/blocks", "/api/blocks/manual", "/api/isolations", "/api/isolate", "/api/unisolate"] {
-            for permission in ["alerts", "soar"] {
-                assert!(extra_refusal(p, &claims("analyst", &["ndr"], &[permission])).is_none(), "{p}");
-            }
-            assert!(refused(p, &claims("analyst", &["ndr"], &["network"])).contains("PERMISSION_DENIED"), "{p}");
-        }
-        let viewer = claims("viewer", &["ndr"], &["alerts"]);
-        assert!(extra_refusal("/api/blocks", &viewer).is_none() && extra_refusal("/api/isolations", &viewer).is_none());
-        for p in ["/api/blocks/manual", "/api/blocks/revoke", "/api/isolate", "/api/unisolate"] {
-            assert!(refused(p, &viewer).contains("PERMISSION_DENIED"), "{p}: a viewer only looks");
-        }
-        assert!(extra_refusal("/api/threat-intel", &claims("analyst", &["ndr", "threat_intel"], &["intel"])).is_none());
-        // NDR's own pages, the attack map's feed layer among them
-        for p in ["/api/hits", "/api/threat-intel-map", "/api/threat-map", "/api/soarx"] {
-            assert!(extra_refusal(p, &ndr_only).is_none(), "{p}");
-        }
-    }
-}
-
 pub async fn auth_middleware(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -563,8 +492,7 @@ pub async fn auth_middleware(
     // /api/client-errors is public on purpose — an error on the login page
     // or with an expired/invalid token is exactly what needs reporting,
     // and gating it behind auth would silently drop those reports.
-    let public = ["/api/health", "/ws", "/api/sensor", "/api/ingest", "/api/sensor/command", "/api/sensor/checkin", "/api/install-sensor.sh", "/api/uninstall-sensor.sh", "/api/client-errors"];
-    if public.iter().any(|p| path.starts_with(p)) || is_sensor_pcap_path(&path) {
+    if page_rules::is_public(&path) {
         return next.run(request).await;
     }
 
@@ -641,7 +569,8 @@ pub async fn auth_middleware(
                         .unwrap();
                 }
 
-                if let Some(body) = extra_refusal(&path, &claims) {
+                let read = matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD);
+                if let Some(body) = page_rules::refusal(read, &path, &claims) {
                     return axum::response::Response::builder()
                         .status(403)
                         .header("Content-Type", "application/json")

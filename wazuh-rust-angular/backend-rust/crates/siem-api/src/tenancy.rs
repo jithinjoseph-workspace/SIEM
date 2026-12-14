@@ -27,6 +27,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use provigil_common::access::{self, Level};
 use siem_core::{Alert, RawEvent};
 
 use crate::AppState;
@@ -79,21 +80,14 @@ impl AuthCtx {
         normalize_tenant(&self.tenant_id)
     }
 
-    /// Page permission check, as in the UI (`AuthService.hasPermission`): admin roles have
-    /// every page; others need the page, `all`, or the suite of its product (`siem` for SIEM
-    /// pages, `edr` for EDR pages). `perm` may name alternatives, "siem-alerts|alerts".
+    /// Whether the user may look at a page; `perm` may name alternatives, "siem-alerts|alerts".
     pub fn has_permission(&self, perm: &str) -> bool {
-        self.is_super()
-            || self.is_tenant_admin()
-            || perm.split('|').any(|perm| {
-                let edr = EDR_PERMISSIONS.contains(&perm);
-                self.permissions.iter().any(|p| {
-                    p == perm
-                        || p == "all"
-                        // deploying agents is granted on its own, never by a suite
-                        || (perm != "siem-agent-deploy" && ((p == "siem" && perm.starts_with("siem") && !edr) || (p == "edr" && edr)))
-                })
-            })
+        self.may(perm, Level::View)
+    }
+
+    /// The same at `level` (provigil-common access.rs).
+    pub fn may(&self, perm: &str, level: Level) -> bool {
+        access::allows(&self.role, &self.permissions, perm, level)
     }
 
     /// Whether the caller administers `tenant`.
@@ -407,7 +401,7 @@ pub async fn refuse_plain_agents(ConnectInfo(peer): ConnectInfo<std::net::Socket
 }
 
 /// Routes that work without a user token (agents, health, downloads).
-fn is_public(method: &Method, path: &str) -> bool {
+pub(crate) fn is_public(method: &Method, path: &str) -> bool {
     let p = path.trim_end_matches('/');
     is_agent_route(method, path)
         || matches!(p, "/api/health" | "/health")
@@ -552,17 +546,10 @@ pub async fn auth_middleware(
             .map(|s| s.to_string())
             .or_else(|| query_param(req.uri().query(), "tenant_id"));
     }
-    // Page permissions (assigned in auth-service): analysts only reach the
-    // APIs of the pages they were given. Admin roles see every page.
-    if let Some(perm) = required_permission(req.method(), &path) {
-        if !ctx.has_permission(perm) {
-            crate::activity::record(&state, &ctx, req.method(), &path, 403, req.headers());
-            return (
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({ "status": "error", "code": "PERMISSION_DENIED", "message": format!("Missing permission '{perm}'") })),
-            )
-                .into_response();
-        }
+    // Page permissions (assigned in auth-service), with their level: page_rules.rs
+    if let Some(body) = access::refusal(&ctx.role, &ctx.permissions, crate::page_rules::need(req.method(), &path)) {
+        crate::activity::record(&state, &ctx, req.method(), &path, 403, req.headers());
+        return (StatusCode::FORBIDDEN, [(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
     }
     // Licence: the module an API belongs to (super admins, and clients whose list was never
     // set, may use every module; the platform's own APIs belong to none)
@@ -594,11 +581,6 @@ pub async fn auth_middleware(
 /// Taking in logs (ingest keys, syslog devices, Microsoft 365, connectors): for the SIEM, or for
 /// UEBA's sign-ins. Alternatives are split on `|` by the auth middleware.
 pub(crate) const LOG_MODULES: &str = "siem|ueba";
-/// The EDR pages' permissions. They keep their `siem-` names from when EDR was part of SIEM, so
-/// the pages already given to users stay given; the `edr` suite grants them, `siem` no longer does.
-/// SIEM clients have no agent on their PCs: their page is Collectors (`siem-collectors`).
-pub(crate) const EDR_PERMISSIONS: [&str; 5] = ["siem-agents", "siem-vulnerabilities", "siem-compliance", "siem-fim", "siem-active-response"];
-
 /// The licence module an API belongs to; None = the platform (settings, admin, health, support,
 /// sessions, the platform figures and sensor lists) and SIEM-shaped copies of NDR addresses the
 /// one console no longer calls (NDR pages call the NDR engine under /api/ndr).
@@ -647,7 +629,7 @@ fn required_module(path: &str) -> Option<&'static str> {
         return Some(LOG_MODULES);
     }
     // a SIEM client's collectors are agents too, so the agent list, groups and deployment answer
-    // both (who sees what: required_permission, get_agents); the agent's EDR parts (inventory, FIM, configuration checks,
+    // both (who sees what: page_rules.rs, get_agents); the agent's EDR parts (inventory, FIM, configuration checks,
     // rootcheck, vulnerabilities, live response, tamper protection) to EDR
     const AGENT_PREFIXES: [&str; 6] = ["/api/v1/agents", "/api/agents", "/agents", "/api/v1/deploy", "/api/v1/groups", "/api/v1/segments"];
     const EDR_AGENT_PARTS: [&str; 9] = ["fim", "inventory", "live-response", "live", "rootcheck", "sca", "syscollector", "tamper", "vulnerabilities"];
@@ -674,104 +656,6 @@ fn required_module(path: &str) -> Option<&'static str> {
         return Some(SIEM);
     }
     None
-}
-
-/// The page permission an API belongs to (the same keys the user editor
-/// assigns: `siem-agents`, `siem-fim`, ...). `None`: any signed-in user.
-fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
-    let p = path.trim_end_matches('/');
-    let starts = |prefix: &str| p == prefix || p.starts_with(&format!("{prefix}/"));
-    let agent_sub = |sub: &str| {
-        (p.starts_with("/api/v1/agents/") || p.starts_with("/api/agents/"))
-            && p.contains(&format!("/{sub}"))
-    };
-    // Executive & Access: management figures and the audit trail (who did what)
-    if starts("/api/v1/executive") || starts("/api/v1/audit") {
-        Some("executive")
-    // pages an NDR client uses too take the NDR permission as well
-    } else if starts("/api/v1/swarm/matches") || starts("/api/v1/siem/intel") || starts("/api/threat-intel") || starts("/api/v1/threat-intel") {
-        Some("siem-alerts|intel")
-    } else if starts("/api/v1/ueba") || starts("/api/v1/ad") {
-        Some("ueba")
-    } else if starts("/api/v1/assets") {
-        Some("siem-agents")
-    } else if ["/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/imported", "/api/v1/vulnerabilities/passive"].iter().any(|x| starts(x)) {
-        // the Asset Coverage page shows and imports them
-        Some("siem-vulnerabilities|siem-agents")
-    } else if starts("/api/v1/vulnerabilities")
-        || agent_sub("vulnerabilities")
-        || agent_sub("syscollector/packages")
-    {
-        Some("siem-vulnerabilities")
-    } else if starts("/api/v1/compliance") || agent_sub("sca") {
-        Some("siem-compliance")
-    } else if starts("/api/v1/mitre") {
-        Some("siem-mitre")
-    } else if starts("/api/v1/fim")
-        || agent_sub("fim")
-        || p == "/syscheck"
-        || p == "/api/v1/syscheck"
-    {
-        Some("siem-fim")
-    } else if starts("/api/v1/active-response") {
-        Some("siem-active-response")
-    } else if starts("/api/v1/logtest") {
-        Some("siem-logtest")
-    } else if starts("/api/v1/parsers") {
-        Some("siem-parsers")
-    } else if starts("/api/siem/sources") || starts("/api/sources") {
-        Some("siem-sources")
-    } else if starts("/api/soar")
-        || starts("/api/v1/soar")
-        || starts("/api/blocks")
-        || starts("/api/isolate")
-        || starts("/api/isolations")
-        || starts("/api/unisolate")
-    {
-        Some("soar")
-    } else if starts("/api/v1/siem/sigma")
-        || ((starts("/api/rules") || starts("/api/v1/rules")) && method != Method::GET)
-    {
-        // creating, changing and deleting rules
-        Some("siem-rules")
-    } else if starts("/api/v1/siem/triage")
-        || starts("/api/v1/siem/ai-activity")
-        || starts("/api/v1/siem/suppressions")
-        || starts("/api/v1/siem/memory")
-        || starts("/api/v1/siem/decisions")
-        || starts("/api/v1/siem/investigate")
-        || starts("/api/v1/siem/copilot")
-    {
-        Some("siem-alerts")
-    } else if agent_sub("process-tree") {
-        // investigating an alert
-        Some("siem-alerts")
-    } else if starts("/api/v1/siem/predictions") || starts("/api/v1/redswarm") {
-        Some("siem-mitre")
-    } else if starts("/api/v1/siem/retrospective") {
-        Some("siem-rules")
-    } else if starts("/api/v1/xdr") || starts("/api/xdr") {
-        // XDR incidents: network and host alerts, open to NDR and SIEM analysts
-        Some("alerts|siem-alerts")
-    } else if starts("/api/threat-map") {
-        Some("alerts")
-    } else if starts("/api/v1/siem/collectors") || starts("/api/v1/siem/collector-images") {
-        Some("siem-collectors")
-    } else if method == Method::GET && (p == "/api/v1/agents" || p == "/api/agents") {
-        // without `siem-agents` the list holds the collectors and their computers only (get_agents)
-        Some("siem-agents|siem-collectors")
-    } else if starts("/api/v1/agents")
-        || starts("/api/v1/risk-fabric")
-        || starts("/api/v1/intent")
-        || starts("/api/v1/deception")
-        || starts("/api/agents")
-        || p == "/agents"
-        || (method == Method::POST && p == "/api/v1/agent/commands")
-    {
-        Some("siem-agents")
-    } else {
-        None
-    }
 }
 
 /// The `<id>` of `/api/v1/agents/<id>[/...]` and `/api/agents/<id>[/...]`.
@@ -917,25 +801,21 @@ mod tests {
         assert_eq!(required_module("/api/v1/siem/intel/taxii"), Some("threat_intel"), "the feeds are Threat Intelligence");
         for p in ["/api/v1/soar/identity", "/api/v1/soar/email-quarantine/x/restore"] {
             assert_eq!(required_module(p), Some("soar"), "{p}");
-            assert_eq!(required_permission(&Method::POST, p), Some("soar"), "{p}");
         }
         for p in ["/api/v1/assets/coverage", "/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/passive"] {
             assert_eq!(required_module(p), Some("edr"), "{p}: asset coverage is EDR");
         }
         for p in ["/api/xdr/alerts", "/api/xdr/engine/settings"] {
             assert_eq!(required_module(p), Some("siem|edr"), "{p}");
-            assert_eq!(required_permission(&Method::GET, p), Some("alerts|siem-alerts"), "{p}");
         }
         for p in ["/api/v1/ueba/all-users", "/api/v1/ad/objects"] {
             assert_eq!(required_module(p), Some("ueba"), "{p}");
-            assert_eq!(required_permission(&Method::GET, p), Some("ueba"), "{p}");
         }
         // UEBA without SIEM still takes in sign-in logs
         for p in ["/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices", "/api/siem/retention", "/api/siem/archive/restores"] {
             assert_eq!(required_module(p), Some(LOG_MODULES), "{p}");
         }
         assert_eq!(required_module("/api/v1/siem/decisions/policy"), Some("siem|soar"), "SOAR's approval policy");
-        assert_eq!(required_permission(&Method::GET, "/api/v1/swarm/matches"), Some("siem-alerts|intel"));
         assert_eq!(required_module("/api/siem/connectors/azure-flows"), Some("ndr|siem|ueba"), "network flows");
         assert_eq!(required_module("/api/v1/vulnerabilities/summary"), Some("edr"), "agent vulnerabilities are EDR");
         assert_eq!(required_module("/api/v1/xdr/incidents"), Some("siem|edr"));
@@ -944,7 +824,6 @@ mod tests {
         assert_eq!(required_module("/api/agents/001/sca"), Some("edr"));
         assert_eq!(required_module("/api/v1/deploy/tokens"), Some("siem|edr"));
         assert_eq!(required_module("/api/v1/executive/compare"), None);
-        assert_eq!(required_permission(&Method::GET, "/api/v1/siem/intel/taxii"), Some("siem-alerts|intel"));
         // the platform belongs to no module: every client may use it
         for p in ["/api/settings/ai/providers", "/api/admin/usage", "/api/health", "/api/license", "/api/stats", "/api/stats/unified", "/api/sensor-keys", "/api/support/messages", "/api/tenant/features", "/ws", "/api/v1/sites/health-report"] {
             assert_eq!(required_module(p), None, "{p}");
@@ -1081,21 +960,6 @@ mod tests {
         c.permissions = vec!["edr".into()];
         assert!(c.has_permission("siem-fim") && c.has_permission("siem-agents") && !c.has_permission("siem-alerts"), "the EDR suite");
         assert!(!c.has_permission("siem-collectors"), "SIEM pages are not in the EDR suite");
-        for (method, path, perm) in [
-            (Method::GET, "/api/v1/siem/collectors", "siem-collectors"),
-            (Method::GET, "/api/v1/siem/collector-images", "siem-collectors"),
-            (Method::GET, "/api/v1/agents", "siem-agents|siem-collectors"),
-            (Method::DELETE, "/api/v1/agents/042", "siem-agents"),
-            (Method::GET, "/api/v1/agents/042/inventory", "siem-agents"),
-            (Method::GET, "/api/v1/risk-fabric/summary", "siem-agents"),
-            (Method::GET, "/api/v1/intent/summary", "siem-agents"),
-            (Method::GET, "/api/v1/deception/assets", "siem-agents"),
-            (Method::POST, "/api/isolate", "soar"),
-            (Method::GET, "/api/isolations", "soar"),
-            (Method::POST, "/api/unisolate", "soar"),
-        ] {
-            assert_eq!(required_permission(&method, path), Some(perm), "{path}");
-        }
         c.permissions = vec!["siem".into()];
         assert!(c.has_permission("siem-collectors") && !c.has_permission("siem-agents"), "SIEM has collectors, EDR the endpoints");
         c.permissions = vec!["edr".into()];
@@ -1106,7 +970,6 @@ mod tests {
         c.permissions = vec!["edr".into(), "siem-agent-deploy".into()];
         assert!(c.has_permission("siem-agent-deploy"));
         assert!(!c.has_permission("executive"), "Executive & Access is granted on its own");
-        assert_eq!(required_permission(&Method::GET, "/api/v1/audit/activity"), Some("executive"));
         c.permissions = vec!["all".into()];
         assert!(c.has_permission("dashboard"));
     }

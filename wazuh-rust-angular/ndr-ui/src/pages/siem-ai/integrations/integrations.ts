@@ -84,7 +84,8 @@ export class Integrations implements OnInit {
     // the SOAR route is analyst-only (role: 'analyst'), and tenant admins are kept in /tenant-admin
     if (this.auth.isTenantAdmin() || (i.link === SOAR && this.auth.isAdmin())) return 'Set up from an analyst account';
     const perm = PAGE_PERMISSION[i.link];
-    return perm && !this.auth.hasPermission(perm) ? `Needs the '${perm.split('|').join("' or '")}' permission` : '';
+    if (perm && !this.auth.hasPermission(perm)) return `Needs the '${perm.split('|').join("' or '")}' permission`;
+    return i.link === SOAR && !this.auth.hasPermission('soar', 'full') ? "Needs the 'soar' permission at level full" : '';
   }
 
   // custom connectors

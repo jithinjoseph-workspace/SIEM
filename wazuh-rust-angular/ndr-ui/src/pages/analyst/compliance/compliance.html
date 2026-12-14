@@ -161,7 +161,7 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800/80">
-          <button type="button" (click)="saveSettings()" [disabled]="!st.editable || savingSettings()"
+          <button type="button" needsLevel="full" (click)="saveSettings()" [disabled]="!st.editable || savingSettings()"
             class="px-4 py-2 rounded-lg font-bold text-xs text-white bg-[#6D28D9] hover:bg-[#5B21B6] border border-[#7C3AED] transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
             {{ savingSettings() ? 'Saving...' : 'Save audit settings' }}
           </button>
@@ -392,7 +392,7 @@
 
           <!-- Quick Action -->
           <button 
-            (click)="resolveRemediation(item)"
+            needsLevel="full" (click)="resolveRemediation(item)"
             [disabled]="item.resolved"
             class="px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-all"
             [class.bg-cyan-950]="!item.resolved"

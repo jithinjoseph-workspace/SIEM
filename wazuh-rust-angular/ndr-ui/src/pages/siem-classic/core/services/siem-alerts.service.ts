@@ -48,7 +48,8 @@ export class SiemAlertsService {
       };
       this.socket.onmessage = (event) => {
         try {
-          const alert: Alert = JSON.parse(event.data);
+          const alert = JSON.parse(event.data);
+          if (alert.code === 'NO_LIVE_PAGE') { this.socket!.onclose = null; return; } // asking again answers the same
           this.alertStream$.next(alert);
         } catch {}
       };

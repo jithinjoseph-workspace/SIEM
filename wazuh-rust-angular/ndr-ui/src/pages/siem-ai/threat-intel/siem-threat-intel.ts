@@ -1,4 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -14,7 +15,7 @@ import { IntelExchange } from './intel-exchange';
 @Component({
   selector: 'app-siem-threat-intel',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, IntelExchange],
+  imports: [NeedsLevel, CommonModule, FormsModule, RouterModule, LucideAngularModule, IntelExchange],
   templateUrl: './siem-threat-intel.html',
 })
 export class SiemThreatIntel implements OnInit {

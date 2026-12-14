@@ -17,7 +17,7 @@
       </button>
       <button
         *ngIf="isAdmin"
-        (click)="syncCommunityRules()"
+        needsLevel="full" (click)="syncCommunityRules()"
         [disabled]="syncing"
         class="ghost-btn"
         type="button"
@@ -26,7 +26,7 @@
         <lucide-icon [name]="DownloadIcon" class="w-4 h-4"></lucide-icon>
         {{ syncing ? 'Syncing…' : 'Sync Rules' }}
       </button>
-      <button (click)="openAddForm()" class="primary-btn" type="button">
+      <button needsLevel="full" (click)="openAddForm()" class="primary-btn" type="button">
         <lucide-icon [name]="PlusIcon" class="w-4 h-4"></lucide-icon>
         New Rule
       </button>
@@ -417,18 +417,18 @@
           </div>
           <!-- ProVigil Scout rules are managed by the sensor — no edit/delete actions -->
           <div class="rule-btns" *ngIf="rule.editable">
-            <button (click)="openEditForm(rule)" title="Edit rule" class="icon-btn" type="button">
+            <button needsLevel="full" (click)="openEditForm(rule)" title="Edit rule" class="icon-btn" type="button">
               <lucide-icon [name]="EditIcon" class="w-4 h-4"></lucide-icon>
             </button>
             <button
-              (click)="toggleRule(rule)"
+              needsLevel="full" (click)="toggleRule(rule)"
               [title]="rule.status === 'ACTIVE' ? 'Disable' : 'Enable'"
               [class]="'icon-btn ' + (rule.status === 'ACTIVE' ? 'icon-btn-on' : '')"
               type="button"
             >
               <lucide-icon [name]="PowerIcon" class="w-4 h-4"></lucide-icon>
             </button>
-            <button (click)="deleteRule(rule)" title="Delete rule" class="icon-btn icon-btn-del" type="button">
+            <button needsLevel="full" (click)="deleteRule(rule)" title="Delete rule" class="icon-btn icon-btn-del" type="button">
               <lucide-icon [name]="TrashIcon" class="w-4 h-4"></lucide-icon>
             </button>
           </div>

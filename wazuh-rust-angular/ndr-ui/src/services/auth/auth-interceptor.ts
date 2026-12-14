@@ -38,6 +38,11 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         auth.logout();
       }
 
+      // a change the user's level does not cover: every page shows the server's reason in one place
+      if (err.status === 403 && err.error?.code === 'PERMISSION_DENIED' && req.method !== 'GET') {
+        auth.refused.set(err.error.message);
+      }
+
       return throwError(() => err);
     })
   );

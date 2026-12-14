@@ -9,7 +9,7 @@
            Nothing is hidden until you press <strong>Hide</strong>.</p>
       </div>
     </div>
-    <button type="button" class="tri-btn primary" (click)="run()" [disabled]="anyBusy()">
+    <button type="button" class="tri-btn primary" needsLevel="work" (click)="run()" [disabled]="anyBusy()">
       <lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.tri-spin]="running()"></lucide-icon>
       {{ running() ? 'Checking...' : 'Re-check now' }}
     </button>
@@ -97,11 +97,11 @@
         <div class="tri-row-actions">
           <a *ngIf="kind === 'attention'" routerLink="/analyst/alerts" class="tri-btn small">Open alerts</a>
           <ng-container *ngIf="kind !== 'attention'">
-            <button type="button" class="tri-btn small primary" (click)="hide(r)"
+            <button type="button" class="tri-btn small primary" needsLevel="work" (click)="hide(r)"
                     [disabled]="anyBusy() || impact(r).blocked">
               {{ busyId() === r.id ? 'Working...' : 'Hide 24h' }}
             </button>
-            <button type="button" class="tri-btn small" (click)="dismiss(r)" [disabled]="anyBusy()">Dismiss</button>
+            <button type="button" class="tri-btn small" needsLevel="work" (click)="dismiss(r)" [disabled]="anyBusy()">Dismiss</button>
           </ng-container>
         </div>
       </article>
@@ -122,7 +122,7 @@
     <section class="tri-section" *ngIf="harmless().length">
       <div class="tri-section-head">
         <h2 class="good"><lucide-icon [name]="OkIcon" class="w-4 h-4"></lucide-icon> Likely harmless <small>{{ harmless().length }}</small></h2>
-        <button *ngIf="!confirmAll()" type="button" class="tri-btn small primary" (click)="askHideAll()" [disabled]="anyBusy()">
+        <button *ngIf="!confirmAll()" type="button" class="tri-btn small primary" needsLevel="work" (click)="askHideAll()" [disabled]="anyBusy()">
           Hide all likely harmless
         </button>
       </div>

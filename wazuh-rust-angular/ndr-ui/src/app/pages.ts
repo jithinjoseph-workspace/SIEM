@@ -4,6 +4,7 @@ import {
   Monitor, Network, Plug, Radio, RotateCcw, Scale, ScanSearch, ScrollText, Search, Server, Settings, Share2, Shield,
   ShieldAlert, ShieldCheck, Sliders, Sparkles, Target, Terminal, User, Users, Zap,
 } from 'lucide-angular';
+import type { Level } from '../services/auth/permissions';
 
 /**
  * Every page of the analyst and client admin consoles, with the licence module it belongs to, the
@@ -22,6 +23,8 @@ export interface Page {
   without?: string;
   /** undefined = every signed-in user; 'a|b' is either of them */
   permission?: string;
+  /** the least level of it that opens the page; undefined = 'view' */
+  level?: Level;
   icon?: any;
   /** product heading and group in the menu; undefined = not in the menu */
   menu?: [product: string, section: string];
@@ -38,7 +41,7 @@ export const PAGES: Page[] = [
   { route: `${A}/reports-center`, label: 'Executive & Access', module: '', permission: 'executive', icon: FileBarChart, menu: ['', 'OVERVIEW'] },
   { route: `${A}/integrations`,   label: 'Integrations',       module: '', icon: Plug, menu: ['', 'OVERVIEW'] },
   { route: '/xdr/alerts',         label: 'XDR Incidents',      module: 'siem|edr', permission: 'alerts|siem-alerts', icon: Shield, menu: ['', 'OVERVIEW'] },
-  { route: '/xdr/tuning',         label: 'XDR Tuning',         module: 'siem|edr', permission: 'alerts|siem-alerts', icon: Settings, menu: ['', 'OVERVIEW'] },
+  { route: '/xdr/tuning',         label: 'XDR Tuning',         module: 'siem|edr', permission: 'alerts|siem-alerts', level: 'full', icon: Settings, menu: ['', 'OVERVIEW'] },
   { route: `${A}/settings`,       label: 'Settings',           module: '' },
   { route: `${A}/support`,        label: 'Support',            module: '' },
   { route: `${A}/security`,       label: 'Security',           module: '' },
@@ -49,16 +52,16 @@ export const PAGES: Page[] = [
   { route: `${A}/threat-map`,    label: 'Attack Map',       module: 'ndr', permission: 'alerts',        icon: MapIcon,      menu: ['NDR', 'THREATS'] },
   { route: `${A}/logs`,          label: 'Network',          module: 'ndr', permission: 'logs',          icon: FileText,     menu: ['NDR', 'NETWORK'] },
   { route: `${A}/network-map`,   label: 'Network Map',      module: 'ndr', permission: 'network-map',   icon: Network,      menu: ['NDR', 'NETWORK'] },
-  { route: `${A}/ml`,            label: 'Machine Learning', module: 'ndr', permission: 'alerts',        icon: Brain,        menu: ['NDR', 'NETWORK'] },
+  { route: `${A}/ml`,            label: 'Machine Learning', module: 'ndr', permission: 'alerts', level: 'work',        icon: Brain,        menu: ['NDR', 'NETWORK'] },
   { route: `${A}/assets`,        label: 'Assets',           module: 'ndr', permission: 'assets',        icon: Server,       menu: ['NDR', 'NETWORK'] },
   { route: `${A}/live`,          label: 'Live Stream',      module: 'ndr', permission: 'live' },
   { route: `${A}/rules`,         label: 'Rules',            module: 'ndr', permission: 'rules',         icon: ShieldAlert,  menu: ['NDR', 'DETECTION'] },
-  { route: `${A}/retrospective`, label: 'Retrospective',    module: 'ndr', permission: 'retrospective', icon: RotateCcw,    menu: ['NDR', 'DETECTION'] },
+  { route: `${A}/retrospective`, label: 'Retrospective',    module: 'ndr', permission: 'retrospective', level: 'full', icon: RotateCcw,    menu: ['NDR', 'DETECTION'] },
   { route: `${A}/honeypots`,     label: 'Honeypots',        module: 'ndr', permission: 'honeypots',     icon: Shield,       menu: ['NDR', 'DETECTION'] },
   { route: `${A}/evidence`,      label: 'Evidence',         module: 'ndr', permission: 'evidence',      icon: FolderSearch, menu: ['NDR', 'DETECTION'] },
   { route: `${A}/ai-activity`,   label: 'AI Activity',      module: 'ndr', with: 'ai', permission: 'ai-activity', icon: Bot, menu: ['NDR', 'AI'] },
-  // no permission: every analyst may read the AI report
-  { route: `${A}/ai-report`,     label: 'AI Report',        module: 'ndr', with: 'ai' },
+  // every analyst may read the AI report, a viewer not
+  { route: `${A}/ai-report`,     label: 'AI Report',        module: 'ndr', with: 'ai', permission: 'ai-report|alerts|dashboard', level: 'work' },
   { route: `${A}/health`,        label: 'System Health',    module: 'ndr', permission: 'health',        icon: Database,     menu: ['NDR', 'SENSORS'] },
   { route: `${A}/setup`,         label: 'Sensor Setup',     module: 'ndr', permission: 'setup',         icon: Settings,     menu: ['NDR', 'SENSORS'], defaultClientOnly: true },
 
@@ -67,19 +70,19 @@ export const PAGES: Page[] = [
   { route: `${A}/siem-triage`,        label: 'Alert Triage',       module: 'siem', permission: 'siem-alerts',     icon: ListFilter,  menu: ['SIEM', 'LOG MONITORING'] },
   { route: `${CONSOLE}/telemetry`,    label: 'Telemetry',          module: 'siem', permission: 'siem-logs',       icon: ScrollText,  menu: ['SIEM', 'LOG MONITORING'] },
   { route: `${A}/siem-collectors`,    label: 'Collectors',         module: 'siem', permission: 'siem-collectors', icon: Inbox,       menu: ['SIEM', 'LOG MONITORING'] },
-  { route: `${A}/siem-copilot`,       label: 'AI Copilot',         module: 'siem', with: 'ai', permission: 'siem-alerts', icon: Bot, menu: ['SIEM', 'INVESTIGATE'] },
-  { route: `${A}/siem-investigate`,   label: 'Investigation',      module: 'siem', permission: 'siem-alerts',     icon: ScanSearch,  menu: ['SIEM', 'INVESTIGATE'] },
+  { route: `${A}/siem-copilot`,       label: 'AI Copilot',         module: 'siem', with: 'ai', permission: 'siem-alerts', level: 'work', icon: Bot, menu: ['SIEM', 'INVESTIGATE'] },
+  { route: `${A}/siem-investigate`,   label: 'Investigation',      module: 'siem', permission: 'siem-alerts', level: 'work',     icon: ScanSearch,  menu: ['SIEM', 'INVESTIGATE'] },
   { route: `${A}/siem-posture`,       label: 'Security Posture',   module: 'siem', permission: 'siem-alerts',     icon: ShieldCheck, menu: ['SIEM', 'INVESTIGATE'] },
   { route: `${A}/siem-rules`,         label: 'Rules',              module: 'siem', permission: 'siem-rules',      icon: ShieldAlert, menu: ['SIEM', 'LOG DETECTION'] },
   { route: `${A}/siem-sigma`,         label: 'Sigma Detection',    module: 'siem', permission: 'siem-rules',      icon: FileSearch,  menu: ['SIEM', 'LOG DETECTION'] },
   { route: `${A}/parsers`,            label: 'Dynamic Parsers',    module: 'siem', permission: 'siem-parsers',    icon: Cpu,         menu: ['SIEM', 'LOG DETECTION'] },
   { route: `${A}/logtest`,            label: 'Logtest',            module: 'siem', permission: 'siem-logtest',    icon: Terminal,    menu: ['SIEM', 'LOG DETECTION'] },
-  { route: `${A}/siem-retrospective`, label: 'Retrospective',      module: 'siem', permission: 'siem-rules',      icon: RotateCcw,   menu: ['SIEM', 'LOG DETECTION'] },
-  { route: `${A}/siem-suppressions`,  label: 'Suppressions',       module: 'siem', permission: 'siem-alerts',     icon: EyeOff,      menu: ['SIEM', 'LOG DETECTION'] },
+  { route: `${A}/siem-retrospective`, label: 'Retrospective',      module: 'siem', permission: 'siem-rules', level: 'full',      icon: RotateCcw,   menu: ['SIEM', 'LOG DETECTION'] },
+  { route: `${A}/siem-suppressions`,  label: 'Suppressions',       module: 'siem', permission: 'siem-alerts', level: 'work',     icon: EyeOff,      menu: ['SIEM', 'LOG DETECTION'] },
   { route: `${A}/mitre`,              label: 'MITRE ATT&CK',       module: 'siem', permission: 'siem-mitre',      icon: Shield,      menu: ['SIEM', 'LOG DETECTION'] },
-  { route: `${A}/redswarm`,           label: 'Red Swarm',          module: 'siem', permission: 'siem-mitre',      icon: Zap,         menu: ['SIEM', 'LOG DETECTION'] },
+  { route: `${A}/redswarm`,           label: 'Red Swarm',          module: 'siem', permission: 'siem-mitre', level: 'full',      icon: Zap,         menu: ['SIEM', 'LOG DETECTION'] },
   { route: `${A}/siem-predictions`,   label: 'Threat Predictions', module: 'siem', permission: 'siem-mitre',      icon: Crosshair,   menu: ['SIEM', 'LOG DETECTION'] },
-  { route: `${A}/siem-ai-oversight`,  label: 'AI Oversight',       module: 'siem', with: 'ai', permission: 'siem-alerts', icon: Scale, menu: ['SIEM', 'AI OVERSIGHT'] },
+  { route: `${A}/siem-ai-oversight`,  label: 'AI Oversight',       module: 'siem', with: 'ai', permission: 'siem-alerts', level: 'full', icon: Scale, menu: ['SIEM', 'AI OVERSIGHT'] },
   { route: `${CONSOLE}/overview`,     label: 'SIEM Overview',      module: 'siem', permission: 'siem-dashboard' },
   { route: `${CONSOLE}/rules`,        label: 'Console Rules',      module: 'siem', permission: 'siem-rules' },
   { route: CONSOLE,                   label: 'SIEM Console',       module: 'siem', permission: 'siem-console' },
@@ -92,8 +95,8 @@ export const PAGES: Page[] = [
   { route: `${A}/deception`,         label: 'Deception',            module: 'edr', permission: 'siem-agents',          icon: Sparkles,    menu: ['EDR', 'ENDPOINT RESPONSE'] },
   { route: `${A}/fim`,               label: 'File Integrity (FIM)', module: 'edr', permission: 'siem-fim',             icon: FileCheck,   menu: ['EDR', 'INTEGRITY & COMPLIANCE'] },
   { route: `${A}/compliance`,        label: 'Compliance',           module: 'edr', permission: 'siem-compliance',      icon: ShieldCheck, menu: ['EDR', 'INTEGRITY & COMPLIANCE'] },
-  { route: `${A}/intent-prediction`, label: 'Intent Radar',         module: 'edr', permission: 'siem-agents',          icon: Target,      menu: ['EDR', 'ENDPOINT RISK'] },
-  { route: `${A}/risk-fabric`,       label: 'Risk Fabric',          module: 'edr', permission: 'siem-agents',          icon: Network,     menu: ['EDR', 'ENDPOINT RISK'] },
+  { route: `${A}/intent-prediction`, label: 'Intent Radar',         module: 'edr', permission: 'siem-agents|siem-active-response', level: 'work', icon: Target,      menu: ['EDR', 'ENDPOINT RISK'] },
+  { route: `${A}/risk-fabric`,       label: 'Risk Fabric',          module: 'edr', permission: 'siem-agents|siem-active-response', level: 'work', icon: Network,     menu: ['EDR', 'ENDPOINT RISK'] },
 
   // ── SOAR ──
   { route: `${A}/soar`,  label: 'Cases & Playbooks', module: 'soar', permission: 'soar', icon: Zap, menu: ['SOAR', 'RESPONSE'] },

@@ -6,6 +6,12 @@
   <div class="analyst-nav-backdrop" (click)="navOpen.set(false)"></div>
   <app-sidebar></app-sidebar>
   <div class="analyst-content">
+    @if (viewOnly()) {
+      <p class="page-notice" role="status">View only: you can look at this page, changes need a higher level from your admin.</p>
+    }
+    @if (auth.refused()) {
+      <p class="page-notice refused" role="alert">{{ auth.refused() }} <button type="button" (click)="auth.refused.set('')">Close</button></p>
+    }
     <router-outlet></router-outlet>
   </div>
 </div>

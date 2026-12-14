@@ -159,6 +159,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/mfa/disable",                  post(routes::mfa::disable))
         .route("/api/auth/mfa/reset/:id",                post(routes::mfa::reset))
         // User management
+        .route("/api/auth/users/roles",                  get(routes::users::roles))
         .route("/api/auth/users",                        get(routes::users::list))
         .route("/api/auth/users",                        post(routes::users::create))
         .route("/api/auth/users/:id",                    put(routes::users::update))

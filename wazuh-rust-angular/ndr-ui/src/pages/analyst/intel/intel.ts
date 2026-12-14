@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -19,7 +20,7 @@ type Tab = 'overview' | 'ioc-tools' | 'watchlist' | 'feeds' | 'geo';
 @Component({
   selector: 'app-intel',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule, FormsModule],
+  imports: [NeedsLevel, CommonModule, LucideAngularModule, FormsModule],
   templateUrl: './intel.html',
   styleUrl: './intel.css'
 })

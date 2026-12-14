@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { AuthService, EDR_PERMISSIONS } from './auth';
+import { levelOf, parsePermissions } from './permissions';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -38,5 +39,26 @@ describe('AuthService', () => {
     as(['ueba'], ['ueba']);
     expect(service.canOpen('/analyst/siem-identity?user=x')).toBe(true);
     expect(service.getDefaultRoute(), 'UEBA alone opens its own page').toBe('/analyst/siem-identity');
+  });
+
+  it('follows the level of a permission, as the servers do', () => {
+    const as = (role: string, permissions: string[]) =>
+      vi.spyOn(service, 'getUser').mockReturnValue({ role, permissions, features: ['ndr', 'siem', 'soar'] } as any);
+    as('analyst', ['siem-alerts:work', 'siem-mitre:view', 'soar']);
+    expect(service.hasPermission('siem-alerts', 'work')).toBe(true);
+    expect(service.hasPermission('siem-alerts', 'full')).toBe(false);
+    expect(service.hasPermission('siem-alerts|soar', 'full'), 'the higher of the two').toBe(true);
+    expect(service.level('soar'), 'a user from before levels keeps everything').toBe('full');
+    expect(service.pageLevel('/analyst/mitre')).toBe('view');
+    expect(service.canOpen('/analyst/mitre')).toBe(true);
+    expect(service.canOpen('/analyst/redswarm'), 'a page that only changes things').toBe(false);
+    expect(service.canOpen('/analyst/siem-investigate')).toBe(true);
+    as('viewer', ['siem-alerts', 'soar', 'all']);
+    expect(service.level('soar'), 'a viewer only looks').toBe('view');
+    expect(service.canOpen('/analyst/siem-investigate')).toBe(false);
+    as('tenant_admin', []);
+    expect(service.hasPermission('rules', 'full')).toBe(true);
+    expect(levelOf(['alerts:fulll'], 'alerts')).toBe('view');
+    expect(parsePermissions('network:view, alerts ,')).toEqual(['network-map:view', 'alerts']);
   });
 });

@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -15,7 +16,7 @@ import { reportRxjsError } from '../../../services/error-reporter/error-reporter
 @Component({
   selector: 'app-triage',
   standalone: true,
-  imports: [CommonModule, RouterLink, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, RouterLink, LucideAngularModule],
   templateUrl: './triage.html',
   styleUrl: './triage.css',
 })

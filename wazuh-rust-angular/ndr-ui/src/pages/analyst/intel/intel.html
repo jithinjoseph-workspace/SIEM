@@ -261,7 +261,7 @@
         <input type="text" [(ngModel)]="addIocAttackerGroup" (keyup.enter)="addManualIoc()"
           placeholder="Attacker group (optional)"
           class="ioc-group-input" />
-        <button (click)="addManualIoc()" [disabled]="addIocLoading || !addIocValue.trim()" class="btn-primary-sm">
+        <button needsLevel="full" (click)="addManualIoc()" [disabled]="addIocLoading || !addIocValue.trim()" class="btn-primary-sm">
           {{ addIocLoading ? 'Adding...' : 'Add IOC' }}
         </button>
       </div>
@@ -339,7 +339,7 @@
               <td><span class="source-badge">{{ ioc.source || 'manual' }}</span></td>
               <td class="text-dim">{{ getTimestamp(ioc.added_at) }}</td>
               <td>
-                <button class="btn-delete" (click)="deleteWatchlistIoc(ioc)" [disabled]="deletingIoc === ioc.value" title="Remove IOC">
+                <button class="btn-delete" needsLevel="full" (click)="deleteWatchlistIoc(ioc)" [disabled]="deletingIoc === ioc.value" title="Remove IOC">
                   <lucide-icon [name]="TrashIcon" class="w-3.5 h-3.5"></lucide-icon>
                 </button>
               </td>

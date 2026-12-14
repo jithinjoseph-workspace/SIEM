@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -14,7 +15,7 @@ import { AuthService } from '../../../services/auth/auth';
 @Component({
   selector: 'app-siem-sigma',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './siem-sigma.html',
 })
 export class SiemSigma implements OnInit {

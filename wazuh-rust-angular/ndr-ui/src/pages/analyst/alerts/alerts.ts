@@ -531,9 +531,9 @@ export class Alerts implements OnInit, OnDestroy {
   // ── Block IP ──────────────────────────────────────────────────────────────
 
   /** At the firewall or cloud: needs SOAR. */
-  get canBlock(): boolean { return this.canRespond && this.auth.hasFeature('soar') && this.auth.hasPermission('soar'); }
+  get canBlock(): boolean { return this.auth.hasFeature('soar') && this.auth.hasPermission('soar', 'work'); }
   /** With the sensor: part of NDR. */
-  get canRespond(): boolean { return this.auth.getUser()?.role !== 'viewer'; }
+  get canRespond(): boolean { return this.auth.hasPermission('alerts|soar', 'work'); }
 
   private block(ip: string, question: string, reason: string) {
     if (!ip || !confirm(question)) return;

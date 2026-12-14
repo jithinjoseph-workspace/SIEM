@@ -83,7 +83,7 @@ pub fn is_seed_password_hash(hash: &str) -> bool {
     hash == SEED_ADMIN_HASH || hash == SEED_TENANT_HASH
 }
 
-/// Default page permissions per role (mirrors ndr-engine behaviour).
+/// What a user of a role starts with; the client roles: provigil-common access.rs.
 pub fn default_permissions(role: &str) -> Vec<String> {
     match role {
         "super_admin" => vec![
@@ -94,12 +94,7 @@ pub fn default_permissions(role: &str) -> Vec<String> {
             "dashboard","alerts","intel","evidence","rules","soar","reports",
             "settings","users","sensors",
         ],
-        _ => vec![
-            "dashboard","alerts","intel","evidence","ueba",
-            "siem-dashboard","siem-alerts","siem-logs","siem-collectors","siem-agents","siem-parsers",
-            "siem-mitre","siem-vulnerabilities","siem-compliance","siem-fim",
-            "siem-rules","siem-active-response","siem-logtest","siem-console","siem-sources",
-        ],
+        _ => return provigil_common::access::role_defaults(role),
     }
     .into_iter().map(String::from).collect()
 }

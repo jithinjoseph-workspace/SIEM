@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, EyeOff, RefreshCw, Plus, Trash2, PauseCircle, Bot } from 'lucide-angular';
@@ -12,7 +13,7 @@ import { SiemService } from '../../../services/siem/siem.service';
 @Component({
   selector: 'app-siem-suppressions',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './siem-suppressions.html',
 })
 export class SiemSuppressions implements OnInit {

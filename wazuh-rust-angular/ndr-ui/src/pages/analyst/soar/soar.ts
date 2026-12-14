@@ -1,5 +1,6 @@
 import { SiemService } from '../../../services/siem/siem.service';
 import { Component, OnInit, ChangeDetectionStrategy, ViewChild, ElementRef, signal, computed, inject } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { HttpClient } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -36,7 +37,7 @@ interface FlowStep {
 @Component({
     selector: 'app-soar',
     standalone: true,
-    imports: [CommonModule, RouterLink, LucideAngularModule, FormsModule],
+    imports: [NeedsLevel, CommonModule, RouterLink, LucideAngularModule, FormsModule],
     templateUrl: './soar.html',
     styleUrl: './soar.css',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -910,7 +911,7 @@ export class Soar implements OnInit {
         this.sensorIds = this.auth.getSensorIds();
         const user = this.auth.getUser();
         this.currentUsername = user?.username || user?.name || '';
-        this.api.getSoarTools().subscribe({ next: (r: any) => { if (r?.data) this.locked.set(r.data); }, error: reportRxjsError });
+        this.api.getSoarTools().subscribe({ next: (r: any) => { if (r?.data) this.locked.set(r.data); this.setUp.set(r?.set_up || []); }, error: reportRxjsError });
         this.loadCases();
         this.loadPlaybooks();
         this.loadIntegrations();
@@ -918,7 +919,7 @@ export class Soar implements OnInit {
         this.siem.getIncidentMetrics(30).subscribe(m => this.incidentMetrics.set(m));
         // ?tab=integrations from the Integrations catalogue
         const tab = new URLSearchParams(location.search).get('tab');
-        if (tab === 'integrations' || tab === 'playbooks') this.switchTab(tab);
+        if (tab === 'playbooks' || (tab === 'integrations' && this.auth.hasPermission('soar', 'full'))) this.switchTab(tab);
         this.loadCaseSettings();
     }
 
@@ -1083,6 +1084,8 @@ export class Soar implements OnInit {
     }
 
     loadIntegrations() {
+        // the settings of integrations are for level Full; the others know from `setUp` which exist
+        if (!this.auth.hasPermission('soar', 'full')) return;
         this.api.getIntegrations().subscribe({
             next: (res: any) => { this.integrations.set(res.integrations || []); },
             error: reportRxjsError
@@ -2317,8 +2320,10 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
 
     /** An enabled integration of this type exists (the forwarding actions use it). */
     hasIntegration(type: string): boolean {
-        return this.integrations().some((i: any) => i.type === type && i.enabled);
+        return this.setUp().includes(type) || this.integrations().some((i: any) => i.type === type && i.enabled);
     }
+    /** The kinds of integration that are switched on. */
+    private setUp = signal<string[]>([]);
 
     get selectedIntType() {
         return this.integrationTypes.find(t => t.type === this.intType);

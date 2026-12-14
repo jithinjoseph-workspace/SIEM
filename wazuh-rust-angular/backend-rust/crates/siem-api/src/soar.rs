@@ -1187,9 +1187,14 @@ pub struct IntegrationReq {
 }
 
 /// `GET /api/soar/tools`: the integrations, playbook actions and conditions this client's licence
-/// does not open, each with what it lacks.
+/// does not open, each with what it lacks; `set_up`: the kinds of integration that are switched on,
+/// for users who may open a ticket but not read the integrations.
 pub async fn get_tools(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Json<Value> {
-    ok_data(ps::needs::locked(&crate::licence::modules_of(&state, &ctx.scope())))
+    let tenant = ctx.scope();
+    let list = store(&state).integrations(&tenant).await.unwrap_or_default();
+    let set_up: Vec<&str> = list.iter().filter(|i| i["enabled"].as_bool().unwrap_or(false)).filter_map(|i| i["type"].as_str()).collect();
+    let locked = ps::needs::locked(&crate::licence::modules_of(&state, &tenant));
+    Json(json!({ "status": "success", "data": locked, "set_up": set_up }))
 }
 
 /// `Err` when the client's licence does not open integrations of this kind.

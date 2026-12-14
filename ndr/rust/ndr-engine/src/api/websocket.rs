@@ -78,6 +78,13 @@ async fn authenticate_then_handle(
         return;
     }
 
+    if !provigil_common::access::allows(&claims.role, &claims.permissions, crate::api::page_rules::LIVE, provigil_common::access::Level::View) {
+        let _ = socket.send(Message::Text(
+            r#"{"type":"error","code":"NO_LIVE_PAGE","message":"Your user has no page that shows live traffic"}"#.to_string()
+        )).await;
+        return;
+    }
+
     // ── Layer 1: Gate check — reject blocked users at connection time ─────
     if claims.role != "super_admin" {
         match state.ch_storage.is_tenant_active(&claims.tenant_id).await {

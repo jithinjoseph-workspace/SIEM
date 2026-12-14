@@ -392,7 +392,7 @@
         <div class="col-name" (dblclick)="startEdit(asset)">
           <div *ngIf="editingIp !== asset.ip" class="name-display">
             <strong>{{ asset.custom_name || asset.hostname || asset.vendor || 'Unknown' }}</strong>
-            <button class="icon-btn edit-btn" (click)="startEdit(asset)">
+            <button class="icon-btn edit-btn" needsLevel="work" (click)="startEdit(asset)">
               <lucide-icon [name]="EditIcon" class="w-3 h-3"></lucide-icon>
             </button>
           </div>
@@ -450,7 +450,7 @@
           <button
             class="trust-btn"
             [class.is-trusted]="asset.trusted"
-            (click)="toggleTrusted(asset)"
+            needsLevel="work" (click)="toggleTrusted(asset)"
             [title]="asset.trusted ? 'Remove trusted' : 'Mark as trusted'">
             <lucide-icon [name]="asset.trusted ? ShieldOffIcon : ShieldCheckIcon" class="w-4 h-4"></lucide-icon>
           </button>

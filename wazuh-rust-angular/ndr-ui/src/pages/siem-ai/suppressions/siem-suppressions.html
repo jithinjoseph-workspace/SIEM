@@ -88,11 +88,11 @@
           <td class="px-4 py-3 whitespace-nowrap"><span class="text-xs font-semibold" [class.text-emerald-300]="s.active" [class.text-slate-500]="!s.active">{{ s.active ? 'Active' : 'Stopped / expired' }}</span></td>
           <td class="px-4 py-3">
             <div class="flex justify-end gap-2">
-              <button *ngIf="s.active" (click)="deactivate(s)" [attr.aria-label]="'Stop suppression of rule ' + s.signature_id"
+              <button *ngIf="s.active" needsLevel="full" (click)="deactivate(s)" [attr.aria-label]="'Stop suppression of rule ' + s.signature_id"
                 class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-700 hover:bg-slate-800 text-xs">
                 <lucide-angular [img]="PauseIcon" class="w-3.5 h-3.5"></lucide-angular> Stop
               </button>
-              <button (click)="remove(s)" [attr.aria-label]="'Delete suppression of rule ' + s.signature_id"
+              <button needsLevel="full" (click)="remove(s)" [attr.aria-label]="'Delete suppression of rule ' + s.signature_id"
                 class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-900 hover:bg-rose-950/50 text-rose-300 text-xs">
                 <lucide-angular [img]="TrashIcon" class="w-3.5 h-3.5"></lucide-angular> Delete
               </button>

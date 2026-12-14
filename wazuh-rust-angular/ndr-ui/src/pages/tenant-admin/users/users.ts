@@ -17,6 +17,7 @@ import {
 } from 'lucide-angular';
 import { Api, SensorKey, SensorAssignment } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
+import { Level, LEVELS, levelOf, parsePermissions, splitLevel, withLevel } from '../../../services/auth/permissions';
 import { TenantStatusService } from '../../../services/tenant-status/tenant-status';
 import { Subscription } from 'rxjs';
 import { BaseChartDirective } from 'ng2-charts';
@@ -400,9 +401,9 @@ export class UsersSection implements OnInit, OnDestroy {
   });
 
   readonly roleOptions = [
-    { value: 'analyst',        label: 'Analyst',        tier: 'blue',   summary: 'Triage, investigation & monitoring' },
-    { value: 'senior_analyst', label: 'Senior Analyst', tier: 'violet', summary: 'Full detection, SOAR & containment' },
-    { value: 'viewer',         label: 'Viewer',         tier: 'slate',  summary: 'Read-only overview & health' },
+    { value: 'analyst',        label: 'Analyst',        tier: 'blue',   summary: 'Handles alerts, cases & responses' },
+    { value: 'senior_analyst', label: 'Senior Analyst', tier: 'violet', summary: 'Full: also rules, playbooks & setup' },
+    { value: 'viewer',         label: 'Viewer',         tier: 'slate',  summary: 'Looks only, changes nothing' },
   ];
 
   // ── Private internals ─────────────────────────────────────────────────────
@@ -458,6 +459,7 @@ export class UsersSection implements OnInit, OnDestroy {
     });
     this.loadUsers();
     this.loadSensorData();
+    this.loadRoleDefaults();
   }
 
   ngOnDestroy() {
@@ -531,7 +533,7 @@ export class UsersSection implements OnInit, OnDestroy {
             .map((u: TenantUser) => ({
               ...u,
               active: u.active !== false,
-              permissions: this.normalizePermissions(u.permissions, u.role),
+              permissions: parsePermissions(u.permissions),
               // ClickHouse sends "YYYY-MM-DD HH:mm:ss" with no timezone —
               // browsers parse that as LOCAL time, silently shifting every
               // timestamp by the viewer's UTC offset. Normalize to real UTC
@@ -720,7 +722,7 @@ export class UsersSection implements OnInit, OnDestroy {
     this.userForm = {
       username: user.username, password: '', role: user.role,
       active: user.active !== false,
-      permissions: this.normalizePermissions(user.permissions, user.role),
+      permissions: parsePermissions(user.permissions),
     };
     this.permRevision.update(v => v + 1);
     this.showForm.set(true);
@@ -756,76 +758,32 @@ export class UsersSection implements OnInit, OnDestroy {
 
     const editing = this.editingUser();
     if (editing) {
+      const { role, active, permissions, password } = this.userForm;
       this.saving.set(true);
-      const permissions = this.normalizePermissions(this.userForm.permissions, this.userForm.role);
-      const userId      = editing.id;
-      const wasActive   = editing.active !== false;
-      const nowActive   = this.userForm.active;
-      const statusChanged = wasActive !== nowActive;
-
-      this.api.updateUserPermissions(userId, permissions).subscribe({
-        next: (data: any) => {
-          if (data.status !== 'ok') {
-            this.saving.set(false);
-            this.showMessage(data.message || 'Failed to update user access', 'error');
-            return;
-          }
-
-          const afterPermissions = () => {
-            if (statusChanged) {
-              this.api.setUserStatus(userId, nowActive).subscribe({
-                next: (sd: any) => {
-                  if (sd.status === 'ok') {
-                    this.afterSaveComplete(userId, permissions, nowActive);
-                  } else {
-                    this.saving.set(false);
-                    this.showMessage(sd.message || 'Permissions saved but failed to update status', 'error');
-                  }
-                },
-                error: () => {
-                  this.saving.set(false);
-                  this.showMessage('Permissions saved but failed to update status', 'error');
-                }
-              });
-            } else {
-              this.afterSaveComplete(userId, permissions, nowActive);
-            }
-          };
-
-          if (this.userForm.password.trim()) {
-            this.api.resetUserPassword(userId, this.userForm.password).subscribe({
-              next: (pd: any) => {
-                if (pd.status === 'ok') { afterPermissions(); }
-                else {
-                  this.saving.set(false);
-                  this.showMessage(pd.message || 'Access updated, but failed to reset password', 'error');
-                }
-              },
-              error: () => {
-                this.saving.set(false);
-                this.showMessage('Access updated, but failed to reset password', 'error');
-              }
-            });
-          } else {
-            afterPermissions();
-          }
-        },
-        error: () => {
+      this.api.updateUser(editing.id, { role, active, permissions, password: password.trim() || undefined }).subscribe({
+        next: () => {
           this.saving.set(false);
-          this.showMessage('Failed to update user access', 'error');
+          this.permLabelsCache.delete(editing.id);
+          this.users.update(list => list.map(u => u.id === editing.id ? { ...u, role, permissions, active } : u));
+          this.updateCharts();
+          this.closeForm();
+          this.showMessage(active ? 'User updated. They sign in again with the new access.' : 'User disabled successfully', 'success');
+        },
+        error: (e: any) => {
+          this.saving.set(false);
+          this.showMessage(e.error?.message || 'Failed to update the user', 'error');
         },
       });
       return;
     }
 
     this.saving.set(true);
-    const permissions = this.normalizePermissions(this.userForm.permissions, this.userForm.role);
     this.api.createUser({
       username: this.userForm.username.trim(),
       password: this.userForm.password,
       role: this.userForm.role,
       tenant_id: this.tenantId,
-      permissions,
+      permissions: this.userForm.permissions,
     }).subscribe({
       next: (data: any) => {
         this.saving.set(false);
@@ -837,16 +795,8 @@ export class UsersSection implements OnInit, OnDestroy {
           this.showMessage(data.message || 'Failed to create user', 'error');
         }
       },
-      error: () => { this.saving.set(false); this.showMessage('Failed to create user', 'error'); },
+      error: (e: any) => { this.saving.set(false); this.showMessage(e.error?.message || 'Failed to create user', 'error'); },
     });
-  }
-
-  private afterSaveComplete(userId: string, permissions: string[], active: boolean) {
-    this.saving.set(false);
-    this.users.update(list => list.map(u => u.id === userId ? { ...u, permissions, active } : u));
-    this.updateCharts();
-    this.closeForm();
-    this.showMessage(active ? 'User updated successfully' : 'User disabled successfully', 'success');
   }
 
   resetMfa(user: TenantUser) {
@@ -872,88 +822,80 @@ export class UsersSection implements OnInit, OnDestroy {
   }
 
   isCategoryAllSelected(cat: PermissionCategory): boolean {
-    if (!cat.options.length) return false;
-    return cat.options.every(o => this.hasPermission(o.key));
+    return cat.options.length > 0 && cat.options.every(o => this.levelFor(o.key));
   }
 
   categoryEnabledCount(cat: PermissionCategory): number {
-    return cat.options.filter(o => !o.isSuiteMaster && this.hasPermission(o.key)).length;
+    return cat.options.filter(o => !o.isSuiteMaster && this.levelFor(o.key)).length;
   }
 
   categoryTotalCount(cat: PermissionCategory): number {
     return cat.options.filter(o => !o.isSuiteMaster).length;
   }
 
-  toggleCategory(cat: PermissionCategory) {
-    const allSelected = this.isCategoryAllSelected(cat);
-    const catKeys = new Set(cat.options.map(o => o.key));
-    const current = new Set(this.userForm.permissions);
+  /** The levels a user of this role can have: a viewer only looks. */
+  get levels(): Level[] { return this.userForm.role === 'viewer' ? ['view'] : LEVELS; }
 
-    if (allSelected) {
-      for (const k of catKeys) current.delete(k);
-    } else {
-      for (const k of catKeys) current.add(k);
-    }
-    this.userForm.permissions = Array.from(current);
-    this.permRevision.update(v => v + 1);
+  private get highest(): Level { return this.levels[this.levels.length - 1]; }
+
+  toggleCategory(cat: PermissionCategory) {
+    const level = this.isCategoryAllSelected(cat) ? '' : this.highest;
+    this.store(cat.options.map(o => o.key), level);
   }
 
-  /** A product's suite key ('siem', 'edr') stands for its whole group. */
-  private suiteCategory(permission: string) {
-    if (permission !== 'siem' && permission !== 'edr') return undefined;
-    return this.permissionCategories().find(c => c.id === permission);
+  /** The level the form gives for a permission; '' = none. A suite ('siem', 'edr') has one when
+   *  all its pages have the same. */
+  levelFor(key: string): Level | '' {
+    const given = this.userForm.permissions;
+    const own = levelOf(given, key, this.userForm.role) ?? '';
+    if (own || !this.suiteKeys(key).length) return own;
+    const pages = new Set(this.suiteKeys(key).map(k => levelOf(given, k, this.userForm.role) ?? ''));
+    return pages.size === 1 ? [...pages][0] : '';
+  }
+
+  /** The pages a suite permission stands for (deploying agents is given on its own). */
+  private suiteKeys(key: string): string[] {
+    if (key !== 'siem' && key !== 'edr') return [];
+    return (this.permissionCategories().find(c => c.id === key)?.options ?? [])
+      .map(o => o.key).filter(k => k !== key && k !== 'siem-agent-deploy');
+  }
+
+  setLevel(key: string, level: Level | ''): void {
+    if (this.suiteKeys(key).length) { this.store([key, ...this.suiteKeys(key)], level); return; }
+    // a suite gives its pages all the same level: to change one, write the others down one by one
+    const suite = ['siem', 'edr'].find(s => this.suiteKeys(s).includes(key) && levelOf(this.userForm.permissions, s));
+    if (suite) {
+      const all = levelOf(this.userForm.permissions, suite)!;
+      const rest = this.suiteKeys(suite).map(k => withLevel(k, levelOf(this.userForm.permissions, k) ?? all));
+      this.userForm.permissions = [...this.without([suite, ...this.suiteKeys(suite)]), ...rest];
+    }
+    this.store([key], level);
+  }
+
+  private without(keys: string[]): string[] {
+    return this.userForm.permissions.filter(p => !keys.includes(splitLevel(p)[0]));
+  }
+
+  private store(keys: string[], level: Level | ''): void {
+    this.userForm.permissions = [...this.without(keys), ...(level ? keys.map(k => withLevel(k, level)) : [])];
+    this.permRevision.update(v => v + 1);
   }
 
   isUnlockedBySuite(catId: string, key: string): boolean {
-    if (catId === 'siem' && key !== 'siem' && this.userForm.permissions.includes('siem')) return true;
-    if (catId === 'edr' && key !== 'edr' && key !== 'siem-agent-deploy' && this.userForm.permissions.includes('edr')) return true;
-    return false;
+    return this.suiteKeys(catId).includes(key) && !!levelOf(this.userForm.permissions, catId);
   }
 
   isXdrUnlocked(): boolean {
-    return this.hasPermission('alerts') || this.hasPermission('siem-alerts');
+    return !!this.levelFor('alerts') || !!this.levelFor('siem-alerts');
   }
 
   toggleXdrAccess(): void {
-    const feats = this._tenantFeatures();
-    const targetKey = feats.includes('siem') ? 'siem-alerts' : 'alerts';
-    if (this.isXdrUnlocked()) {
-      const next = new Set(this.userForm.permissions);
-      next.delete('alerts');
-      next.delete('siem-alerts');
-      this.userForm.permissions = Array.from(next);
-    } else {
-      const next = new Set(this.userForm.permissions);
-      next.add(targetKey);
-      this.userForm.permissions = Array.from(next);
-    }
-    this.permRevision.update(v => v + 1);
-  }
-
-  togglePermission(permission: string) {
-    const suite = this.suiteCategory(permission);
-    if (suite) {
-      this.toggleCategory(suite);
-      return;
-    }
-    const selected = new Set(this.userForm.permissions);
-    if (selected.has(permission)) selected.delete(permission); else selected.add(permission);
-    this.userForm.permissions = Array.from(selected);
-    this.permRevision.update(v => v + 1);
-  }
-
-  hasPermission(permission: string) {
-    const suite = this.suiteCategory(permission);
-    if (suite && suite.options.length > 1) {
-      const nonMaster = suite.options.filter(o => o.key !== permission);
-      if (nonMaster.length > 0 && nonMaster.every(o => this.userForm.permissions.includes(o.key))) return true;
-    }
-    return this.userForm.permissions.includes(permission);
+    if (this.isXdrUnlocked()) this.store(['alerts', 'siem-alerts'], '');
+    else this.setLevel(this._tenantFeatures().includes('siem') ? 'siem-alerts' : 'alerts', this.highest);
   }
 
   grantAllLicensed(): void {
-    this.userForm.permissions = this.licensedPermissionOptions().map(p => p.key);
-    this.permRevision.update(v => v + 1);
+    this.store(this.licensedPermissionOptions().map(p => p.key), this.highest);
   }
 
   clearAllPermissions(): void {
@@ -970,7 +912,7 @@ export class UsersSection implements OnInit, OnDestroy {
     this.cloneSourceUserId.set(userId);
     const src = this.users().find(u => u.id === userId);
     if (!src) return;
-    this.userForm.permissions = this.normalizePermissions(src.permissions, src.role);
+    this.userForm.permissions = parsePermissions(src.permissions);
     this.permRevision.update(v => v + 1);
   }
 
@@ -1006,17 +948,10 @@ export class UsersSection implements OnInit, OnDestroy {
     this.showPassword.set(true);
   }
 
-  onRoleChange() {
-    if (!this.editingUser()) {
-      this.userForm.permissions = this.defaultPermissionsFor(this.userForm.role);
-      this.permRevision.update(v => v + 1);
-    }
-  }
-
   selectRole(value: string) {
-    if (this.editingUser()) return;
+    if (this.userForm.role === value) return;
     this.userForm.role = value;
-    this.onRoleChange();
+    this.applyRolePreset(value);
   }
 
   getUserStatus(user: TenantUser): 'active' | 'disabled' { return user.active !== false ? 'active' : 'disabled'; }
@@ -1025,8 +960,11 @@ export class UsersSection implements OnInit, OnDestroy {
   getPermissionLabels(user: TenantUser): string[] {
     const hit = this.permLabelsCache.get(user.id);
     if (hit) return hit;
-    const permissions = this.normalizePermissions(user.permissions, user.role);
-    const labels = this.permissionOptions.filter(o => permissions.includes(o.key)).map(o => o.label);
+    const permissions = parsePermissions(user.permissions);
+    const labels = this.permissionOptions.filter(o => !o.isSuiteMaster).flatMap(o => {
+      const level = levelOf(permissions, o.key, user.role);
+      return level ? [level === 'full' ? o.label : `${o.label} (${level})`] : [];
+    });
     this.permLabelsCache.set(user.id, labels);
     return labels;
   }
@@ -1092,7 +1030,7 @@ export class UsersSection implements OnInit, OnDestroy {
       Role: this.getRoleLabel(u.role),
       Status: u.active ? 'Active' : 'Disabled',
       Created: u.created_at ? new Date(u.created_at).toLocaleString() : 'Unknown',
-      Permissions: this.normalizePermissions(u.permissions, u.role).join('; ')
+      Permissions: parsePermissions(u.permissions).join('; ')
     }));
     if (data.length === 0) { this.showMessage('No users to export', 'error'); return; }
     const headers = Object.keys(data[0]);
@@ -1172,28 +1110,25 @@ export class UsersSection implements OnInit, OnDestroy {
 
   readonly visibleEnabledCount = computed(() => {
     this.permRevision();
-    const licensed = new Set(this.licensedPermissionOptions().map(p => p.key));
-    return this.userForm.permissions.filter(p => licensed.has(p)).length;
+    return this.licensedPermissionOptions().filter(p => this.levelFor(p.key)).length;
   });
 
-  private defaultPermissionsFor(role: string): string[] {
-    const licensed = this.licensedPermissionOptions().map(p => p.key);
-    if (role === 'viewer')         return ['dashboard', 'health'].filter(k => licensed.includes(k));
-    if (role === 'senior_analyst') return licensed;
-    // analyst: dashboard + everything except enforce pages (honeypots/retrospective) and deploying agents
-    const enforce = new Set(['honeypots', 'retrospective', 'siem-agent-deploy', 'executive']);
-    return licensed.filter(k => !enforce.has(k));
+  /** What each role starts with: the server's table, so that form and server agree. */
+  private readonly roleDefaults = signal<Record<string, string[]>>({});
+
+  private loadRoleDefaults() {
+    this.api.getUserRoles().subscribe({
+      next: res => {
+        this.roleDefaults.set(Object.fromEntries((res.roles || []).map(r => [r.role, r.permissions])));
+        // the form was opened (?action=create) before the answer came
+        if (this.showForm() && !this.editingUser() && !this.userForm.permissions.length) this.applyRolePreset(this.userForm.role);
+      },
+      error: () => this.showMessage('The role presets could not be loaded: choose the pages by hand', 'error'),
+    });
   }
 
-  private normalizePermissions(value: unknown, role: string): string[] {
-    const permissions = Array.isArray(value)
-      ? value
-      : typeof value === 'string' ? value.split(',') : this.defaultPermissionsFor(role);
-    return Array.from(new Set(
-      permissions.map(p => String(p).trim()).filter(Boolean)
-        .map(p => p.endsWith(':view') ? p.replace(':view', '') : p)
-        .map(p => p === 'network' ? 'network-map' : p)
-    ));
+  private defaultPermissionsFor(role: string): string[] {
+    return [...(this.roleDefaults()[role] ?? [])];
   }
 
   private isManageableTenantUser(user: TenantUser) {

@@ -659,3 +659,23 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
   border-color: rgba(212, 212, 216, 0.42) !important;
   box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }
+
+/* above the page: the user may only look, or the server refused a change */
+.page-notice {
+  margin: 0;
+  padding: 8px 20px;
+  font-size: 13px;
+  color: #cbd5e1;
+  background: #14121c;
+  border-bottom: 1px solid #27272A;
+}
+
+.page-notice.refused {
+  color: #fecaca;
+  background: #2a1215;
+}
+
+.page-notice button {
+  margin-left: 12px;
+  text-decoration: underline;
+}

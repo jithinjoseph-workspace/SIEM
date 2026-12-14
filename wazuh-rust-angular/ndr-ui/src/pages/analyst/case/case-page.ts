@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -21,7 +22,7 @@ const ACCEPT: Record<string, string> = {
 @Component({
   selector: 'app-case-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [NeedsLevel, CommonModule, FormsModule, RouterLink],
   templateUrl: './case-page.html',
 })
 export class CasePage implements OnInit {

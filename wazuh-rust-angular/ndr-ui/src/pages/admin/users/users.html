@@ -662,7 +662,7 @@
 <div *ngIf="showAddUser" class="modal-backdrop">
   <div class="modal-panel">
     <div class="modal-head">
-      <div><h3>Add User</h3><p>Create a platform user or a tenant admin.</p></div>
+      <div><h3>Add User</h3><p>Create a super admin, a tenant admin or a client's analyst.</p></div>
       <button type="button" class="icon-button" (click)="showAddUser=false">
         <lucide-icon [name]="XIcon" class="w-4 h-4"></lucide-icon>
       </button>
@@ -690,11 +690,11 @@
     </label>
     <label class="form-field">
       <span>Tenant</span>
-      <select [(ngModel)]="newUser.tenant_id" [disabled]="newUser.role === 'default_user'">
-        <option value="" [hidden]="newUser.role === 'default_user'">Select tenant</option>
+      <select [(ngModel)]="newUser.tenant_id" [disabled]="newUser.role === 'super_admin'">
+        <option value="" [hidden]="newUser.role === 'super_admin'">Select tenant</option>
         <option *ngFor="let tenant of tenants" [value]="tenant.id"
-          [hidden]="(newUser.role === 'tenant_admin' && tenant.id === 'default') || (newUser.role === 'default_user' && tenant.id !== 'default')"
-          [disabled]="(newUser.role === 'tenant_admin' && tenant.id === 'default') || (newUser.role === 'default_user' && tenant.id !== 'default')">
+          [hidden]="(newUser.role === 'tenant_admin' && tenant.id === 'default') || (newUser.role === 'super_admin' && tenant.id !== 'default')"
+          [disabled]="(newUser.role === 'tenant_admin' && tenant.id === 'default') || (newUser.role === 'super_admin' && tenant.id !== 'default')">
           {{ tenant.name }}
         </option>
       </select>
@@ -724,13 +724,14 @@
         <option *ngFor="let option of roleOptions" [value]="option.value">{{ option.label }}</option>
       </select>
       <small *ngIf="editUserRoleError">{{ editUserRoleError }}</small>
+      <small *ngIf="userForm.role !== editingUser.role">The user gets the pages this role starts with; their client admin can change them.</small>
     </label>
     <label class="form-field">
       <span>Tenant</span>
-      <select [(ngModel)]="userForm.tenant_id" [disabled]="userForm.role === 'default_user'">
+      <select [(ngModel)]="userForm.tenant_id" [disabled]="platformRole(userForm.role)">
         <option *ngFor="let tenant of tenants" [value]="tenant.id"
-          [hidden]="(userForm.role === 'tenant_admin' && tenant.id === 'default') || (userForm.role === 'default_user' && tenant.id !== 'default')"
-          [disabled]="(userForm.role === 'tenant_admin' && tenant.id === 'default') || (userForm.role === 'default_user' && tenant.id !== 'default')">
+          [hidden]="(userForm.role === 'tenant_admin' && tenant.id === 'default') || (platformRole(userForm.role) && tenant.id !== 'default')"
+          [disabled]="(userForm.role === 'tenant_admin' && tenant.id === 'default') || (platformRole(userForm.role) && tenant.id !== 'default')">
           {{ tenant.name }}
         </option>
       </select>

@@ -7,6 +7,8 @@ import { Api } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
 import { TenantStatusService } from '../../../services/tenant-status/tenant-status';
 
+let saved: any;
+
 describe('UsersSection (Identity & Access Studio)', () => {
   let component: UsersSection;
   let fixture: ComponentFixture<UsersSection>;
@@ -32,6 +34,11 @@ describe('UsersSection (Identity & Access Studio)', () => {
             getStatsTimeline: () => of([]),
             getSensorAssignments: () => of([]),
             getActiveSessions: () => of([]),
+            getUserRoles: () => of({ roles: [
+              { role: 'analyst', permissions: ['dashboard:work', 'siem-rules:view'] },
+              { role: 'viewer', permissions: ['dashboard:view'] },
+            ] }),
+            updateUser: (id: string, data: any) => { saved = { id, ...data }; return of({ status: 'ok' }); },
             checkUsernameAvailability: () => of({ available: true }),
           },
         },
@@ -98,12 +105,36 @@ describe('UsersSection (Identity & Access Studio)', () => {
     component.toggleXdrAccess();
     expect(component.isXdrUnlocked()).toBe(true);
 
-    component.togglePermission('edr');
+    component.setLevel('edr', 'full');
     expect(component.isUnlockedBySuite('edr', 'siem-vulnerabilities')).toBe(true);
+    expect(component.levelFor('siem-agent-deploy'), 'given on its own').toBe('');
 
     component.clonePermissionsFromUser('u1');
-    expect(component.hasPermission('dashboard')).toBe(true);
-    expect(component.hasPermission('siem-alerts')).toBe(true);
+    expect(component.levelFor('dashboard')).toBe('full');
+    expect(component.levelFor('siem-alerts')).toBe('full');
+  });
+
+  it('gives each role its levels, and changes one page of a suite', () => {
+    component.openCreateForm();
+    expect(component.userForm.permissions).toEqual(['dashboard:work', 'siem-rules:view']);
+    component.setLevel('siem', 'work');
+    expect(component.levelFor('siem-alerts')).toBe('work');
+    component.setLevel('siem-alerts', 'view');
+    expect([component.levelFor('siem-alerts'), component.levelFor('siem-rules'), component.levelFor('siem')]).toEqual(['view', 'work', '']);
+    component.setLevel('siem-alerts', '');
+    expect(component.levelFor('siem-alerts')).toBe('');
+    component.selectRole('viewer');
+    expect(component.userForm.permissions).toEqual(['dashboard:view']);
+    component.grantAllLicensed();
+    expect(component.levels).toEqual(['view']);
+    expect(component.userForm.permissions.every(p => p.endsWith(':view'))).toBe(true);
+  });
+
+  it('saves an edited user with one request, without an empty password', () => {
+    component.openEditForm(component.users()[0]);
+    component.setLevel('siem-alerts', 'work');
+    component.saveUser();
+    expect(saved).toEqual({ id: 'u1', role: 'analyst', active: true, password: undefined, permissions: ['dashboard', 'siem-alerts:work'] });
   });
 
   it('generates a password with every kind of character, from secure random numbers', () => {

@@ -73,6 +73,7 @@ pub mod syslog_tenancy;
 pub mod tamper;
 pub mod segments;
 pub mod tenancy;
+mod page_rules;
 pub mod vuln_report;
 pub mod vulnerability;
 // per-tenant alert e-mails and PDF reports, sent through the platform SMTP account
@@ -2022,7 +2023,7 @@ async fn scope_engine(
     } else if deception {
         ctx.is_super() || ctx.is_tenant_admin()
     } else {
-        ctx.has_permission("siem-active-response")
+        ctx.may("siem-active-response|siem-agents", provigil_common::access::Level::Work)
     };
     if !allowed {
         let msg = if deception { "Only an admin changes the decoys" } else { "Running a response needs the active-response permission" };
@@ -3497,6 +3498,11 @@ async fn ws_alerts_handler(
 
 /// Live alerts of the caller's tenant only; `list`: as [`list_row`]s.
 async fn handle_ws_socket(mut socket: WebSocket, state: AppState, ctx: AuthCtx, list: bool) {
+    if !ctx.has_permission("siem-alerts|siem-dashboard|alerts") {
+        // said inside the stream: a refused upgrade tells the browser nothing and it would retry for ever
+        let _ = socket.send(Message::Text(r#"{"type":"error","code":"NO_LIVE_PAGE","message":"Your user has no page that shows live alerts"}"#.into())).await;
+        return;
+    }
     let mut rx = state.broadcast_tx.subscribe();
     let is_super = ctx.is_super() && ctx.requested_tenant.is_none();
     let scope = ctx.scope();

@@ -58,7 +58,7 @@
         <span class="font-mono text-slate-200">{{ w.value }}</span>
         <span *ngIf="w.group" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-200">{{ w.group }}</span>
         <span class="text-[11px] text-slate-500">by {{ w.added_by }} · {{ when(w.added_at) }}</span>
-        <button (click)="removeWatched(w)" class="ml-auto text-xs text-rose-300 hover:underline">Remove</button>
+        <button needsLevel="work" (click)="removeWatched(w)" class="ml-auto text-xs text-rose-300 hover:underline">Remove</button>
       </div>
     </div>
   </div>

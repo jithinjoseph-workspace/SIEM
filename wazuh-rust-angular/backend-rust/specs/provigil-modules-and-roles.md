@@ -1,6 +1,6 @@
 # Modules, combinations, roles and blocking
 
-Status: steps 1 to 5 of the build order are built (2026-12-14), the rest is plan.
+Status: steps 1 to 6 of the build order are built (2026-12-14), the rest is plan.
 
 Goal: a client sees and can do only what its licence has, in the console and on the server. Every
 module can be sold alone or in any combination.
@@ -131,8 +131,8 @@ Points 1, 2 and 8 are fixed in step 1, and the licence part of 3; the rest of 3,
    and needs no page permission. Fixed in steps 1 and 2.
 9. **Console routes** check the licence for SIEM and EDR pages only; client admin pages are only hidden. Fixed in step 3.
 10. **An empty module list means everything.** It must mean nothing, once every client has a list.
-11. **View only does not exist**: a user has a page or not.
-12. **The super admin's new-user form** gives NDR pages only.
+11. **View only does not exist**: a user has a page or not. Fixed in step 6.
+12. **The super admin's new-user form** gives NDR pages only. Fixed in step 6.
 
 ## Build order
 
@@ -145,7 +145,7 @@ Each step is tested and usable alone.
 | 3. One page list | One file in the console names every page with its module, permission and menu place; menu, route check and user form read it; six menus. Built | `pages.ts`, `pages.spec.ts`, `app.routes.ts`, `sidebar.ts`, `auth.ts`, `auth-guard.ts`, `navbar.ts`, `tenant-permissions.ts`, both layouts |
 | 4. SOAR by module | Integrations, actions and conditions name their module; the page hides the others and the server refuses them, also in playbooks saved before. Built | `soar/needs.rs`, `soar.rs`, `response.rs`, `soar_identity.rs`, NDR `soar/mod.rs` and `api/mod.rs`, `soar.ts`, `integrations.ts` |
 | 5. NDR response | Sensor buttons go to the NDR engine; approval for NDR playbooks; "isolate the host" for network detections (today only for log and PC alerts); a block on an agent counts only when the agent confirms it. Built | `soar/handoff.rs`, `ndr_link.rs`, `agent_confirm.rs`, `response.rs`, `decisions.rs`, NDR `soar/respond.rs` and `api/mod.rs`, `api.ts`, `soar.ts`, `alerts.ts` |
-| 6. Roles | Full / Work / View, refused on the server too; new defaults; super admin form | `tenancy.rs`, auth-service, both users pages |
+| 6. Roles | Full / Work / View, refused on the server too; new defaults; super admin form. Built | `access.rs`, `page_rules.rs` (siem-api and NDR engine), `tenancy.rs`, auth-service `users.rs`, both users pages |
 | 7. Empty list means nothing | Fill the list of every client first | `modules.rs`, migration |
 
 Tests: every module alone, the combinations above and all six together, checked against every page and
@@ -169,7 +169,7 @@ lifted at their time as today.
 - Asset Coverage is in the EDR menu only.
 
 Left for later steps: many SIEM read addresses (alerts, events, posture, groups) check the module but not
-the page permission (step 6).
+the page permission (built in step 6).
 
 ## Step 2, what was built
 
@@ -243,3 +243,39 @@ Not built, still plan: the conditions "ports" (NDR) and "user risk" (UEBA).
 
 Limits: only the sensor beside the server (`NDR_AGENT_URL`) can cut or isolate; remote sensors cannot yet. A
 sensor that restarts forgets its ARP isolations, while the record stays until it is restored.
+
+## Step 6, what was built
+
+- **Levels.** A permission is stored as `alerts:view`, `alerts:work` or plain `alerts`, which is Full. So
+  existing users keep what they had. A viewer never gets more than View, whatever is stored.
+- **One rule per address.** Each server has a table (`page_rules.rs`) that names the page and level of every
+  address. An address without a rule is refused, and a test fails when a new route has none.
+- **Reading needs View, changing needs Work or Full**, as in the Roles table. Super admin and client admin
+  are not limited by pages, only by the licence.
+- **The server holds the defaults** (`access.rs`); both user forms read them. Changing the role in the form
+  fills in that role's defaults.
+- **Who may give which role.** Client admin: senior analyst, analyst, viewer, for users of its own client.
+  Super admin: also client admin and super admin. Any other role name is refused. A client admin cannot
+  change another client admin.
+- **A change ends the user's sign-ins** (role, pages, password, disable, delete), so it counts at once.
+- A user with no pages ticked is stored as `none`, not as an empty list.
+- **Console:** change buttons are hidden below the needed level, the page says "View only", and a refused
+  change shows a message.
+- Analysts still see which ticket systems are set up, so they can open tickets. Only names are sent, not
+  the settings.
+
+Holes this closed:
+
+- Any signed-in user of an NDR client could start or stop the server's sensor, and change its interface,
+  thresholds and rules.
+- A client admin could create a user with role `admin`, which the servers treated as platform admin.
+- The live alert streams went to every signed-in user of the client.
+- Some sensor addresses of the NDR engine skipped the check for ended sign-ins and disabled users.
+
+Limits:
+
+- The Threat Intel and Agent Fleet permissions also open Threat Swarm and Deception to look at, so a viewer
+  sees them although the Roles table says "-".
+- Live response needs Full on Agent Fleet. An analyst with Work on Active Response can act from the agent page.
+- An open SIEM live stream stays open until it disconnects, also when the user lost access meanwhile.
+- Deleting an NDR rule removes the rule file that all clients share. Older fault, not changed here.

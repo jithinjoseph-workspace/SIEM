@@ -30,7 +30,7 @@
 
   <!-- ══ Case rules and risk: how alerts become cases ═══════════════════════ -->
   <div *ngIf="caseSettings() as cs" class="mb-6 bg-[#121212] border border-white/10 rounded-lg">
-    <button (click)="showCaseRules.set(!showCaseRules())" class="w-full text-left px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1">
+    <button needsLevel="full" (click)="showCaseRules.set(!showCaseRules())" class="w-full text-left px-4 py-3 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1">
       <span class="text-sm font-semibold whitespace-nowrap">Case rules and risk</span>
       <span class="text-[11px] text-on-surface-variant order-last sm:order-none basis-full sm:basis-auto">one case per computer and rule; a computer whose alerts add up to real risk also gets a risk incident linking those cases</span>
       <span class="ml-auto text-xs text-primary">{{ showCaseRules() ? 'Hide' : 'Show' }}</span>
@@ -120,7 +120,7 @@
       Playbooks
     </button>
 
-    <button (click)="switchTab('integrations')"
+    <button needsLevel="full" (click)="switchTab('integrations')"
       [class]="'relative flex items-center gap-2 px-6 py-3 text-base font-bold transition-all rounded-full ' +
         (activeTab() === 'integrations' ? 'bg-primary text-black shadow-[0_0_20px_rgba(105,246,184,0.5)]' : 'bg-transparent text-gray-400 hover:text-white hover:bg-white/5')">
       <lucide-icon [name]="LinkIcon" class="w-5 h-5"></lucide-icon>
@@ -199,7 +199,7 @@
         <!-- Toolbar -->
         <div class="flex items-center justify-between mb-3">
           <span class="text-xs text-on-surface-variant font-mono">{{ cases().length }} case{{ cases().length !== 1 ? 's' : '' }}</span>
-          <button (click)="openNewCaseModal()"
+          <button needsLevel="work" (click)="openNewCaseModal()"
             class="flex items-center gap-1.5 text-xs font-bold bg-primary text-black px-3 py-1.5 rounded-lg hover:bg-primary/85 transition-colors">
             <lucide-icon [name]="PlusIcon" class="w-3 h-3"></lucide-icon>
             New Case
@@ -211,7 +211,7 @@
           <lucide-icon [name]="ShieldIcon" class="w-8 h-8 text-on-surface-variant/30 mb-3"></lucide-icon>
           <p class="text-sm font-semibold text-on-surface-variant">No cases found</p>
           <p class="text-xs text-on-surface-variant/60 mt-1 mb-4">Create a case manually or let playbooks generate them automatically.</p>
-          <button (click)="openNewCaseModal()"
+          <button needsLevel="work" (click)="openNewCaseModal()"
             class="flex items-center gap-1.5 text-xs font-bold bg-primary text-black px-3.5 py-2 rounded-lg hover:bg-primary/85 transition-colors">
             <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> New Case
           </button>
@@ -299,8 +299,8 @@
           </div>
           <div class="flex items-center gap-2 flex-shrink-0">
             <span *ngIf="ticketMsg()" class="text-[11px] text-on-surface-variant">{{ ticketMsg() }}</span>
-            <button *ngIf="hasIntegration('jira')" (click)="createTicket('jira')" [disabled]="ticketing()" class="case-report-dl-btn" title="Open a Jira issue for this case">Jira ticket</button>
-            <button *ngIf="hasIntegration('servicenow')" (click)="createTicket('servicenow')" [disabled]="ticketing()" class="case-report-dl-btn" title="Open a ServiceNow incident for this case">ServiceNow ticket</button>
+            <button *ngIf="hasIntegration('jira')" needsLevel="work" (click)="createTicket('jira')" [disabled]="ticketing()" class="case-report-dl-btn" title="Open a Jira issue for this case">Jira ticket</button>
+            <button *ngIf="hasIntegration('servicenow')" needsLevel="work" (click)="createTicket('servicenow')" [disabled]="ticketing()" class="case-report-dl-btn" title="Open a ServiceNow incident for this case">ServiceNow ticket</button>
             <button *ngIf="['Closed','Resolved','False Positive'].includes(selectedCase().status)"
               (click)="openCaseReport()"
               class="case-report-dl-btn"
@@ -341,7 +341,7 @@
               <div class="meta-label">Assigned To</div>
               <div *ngIf="!editingAssignee()" class="flex items-center gap-2">
                 <span class="meta-value">{{ selectedCase().assigned_to || 'Unassigned' }}</span>
-                <button (click)="startEditAssignee()" class="text-[10px] text-primary/70 hover:text-primary border border-primary/20 hover:border-primary/50 px-1.5 py-0.5 rounded transition-colors">
+                <button needsLevel="work" (click)="startEditAssignee()" class="text-[10px] text-primary/70 hover:text-primary border border-primary/20 hover:border-primary/50 px-1.5 py-0.5 rounded transition-colors">
                   {{ selectedCase().assigned_to ? 'Change' : 'Assign' }}
                 </button>
               </div>
@@ -366,7 +366,7 @@
             </div>
             <div class="flex flex-wrap gap-2 mt-3">
               <button *ngFor="let ns of nextStates(selectedCase().status)"
-                (click)="updateCaseStatus(ns)"
+                needsLevel="work" (click)="updateCaseStatus(ns)"
                 [class]="'transition-btn ' + (ns === 'False Positive' ? 'btn-fp' : ns === 'Resolved' ? 'btn-resolve' : ns === 'Closed' ? 'btn-close' : 'btn-next')">
                 → {{ ns }}
               </button>
@@ -459,7 +459,7 @@
             <div class="detail-section">
               <div class="flex items-center justify-between mb-1">
                 <div class="section-label">PCAP SESSIONS ({{ visibleSessions().length }}{{ dismissedSessionIds().size > 0 ? ' · ' + dismissedSessionIds().size + ' removed' : '' }})</div>
-                <button *ngIf="selectedCase()?.community_id" (click)="collectPcap()" [disabled]="collectingPcap()" title="Trigger on-demand evidence bundle capture for this flow" class="text-[10px] px-2 py-0.5 rounded border border-emerald-500/30 text-emerald-400 hover:border-emerald-400/60 hover:text-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{{ collectingPcap() ? '⟳ Collecting...' : '⬡ Collect PCAP' }}</button>
+                <button *ngIf="selectedCase()?.community_id" needsLevel="work" (click)="collectPcap()" [disabled]="collectingPcap()" title="Trigger on-demand evidence bundle capture for this flow" class="text-[10px] px-2 py-0.5 rounded border border-emerald-500/30 text-emerald-400 hover:border-emerald-400/60 hover:text-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{{ collectingPcap() ? '⟳ Collecting...' : '⬡ Collect PCAP' }}</button>
               </div>
               <div *ngIf="visibleSessions().length > 0; else noPcap">
                 <table class="w-full text-xs">
@@ -1037,7 +1037,7 @@
           <div class="detail-section">
             <div class="flex items-center justify-between mb-1">
               <div class="section-label">INVESTIGATION</div>
-              <button (click)="reinvestigate()" [disabled]="investigating()" class="text-[10px] px-2 py-0.5 rounded border border-cyan-500/30 text-cyan-300 hover:border-cyan-400/60 disabled:opacity-40">{{ investigating() ? 'Investigating…' : (caseInvestigation() ? 'Investigate again' : 'Investigate now') }}</button>
+              <button needsLevel="work" (click)="reinvestigate()" [disabled]="investigating()" class="text-[10px] px-2 py-0.5 rounded border border-cyan-500/30 text-cyan-300 hover:border-cyan-400/60 disabled:opacity-40">{{ investigating() ? 'Investigating…' : (caseInvestigation() ? 'Investigate again' : 'Investigate now') }}</button>
             </div>
             <div *ngIf="investigationError()" role="alert" class="text-xs text-rose-300 mb-1">{{ investigationError() }}</div>
             <div *ngIf="!caseInvestigation() && !investigating()" class="text-xs text-on-surface-variant">Not investigated yet (a new case is investigated a few seconds after it opens).</div>
@@ -1089,7 +1089,7 @@
             <div class="flex gap-2 mt-4">
               <input [(ngModel)]="newComment" placeholder="Add a note or update..." class="field-input flex-1"
                 (keyup.enter)="addComment()" />
-              <button (click)="addComment()" class="btn-primary text-xs px-4">Add Note</button>
+              <button needsLevel="work" (click)="addComment()" class="btn-primary text-xs px-4">Add Note</button>
             </div>
           </div>
 
@@ -1108,7 +1108,7 @@
     <!-- Toolbar -->
     <div class="flex items-center justify-between">
       <span class="text-xs text-on-surface-variant">{{ playbooks().length }} playbook{{ playbooks().length !== 1 ? 's' : '' }} defined</span>
-      <button (click)="initPlaybookModal()"
+      <button needsLevel="full" (click)="initPlaybookModal()"
         class="flex items-center gap-1.5 text-xs font-semibold bg-primary text-black px-3 py-2 rounded-lg hover:bg-primary/85 transition-colors">
         <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon>
         New Playbook
@@ -1119,11 +1119,11 @@
     <div class="flex flex-wrap items-center gap-2 mb-4">
       <span class="w-full text-xs text-on-surface-variant/80">Runs automatically, no setup needed: incidents from related alerts, their triage verdict, and alert e-mails (tenant settings). Playbooks act through your own integrations (Slack, PagerDuty, VirusTotal...), so they start when you save one.</span>
       <span class="text-xs text-on-surface-variant">Start from:</span>
-      <button *ngFor="let t of licensedStarters()" (click)="useStarter(t)" [title]="t.desc"
+      <button *ngFor="let t of licensedStarters()" needsLevel="full" (click)="useStarter(t)" [title]="t.desc"
         class="text-[11px] px-2.5 py-1 rounded-md border border-white/10 bg-[#121212] text-on-surface-variant hover:text-white hover:border-primary/50 transition-colors">{{ t.name }}</button>
       <span *ngIf="flowTemplates.length" class="w-full h-0"></span>
       <span *ngIf="flowTemplates.length" class="text-xs text-on-surface-variant">Multi-step flows:</span>
-      <button *ngFor="let t of flowTemplates" (click)="useTemplate(t)" [title]="t.description"
+      <button *ngFor="let t of flowTemplates" needsLevel="full" (click)="useTemplate(t)" [title]="t.description"
         class="text-[11px] px-2.5 py-1 rounded-md border border-primary/25 bg-[#121212] text-on-surface-variant hover:text-white hover:border-primary/60 transition-colors">{{ t.name }}</button>
     </div>
 
@@ -1132,7 +1132,7 @@
       <lucide-icon [name]="ZapIcon" class="w-8 h-8 text-on-surface-variant/30 mb-3"></lucide-icon>
       <p class="text-sm font-semibold text-on-surface-variant">No playbooks configured</p>
       <p class="text-xs text-on-surface-variant/60 mt-1 mb-4">Create a playbook to automate response actions.</p>
-      <button (click)="initPlaybookModal()"
+      <button needsLevel="full" (click)="initPlaybookModal()"
         class="flex items-center gap-1.5 text-xs font-semibold bg-primary text-black px-3 py-2 rounded-lg hover:bg-primary/85 transition-colors">
         <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> New Playbook
       </button>
@@ -1155,7 +1155,7 @@
           <tr *ngFor="let pb of playbooks()" class="soar-row group hover:bg-white/5 transition-colors">
             <!-- Toggle -->
             <td class="px-4 py-3.5">
-              <button (click)="togglePlaybook(pb)" [disabled]="pb.needs && !pb.enabled" [title]="pb.enabled ? 'Click to disable' : 'Click to enable'"
+              <button needsLevel="full" (click)="togglePlaybook(pb)" [disabled]="pb.needs && !pb.enabled" [title]="pb.enabled ? 'Click to disable' : 'Click to enable'"
                 [class]="'soar-switch ' + (pb.enabled ? 'bg-primary on' : 'bg-outline/20')">
                 <div class="soar-switch-thumb"></div>
               </button>
@@ -1191,7 +1191,7 @@
             <!-- Actions -->
             <td class="px-4 py-3.5">
               <div class="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button (click)="openEditPlaybook(pb)" title="Edit playbook"
+                <button needsLevel="full" (click)="openEditPlaybook(pb)" title="Edit playbook"
                   class="p-1.5 text-on-surface-variant hover:text-white hover:bg-surface-container rounded transition-all">
                   <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round">
@@ -1199,7 +1199,7 @@
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                   </svg>
                 </button>
-                <button (click)="deletePlaybook(pb)" title="Delete playbook"
+                <button needsLevel="full" (click)="deletePlaybook(pb)" title="Delete playbook"
                   class="p-1.5 text-on-surface-variant hover:text-red-400 hover:bg-red-500/8 rounded transition-all">
                   <lucide-icon [name]="TrashIcon" class="w-3.5 h-3.5"></lucide-icon>
                 </button>
@@ -1391,7 +1391,7 @@
           <lucide-icon [name]="RefreshIcon" class="w-3.5 h-3.5" [class.animate-spin]="loadingBlocks()"></lucide-icon>
           Refresh
         </button>
-        <button *ngIf="can('actions', 'block_ip')" (click)="openBlockModal()"
+        <button *ngIf="can('actions', 'block_ip')" needsLevel="work" (click)="openBlockModal()"
           class="flex items-center gap-1.5 text-xs font-bold text-black bg-red-500 hover:bg-red-400 rounded-lg px-3 py-2 transition-colors">
           <lucide-icon [name]="BanIcon" class="w-3.5 h-3.5"></lucide-icon>
           Block IP
@@ -1451,7 +1451,7 @@
             </td>
             <td class="px-4 py-3 text-xs text-on-surface-variant max-w-xs truncate" [title]="b.reason">{{ b.reason || '—' }}</td>
             <td class="px-4 py-3 text-right">
-              <button *ngIf="b.status !== 'revoked'" (click)="revokeBlock(b)"
+              <button *ngIf="b.status !== 'revoked'" needsLevel="work" (click)="revokeBlock(b)"
                 class="text-[10px] font-semibold text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 hover:border-red-400/40 px-2.5 py-1 rounded-lg transition-all">
                 Revoke
               </button>
@@ -1488,7 +1488,7 @@
         <input *ngIf="idProvider === 'ad'" [(ngModel)]="idAgent" placeholder="Domain controller agent id" aria-label="Domain controller agent id" class="bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm font-mono"/>
       </div>
       <div class="flex items-center gap-3">
-        <button (click)="runIdentity()" [disabled]="identityBusy() || !idUser.trim() || (idProvider === 'ad' && !idAgent.trim())" class="px-4 py-2 rounded-lg bg-violet-500/80 hover:bg-violet-500 text-white text-xs font-bold disabled:opacity-40">{{ identityBusy() ? 'Working…' : 'Apply' }}</button>
+        <button needsLevel="work" (click)="runIdentity()" [disabled]="identityBusy() || !idUser.trim() || (idProvider === 'ad' && !idAgent.trim())" class="px-4 py-2 rounded-lg bg-violet-500/80 hover:bg-violet-500 text-white text-xs font-bold disabled:opacity-40">{{ identityBusy() ? 'Working…' : 'Apply' }}</button>
         <span *ngIf="identityMsg()" class="text-xs text-on-surface-variant">{{ identityMsg() }}</span>
       </div>
     </div>
@@ -1506,7 +1506,7 @@
             <td>{{ q.subject }}</td>
             <td [class]="q.status === 'quarantined' ? 'text-amber-300' : 'text-emerald-300'">{{ q.status }}</td>
             <td>{{ q.by }}</td>
-            <td><button *ngIf="q.status === 'quarantined'" (click)="restoreMail(q)" class="text-primary hover:underline">Restore</button></td>
+            <td><button *ngIf="q.status === 'quarantined'" needsLevel="work" (click)="restoreMail(q)" class="text-primary hover:underline">Restore</button></td>
           </tr>
         </tbody>
       </table>
@@ -1527,7 +1527,7 @@
           <lucide-icon [name]="RefreshIcon" class="w-3.5 h-3.5" [class.animate-spin]="loadingIsolations()"></lucide-icon>
           Refresh
         </button>
-        <button *ngIf="can('actions', 'isolate_host')" (click)="openIsolateModal()"
+        <button *ngIf="can('actions', 'isolate_host')" needsLevel="work" (click)="openIsolateModal()"
           class="flex items-center gap-1.5 text-xs font-bold text-black bg-amber-400 hover:bg-amber-300 rounded-lg px-3 py-2 transition-colors">
           <lucide-icon [name]="WifiOffIcon" class="w-3.5 h-3.5"></lucide-icon>
           Isolate Device
@@ -1584,7 +1584,7 @@
             </td>
             <td class="px-4 py-3 text-xs text-on-surface-variant max-w-xs truncate" [title]="iso.reason">{{ iso.reason || '—' }}</td>
             <td class="px-4 py-3 text-right">
-              <button *ngIf="iso.status !== 'restored'" (click)="restoreIsolation(iso)"
+              <button *ngIf="iso.status !== 'restored'" needsLevel="work" (click)="restoreIsolation(iso)"
                 class="text-[10px] font-semibold text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 border border-green-500/20 hover:border-green-400/40 px-2.5 py-1 rounded-lg transition-all">
                 Restore
               </button>

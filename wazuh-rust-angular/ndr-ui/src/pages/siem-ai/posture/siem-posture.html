@@ -33,7 +33,7 @@
       </div>
 
       <button
-        (click)="runNow()"
+        needsLevel="full" (click)="runNow()"
         [disabled]="loading()"
         class="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-slate-900 to-slate-800 hover:from-slate-800 hover:to-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold rounded-xl border border-slate-700/80 shadow-lg shadow-black/40 hover:border-cyan-500/50 hover:shadow-cyan-950/30 transition-all duration-200 cursor-pointer">
         <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5 text-cyan-400" [class.animate-spin]="loading()"></lucide-angular>

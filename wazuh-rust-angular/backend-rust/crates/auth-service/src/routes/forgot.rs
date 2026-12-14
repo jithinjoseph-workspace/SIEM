@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::{db::AuthDb, AppState};
 use super::login::validate_password_strength;
+use super::mfa::limit_tries;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/auth/forgot/verify-secret  — no auth required
@@ -23,6 +24,10 @@ pub async fn verify_secret(
 ) -> impl IntoResponse {
     let username    = payload.username.trim();
     let secret_code = payload.secret_code.trim();
+
+    if let Err(too_many) = limit_tries(&state, &format!("forgot_secret_tries:{username}")).await {
+        return too_many;
+    }
 
     match state.db.verify_tenant_admin_secret(username, secret_code).await {
         Ok(Some(gmail)) => {
@@ -59,6 +64,11 @@ pub async fn send_otp(
     let username = payload.username.trim().to_string();
     let gmail    = payload.gmail.trim().to_string();
 
+    // also stops flooding the mailbox
+    if let Err(too_many) = limit_tries(&state, &format!("forgot_mail_tries:{username}")).await {
+        return too_many;
+    }
+
     // Verify the supplied gmail matches what's in the DB
     let db_gmail = match state.db.get_gmail_for_user(&username).await {
         Ok(Some(g)) => g,
@@ -71,7 +81,8 @@ pub async fn send_otp(
         }
     };
 
-    if db_gmail.trim().to_lowercase() != gmail.to_lowercase() {
+    // no address on file never matches an empty one: that would make a code nobody receives
+    if gmail.is_empty() || db_gmail.trim().to_lowercase() != gmail.to_lowercase() {
         return (StatusCode::UNAUTHORIZED,
             Json(json!({ "status": "error", "message": "Email does not match records" }))).into_response();
     }
@@ -127,6 +138,10 @@ pub async fn reset_password(
     if let Err(msg) = validate_password_strength(new_password) {
         return (StatusCode::BAD_REQUEST,
             Json(json!({ "status": "error", "message": msg }))).into_response();
+    }
+
+    if let Err(too_many) = limit_tries(&state, &format!("forgot_code_tries:{username}")).await {
+        return too_many;
     }
 
     // Retrieve OTP from Valkey

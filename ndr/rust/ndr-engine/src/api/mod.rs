@@ -1135,7 +1135,7 @@ pub async fn process_correlation_hit(state: &AppState, hit: CorrelationHit) {
                                             .query(&format!(
                                                 "SELECT hostname, mac, vendor, os_guess, device_type, custom_name, trusted \
                                                  FROM ndr.assets WHERE ip = '{}' AND tenant_id = '{}' LIMIT 1",
-                                                ip.replace('\'', "''"), tenant
+                                                sql_escape(ip), tenant
                                             ))
                                             .fetch_all::<(String,String,String,String,String,String,u8)>()
                                             .await
@@ -1234,13 +1234,12 @@ pub async fn process_correlation_hit(state: &AppState, hit: CorrelationHit) {
                                     &ch, system_prompt, &[], &question
                                 ).await {
                                     Ok((analysis, _)) => {
-                                        let safe_analysis = analysis.replace('\'', "''");
                                         // Delete old individual analyses for this CID
                                         let _ = ch.delete_ai_annotations_for_cid(&tenant, &cid).await;
                                         // Save one comprehensive analysis
                                         let _ = ch.add_evidence_annotation(
                                             &tenant, &bundle_id, &cid,
-                                            "ARIA-AI", &safe_analysis, "ai_analysis",
+                                            "ARIA-AI", &analysis, "ai_analysis",
                                         ).await;
                                         tracing::info!(
                                             "AI analysis saved for cid {} ({} bundles)",
@@ -3429,8 +3428,7 @@ pub async fn create_playbook(
     let action_type = payload["action_type"]
         .as_str().unwrap_or("webhook").to_string();
     let action_config = payload["action_config"]
-        .to_string()
-        .replace("'", "\\'");
+        .to_string();
 
 
 

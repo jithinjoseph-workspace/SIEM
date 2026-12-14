@@ -53,8 +53,12 @@ pub async fn handle(
     match payload.old_password.as_deref() {
         // Self-service path — verify current password before accepting the change
         Some(old_pw) => {
+            let tries = format!("password_tries:{}", user.id);
+            if let Err(too_many) = super::mfa::limit_tries(&state, &tries).await {
+                return too_many;
+            }
             match bcrypt::verify(old_pw, &user.password_hash) {
-                Ok(true) => {}
+                Ok(true) => super::mfa::forget_tries(&state, &tries).await,
                 Ok(false) => return Json(json!({ "status": "error", "message": "Current password is incorrect" })).into_response(),
                 Err(_)    => return Json(json!({ "status": "error", "message": "Internal error" })).into_response(),
             }

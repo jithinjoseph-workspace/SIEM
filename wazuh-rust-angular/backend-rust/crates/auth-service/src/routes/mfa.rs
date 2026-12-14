@@ -38,10 +38,18 @@ fn unavailable(what: &str, e: impl std::fmt::Display) -> Response {
 
 // ── Shared checks ────────────────────────────────────────────────────────────
 
-/// Counts a try BEFORE it is checked (parallel guesses cannot pass the limit); refuses past 5 in 15
-/// minutes, and when the count cannot be kept.
 async fn take_try(state: &AppState, user_id: &str) -> Result<(), Response> {
-    let key = format!("provigil:mfa_tries:{user_id}");
+    limit_tries(state, &format!("mfa_tries:{user_id}")).await
+}
+
+async fn clear_tries(state: &AppState, user_id: &str) {
+    forget_tries(state, &format!("mfa_tries:{user_id}")).await
+}
+
+/// Counts a try BEFORE it is checked (parallel guesses cannot pass the limit); refuses past 5 in 15
+/// minutes, and when the count cannot be kept. Also for the password change and forgotten passwords.
+pub async fn limit_tries(state: &AppState, what: &str) -> Result<(), Response> {
+    let key = format!("provigil:{what}");
     let n: redis::RedisResult<(i64,)> = redis::pipe()
         .atomic()
         .cmd("SET").arg(&key).arg(0).arg("EX").arg(LOCK_SECS).arg("NX").ignore()
@@ -50,13 +58,13 @@ async fn take_try(state: &AppState, user_id: &str) -> Result<(), Response> {
         .await;
     match n {
         Ok((n,)) if n <= MAX_TRIES => Ok(()),
-        Ok(_) => Err(fail(StatusCode::TOO_MANY_REQUESTS, "Too many wrong codes. Try again in 15 minutes.")),
+        Ok(_) => Err(fail(StatusCode::TOO_MANY_REQUESTS, "Too many tries. Try again in 15 minutes.")),
         Err(e) => Err(unavailable("tries", e)),
     }
 }
 
-async fn clear_tries(state: &AppState, user_id: &str) {
-    let _: redis::RedisResult<()> = state.valkey.clone().del(format!("provigil:mfa_tries:{user_id}")).await;
+pub async fn forget_tries(state: &AppState, what: &str) {
+    let _: redis::RedisResult<()> = state.valkey.clone().del(format!("provigil:{what}")).await;
 }
 
 /// True the first time only: a code that was used (or seen on the way) does not work again.

@@ -768,7 +768,7 @@ pub async fn fetch_live_investigation(
          FROM {}.ioc_hits \
          WHERE community_id = '{}' \
          ORDER BY timestamp ASC LIMIT 50",
-        db, community_id.replace('\'', "\\'")
+        db, crate::storage::clickhouse::sql_escape_pub(community_id)
     )).await;
 
     let threat_intel_json = json!({

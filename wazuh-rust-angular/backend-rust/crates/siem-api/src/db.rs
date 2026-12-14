@@ -2012,14 +2012,14 @@ impl ClickHouseDb {
                 };
                 format!(
                     "('{}', '{}', '{}', '{}', '{}', '{}', fromUnixTimestamp64Milli({}), '{}')",
-                    agent.id.replace('\'', "''"),
-                    agent.name.replace('\'', "''"),
-                    agent.ip.replace('\'', "''"),
-                    agent.os.replace('\'', "''"),
-                    agent.version.replace('\'', "''"),
+                    crate::archive::sql_str(&agent.id),
+                    crate::archive::sql_str(&agent.name),
+                    crate::archive::sql_str(&agent.ip),
+                    crate::archive::sql_str(&agent.os),
+                    crate::archive::sql_str(&agent.version),
                     status_str,
                     agent.last_keepalive.timestamp_millis(),
-                    agent.os_type.replace('\'', "''"),
+                    crate::archive::sql_str(&agent.os_type),
                 )
             })
             .collect();

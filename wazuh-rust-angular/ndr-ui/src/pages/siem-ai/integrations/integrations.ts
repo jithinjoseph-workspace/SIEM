@@ -52,6 +52,7 @@ const CATALOGUE: Item[] = [
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './integrations.html',
+  styleUrls: ['./integrations.css'],
 })
 export class Integrations implements OnInit {
   private http = inject(HttpClient);

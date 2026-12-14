@@ -103,48 +103,53 @@
 
 .analyst-layout app-sidebar .nav-section span {
   font-family: var(--font-mono) !important;
-  font-size: var(--fs-xs, 11px) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
   letter-spacing: 0.12em !important;
-  color: #B8AFC7 !important;
+  color: #E4E4E7 !important;
 }
 
 .analyst-layout app-sidebar .nav-section:hover span {
-  color: #E7DFF0 !important;
+  color: #FFFFFF !important;
 }
 
 .analyst-layout app-sidebar .nav-section .nav-chevron {
-  color: #B8AFC7 !important;
+  color: #D4D4D8 !important;
 }
 
 .analyst-layout app-sidebar .nav-section:hover .nav-chevron {
-  color: #D2BBFF !important;
+  color: #FFFFFF !important;
 }
 
 .analyst-layout app-sidebar .nav-label {
   font-family: var(--font-sans) !important;
-  font-size: clamp(12.5px, 0.85rem, 14.5px) !important;
+  font-size: clamp(14px, 0.94rem, 15.5px) !important;
   font-weight: 500 !important;
   letter-spacing: 0.01em !important;
 }
 
 .analyst-layout app-sidebar .nav-link {
-  min-height: clamp(34px, 2.3rem, 40px) !important;
+  min-height: clamp(36px, 2.4rem, 42px) !important;
   margin: 2px 8px !important;
   padding: 0 12px 0 14px !important;
   border-radius: 8px !important;
-  color: #B8AFC7 !important;
+  color: #F4F4F5 !important;
+}
+
+.analyst-layout app-sidebar .nav-link .nav-icon {
+  color: #E4E4E7 !important;
 }
 
 /* Active page highlighting */
 .analyst-layout app-sidebar .nav-link.active {
   background: linear-gradient(90deg, #7C3AED, #AF09C7) !important;
-  color: #F3EBFF !important;
+  color: #FFFFFF !important;
   border-color: rgba(210, 187, 255, 0.35) !important;
   box-shadow: 0 4px 16px rgba(124, 58, 237, 0.38) !important;
 }
 
 .analyst-layout app-sidebar .nav-link.active .nav-icon {
-  color: #F3EBFF !important;
+  color: #FFFFFF !important;
   filter: none !important;
 }
 
@@ -592,7 +597,7 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 /* 2. Uniform White Main Page Titles, Font & Font Size Across All Analyst Pages (Matching Overview) */
 .analyst-layout .analyst-content h1:not(.ar-cover-title),
 .analyst-layout .analyst-content [class*="-header"]:not(.dossier-header):not(.cms-modal-header) h2,
-.analyst-layout .analyst-content [class*="-head"] h2,
+.analyst-layout .analyst-content [class*="-head"]:not(.rc-card-head) h2,
 .analyst-layout .analyst-content header h1,
 .analyst-layout .analyst-content header h2:not(#agent-modal-title):not(#deploy-modal-title),
 .analyst-layout .analyst-content .page-title,

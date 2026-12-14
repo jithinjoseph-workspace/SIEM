@@ -28,7 +28,7 @@
   gap: 24px;
   margin-bottom: 10px;
   position: relative;
-  z-index: 10;
+  z-index: 60;
 }
 
 .eyebrow {
@@ -198,12 +198,12 @@
   right: 0;
   top: calc(100% + 8px);
   z-index: 1000;
-  width: 250px;
-  padding: 10px;
+  width: 256px;
+  padding: 8px;
   border-radius: 12px;
-  background: #15121F;
-  border: 1px solid #322B42;
-  box-shadow: 0 20px 60px rgba(0,0,0,0.75), 0 0 0 1px rgba(124, 58, 237, 0.14) inset;
+  background: #0A0A0E;
+  border: 1px solid rgba(161, 161, 170, 0.24);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.88);
   opacity: 0;
   visibility: hidden;
   transform: translateY(-6px) scale(0.97);
@@ -215,10 +215,10 @@
 .export-dropdown::before {
   content: '';
   position: absolute;
-  top: -6px;
+  top: -10px;
   left: 0;
   right: 0;
-  height: 6px;
+  height: 10px;
 }
 
 .export-menu:hover .export-dropdown {
@@ -229,18 +229,18 @@
 }
 
 .export-dropdown-header {
-  padding: 8px 12px 6px;
-  font-size: 11px;
+  padding: 6px 10px 6px;
+  font-size: 10px;
   font-weight: 700;
   font-family: var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #D2BBFF;
+  color: #A1A1AA;
 }
 
 .export-divider {
   height: 1px;
-  background: #322B42;
+  background: rgba(161, 161, 170, 0.16);
   margin: 4px 6px;
 }
 
@@ -249,22 +249,22 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 9px 10px;
   border-radius: 8px;
   text-align: left;
   cursor: pointer;
-  transition: background 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease;
   background: transparent;
   border: 1px solid transparent;
 }
 
 .export-item:hover {
-  background: #252033;
-  border-color: rgba(210, 187, 255, 0.25);
+  background: #14141B;
+  border-color: rgba(212, 212, 216, 0.28);
 }
 
 .export-item:hover .export-item-name {
-  color: #E7DFF0;
+  color: #FFFFFF;
 }
 
 .export-item-icon {
@@ -770,11 +770,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid rgba(210, 187, 255, 0.4);
-  border-radius: 4px;
-  background: rgba(124, 58, 237, 0.2);
-  color: #D2BBFF;
-  padding: 4px 8px;
+  border: 1px solid rgba(161, 161, 170, 0.28);
+  border-radius: 6px;
+  background: #0B0B10;
+  color: #4ADE80;
+  padding: 4px 10px;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
@@ -1128,20 +1128,21 @@
   align-items: center;
   gap: 6px;
   margin-top: 4px;
-  border: 1px solid rgba(34, 197, 94, 0.22);
+  border: 1px solid rgba(161, 161, 170, 0.28);
   border-radius: 6px;
-  background: rgba(34, 197, 94, 0.06);
-  color: #86efac;
-  padding: 7px 14px;
-  font-size: 14px;
+  background: #0B0B10;
+  color: #4ADE80;
+  padding: 6px 12px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
 .retry-btn:hover {
-  background: rgba(34, 197, 94, 0.12);
-  border-color: rgba(34, 197, 94, 0.4);
+  background: #14141B;
+  border-color: rgba(212, 212, 216, 0.45);
+  color: #4ADE80;
 }
 
 @media (max-width: 1180px) {
@@ -1660,7 +1661,7 @@
     box-shadow: 0 0 14px rgba(34, 197, 94, 0.25), 0 0 0 3px rgba(34, 197, 94, 0.07);
   }
 }
-.live-pill { animation: livePillGlow 2.4s ease-in-out infinite; }
+.live-pill { animation: none; }
 
 /* ── Hover: metric card multi-layer glow ──────────────────────── */
 .clickable-card:hover,

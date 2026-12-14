@@ -3,7 +3,7 @@
   width: 100%;
   height: 100%;
   min-height: 100%;
-  background-color: var(--color-surface, #0F0C17);
+  background-color: #040407;
   position: relative;
 }
 
@@ -15,8 +15,12 @@
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
-  background-color: var(--color-surface, #0F0C17);
+  background-color: #040407;
+  background-image:
+    radial-gradient(circle at 82% 10%, rgba(124, 58, 237, 0.10) 0%, transparent 40%),
+    radial-gradient(circle at 12% 88%, rgba(139, 92, 246, 0.06) 0%, transparent 36%);
   font-family: var(--font-sans, "Ubuntu", sans-serif);
+  color: #E7DFF0;
   scrollbar-width: thin;
   scrollbar-color: #322B42 #09070E;
   transition: margin-left 0.2s ease, width 0.2s ease;
@@ -554,4 +558,79 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
     left: auto;
     right: 8px;
   }
+}
+
+/* ── Analyst-Wide Theme Uniformity (NDR, SIEM, EDR & All Analyst Pages) ── */
+
+/* 1. Uniform Black Main Background with Subtle Purple Glow */
+.analyst-layout .analyst-content [class*="-page"]:not(.ar-page):not(.ar-doc),
+.analyst-layout .analyst-content [class*="-shell"]:not(.ar-page):not(.ar-doc),
+.analyst-layout .analyst-content .siem-console,
+.analyst-layout .analyst-content .edr-shell {
+  background-color: #040407 !important;
+  background-image:
+    radial-gradient(circle at 82% 10%, rgba(124, 58, 237, 0.10) 0%, transparent 40%),
+    radial-gradient(circle at 12% 88%, rgba(139, 92, 246, 0.06) 0%, transparent 36%),
+    linear-gradient(to right, rgba(168, 85, 247, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(168, 85, 247, 0.035) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px !important;
+}
+
+/* 2. Uniform White Main Page Titles, Font & Font Size Across All Analyst Pages (Matching Overview) */
+.analyst-layout .analyst-content h1:not(.ar-cover-title),
+.analyst-layout .analyst-content [class*="-header"]:not(.dossier-header):not(.cms-modal-header) h2,
+.analyst-layout .analyst-content [class*="-head"] h2,
+.analyst-layout .analyst-content header h1,
+.analyst-layout .analyst-content header h2:not(#agent-modal-title):not(#deploy-modal-title),
+.analyst-layout .analyst-content .page-title,
+.analyst-layout .analyst-content .header-title,
+.analyst-layout .analyst-content .intel-title {
+  color: #FFFFFF !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+  background: none !important;
+  text-shadow: none !important;
+  font-family: var(--font-display, "Space Grotesk", sans-serif) !important;
+  font-size: clamp(30px, 3.6vw, 40px) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  line-height: 1.15 !important;
+  text-transform: uppercase !important;
+}
+
+/* Crisp visibility for section/panel headings and eyebrows */
+.analyst-layout .analyst-content [class*="eyebrow"] {
+  color: #D2BBFF !important;
+}
+
+.analyst-layout .analyst-content .panel-head h3,
+.analyst-layout .analyst-content .panel-header h4,
+.analyst-layout .analyst-content .card-title {
+  color: #FFFFFF !important;
+}
+
+/* 3. Uniform Black-Shade Card Backgrounds & Purple Borders */
+.analyst-layout .analyst-content .panel:not(.kpi-card),
+.analyst-layout .analyst-content .card:not(.globe-container),
+.analyst-layout .analyst-content .stat-card,
+.analyst-layout .analyst-content .intel-panel,
+.analyst-layout .analyst-content .tower-card,
+.analyst-layout .analyst-content .summary-card,
+.analyst-layout .analyst-content .sup-kpi-card,
+.analyst-layout .analyst-content .sup-toolbar,
+.analyst-layout .analyst-content .sup-queue-pane,
+.analyst-layout .analyst-content .sup-detail-pane,
+.analyst-layout .analyst-content .tm-panel,
+.analyst-layout .analyst-content .ar-card,
+.analyst-layout .analyst-content .glass-panel,
+.analyst-layout .analyst-content .metric-card:not(.flow-card-darkblue):not(.flow-card-red):not(.flow-card-yellow),
+.analyst-layout .analyst-content .siem-card:not(.siem-flow-darkblue):not(.siem-flow-red):not(.siem-flow-yellow) {
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%) !important;
+  border-color: rgba(139, 92, 246, 0.35) !important;
+}
+
+.analyst-layout .analyst-content .panel:not(.kpi-card):hover,
+.analyst-layout .analyst-content .stat-card:hover,
+.analyst-layout .analyst-content .sup-kpi-card:hover,
+.analyst-layout .analyst-content .summary-card:hover {
+  border-color: rgba(168, 85, 247, 0.68) !important;
 }

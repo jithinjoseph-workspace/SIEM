@@ -2,12 +2,12 @@
 .dashboard-shell {
   min-height: 100%;
   padding: 24px;
-  background-color: #0F0C17;
+  background-color: #040407;
   background-image:
-    radial-gradient(circle at 82% 12%, rgba(124, 58, 237, 0.14) 0%, transparent 42%),
-    radial-gradient(circle at 12% 88%, rgba(249, 115, 22, 0.08) 0%, transparent 38%),
-    linear-gradient(to right, rgba(140, 131, 156, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(140, 131, 156, 0.06) 1px, transparent 1px);
+    radial-gradient(circle at 82% 10%, rgba(124, 58, 237, 0.10) 0%, transparent 40%),
+    radial-gradient(circle at 12% 88%, rgba(139, 92, 246, 0.06) 0%, transparent 36%),
+    linear-gradient(to right, rgba(168, 85, 247, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(168, 85, 247, 0.04) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
 }
 
@@ -115,8 +115,8 @@
   letter-spacing: 0.01em;
   cursor: pointer;
   color: #E7DFF0;
-  background: #1C1828;
-  border: 1px solid #322B42;
+  background: #0C0C11;
+  border: 1px solid rgba(139, 92, 246, 0.35);
   transition: color 120ms ease-out, border-color 120ms ease-out, background 120ms ease-out, box-shadow 120ms ease-out;
 }
 
@@ -340,9 +340,9 @@
   gap: 10px 20px;
   margin-bottom: 4px;
   padding: 10px 16px;
-  border: 1px solid #322B42;
+  border: 1px solid rgba(139, 92, 246, 0.32);
   border-radius: 8px;
-  background: #15121F;
+  background: #0A0A0E;
   color: #B8AFC7;
   font-family: var(--font-mono);
   font-size: 13px;
@@ -384,22 +384,22 @@
 
 .metric-card,
 .panel {
-  border: 1px solid rgba(140, 131, 156, 0.32);
+  border: 1px solid rgba(139, 92, 246, 0.35);
   border-radius: 12px;
-  background: radial-gradient(110% 80% at 50% 0%, rgba(124, 58, 237, 0.10) 0%, rgba(21, 18, 31, 0.96) 65%);
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
   box-shadow:
-    0 16px 36px -10px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(210, 187, 255, 0.12);
+    0 16px 36px -10px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(210, 187, 255, 0.08);
   transform: translateZ(0);
 }
 
 /* Panels get a subtle violet top-glow on hover */
 .panel:hover {
-  border-color: rgba(168, 85, 247, 0.45);
+  border-color: rgba(168, 85, 247, 0.65);
   box-shadow:
-    0 18px 40px -10px rgba(0, 0, 0, 0.8),
-    0 0 24px -8px rgba(124, 58, 237, 0.25),
-    inset 0 1px 0 rgba(210, 187, 255, 0.2);
+    0 18px 40px -10px rgba(0, 0, 0, 0.85),
+    0 0 26px -6px rgba(124, 58, 237, 0.32),
+    inset 0 1px 0 rgba(210, 187, 255, 0.18);
   transition: box-shadow 240ms ease, border-color 240ms ease;
 }
 
@@ -410,13 +410,12 @@
   min-width: 0;
   padding: 24px;
   box-sizing: border-box;
-  border: 1px solid rgba(140, 131, 156, 0.38);
+  border: 1px solid rgba(139, 92, 246, 0.38);
   border-radius: 12px;
-  background: radial-gradient(120% 90% at 10% 0%, rgba(139, 92, 246, 0.12) 0%, rgba(21, 18, 31, 0.96) 65%);
+  background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
   box-shadow:
-    0 14px 32px -8px rgba(0, 0, 0, 0.72),
-    0 0 20px -8px rgba(124, 58, 237, 0.20),
-    inset 0 1px 0 rgba(231, 223, 240, 0.14);
+    0 14px 32px -8px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(210, 187, 255, 0.08);
   transform: translateZ(0);
   transition: border-color 120ms ease-out, box-shadow 120ms ease-out, transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -796,9 +795,9 @@
 .chart-frame {
   flex: 1;
   min-height: 160px;
-  border: 1px solid #322B42;
+  border: 1px solid rgba(139, 92, 246, 0.28);
   border-radius: 8px;
-  background: rgba(9, 7, 14, 0.55);
+  background: #07070A;
   padding: 16px;
   overflow: hidden;
 }
@@ -899,16 +898,16 @@
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  background: #1C1828;
-  border: 1px solid #322B42;
+  background: #0A0A0F;
+  border: 1px solid rgba(139, 92, 246, 0.25);
   border-radius: 8px;
   transition: transform 200ms ease, background 200ms ease, border-color 200ms ease;
   cursor: default;
 }
 
 .ip-row:hover {
-  background: #252033;
-  border-color: rgba(210, 187, 255, 0.4);
+  background: #13121C;
+  border-color: rgba(168, 85, 247, 0.55);
   transform: translateY(-2px) translateZ(0);
 }
 
@@ -1403,11 +1402,11 @@
   flex-direction: column;
   gap: 4px;
   padding: 14px 16px;
-  background: #15121F;
+  background: #0A0A0F;
   transition: background 200ms ease;
 }
 
-.posture-stat:hover { background: #1C1828; }
+.posture-stat:hover { background: #13121C; }
 
 .posture-stat.posture-danger { background: rgba(239, 68, 68, 0.08); }
 
@@ -1713,11 +1712,11 @@
 
 /* ── Hover: panel top-glow ────────────────────────────────────── */
 .panel:hover {
-  border-color: rgba(168, 85, 247, 0.45);
+  border-color: rgba(168, 85, 247, 0.65);
   box-shadow:
-    0 18px 40px -10px rgba(0, 0, 0, 0.8),
-    0 0 24px -8px rgba(124, 58, 237, 0.25),
-    inset 0 1px 0 rgba(210, 187, 255, 0.2);
+    0 18px 40px -10px rgba(0, 0, 0, 0.85),
+    0 0 26px -6px rgba(124, 58, 237, 0.32),
+    inset 0 1px 0 rgba(210, 187, 255, 0.18);
   transition: box-shadow 240ms ease, border-color 240ms ease;
 }
 
@@ -2481,8 +2480,8 @@
   min-height: 40px;
   padding: 0 14px;
   border-radius: 8px;
-  border: 1px solid #322B42;
-  background: #1C1828;
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  background: #0C0C11;
   color: #E7DFF0;
   font-family: var(--font-sans);
   font-size: 14px;
@@ -2955,12 +2954,13 @@
 }
 
 .flow-card-violet {
-  background: linear-gradient(180deg, rgba(124, 58, 237, 0.20) 0%, rgba(17, 14, 26, 0.97) 48%);
-  border: 1px solid rgba(168, 85, 247, 0.72);
-  box-shadow: 0 0 26px -6px rgba(139, 92, 246, 0.45), 0 16px 32px -8px rgba(0, 0, 0, 0.78), inset 0 3px 0 #A855F7;
+  background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
+  border: 1px solid rgba(168, 85, 247, 0.65);
+  box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #A855F7;
 }
 
 .flow-card-violet:hover {
+  background: linear-gradient(180deg, rgba(124, 58, 237, 0.18) 0%, #09090D 52%);
   border-color: rgba(192, 132, 252, 0.95);
   box-shadow: 0 0 32px -4px rgba(139, 92, 246, 0.6), 0 18px 36px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #C084FC;
   transform: translateY(-3px) translateZ(0);

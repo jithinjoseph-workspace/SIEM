@@ -225,9 +225,9 @@ export class SiemOverviewService implements OnDestroy {
     .siem-card {
       height: 100%;
       border-radius: 12px;
-      background: radial-gradient(110% 80% at 50% 0%, rgba(124, 58, 237, 0.10) 0%, rgba(21, 18, 31, 0.96) 65%);
-      border: 1px solid rgba(140, 131, 156, 0.32);
-      box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(210, 187, 255, 0.12);
+      background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(210, 187, 255, 0.08);
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
@@ -241,11 +241,12 @@ export class SiemOverviewService implements OnDestroy {
       gap: 12px;
     }
     .siem-flow-violet {
-      background: linear-gradient(180deg, rgba(124, 58, 237, 0.20) 0%, rgba(17, 14, 26, 0.97) 48%);
-      border-color: rgba(168, 85, 247, 0.72);
-      box-shadow: 0 0 26px -6px rgba(139, 92, 246, 0.45), 0 16px 32px -8px rgba(0, 0, 0, 0.78), inset 0 3px 0 #A855F7;
+      background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
+      border-color: rgba(168, 85, 247, 0.65);
+      box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #A855F7;
     }
     .siem-flow-violet:hover {
+      background: linear-gradient(180deg, rgba(124, 58, 237, 0.18) 0%, #09090D 52%);
       border-color: rgba(192, 132, 252, 0.95);
       box-shadow: 0 0 32px -4px rgba(139, 92, 246, 0.6), 0 18px 36px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #C084FC;
       transform: translateY(-3px);
@@ -300,16 +301,16 @@ export class SiemOverviewService implements OnDestroy {
     .kpi-sub { font-size: 12px; color: #B8AFC7; font-family: var(--font-sans); }
     .siem-globe-wrap { padding: 8px; overflow: hidden; min-height: 360px; }
     .siem-panel { justify-content: flex-start; gap: 14px; }
-    .siem-panel:hover { border-color: rgba(168, 85, 247, 0.45); box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.8), 0 0 24px -8px rgba(124, 58, 237, 0.25), inset 0 1px 0 rgba(210, 187, 255, 0.2); }
+    .siem-panel:hover { border-color: rgba(168, 85, 247, 0.65); box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.85), 0 0 26px -6px rgba(124, 58, 237, 0.32), inset 0 1px 0 rgba(210, 187, 255, 0.18); }
     .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
     .panel-head h3 { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 600; color: #E7DFF0; }
     .panel-meta { font-family: var(--font-mono); font-size: 11px; color: #B8AFC7; }
     .panel-btn {
       font-family: var(--font-mono); font-size: 11px; padding: 6px 12px; border-radius: 8px;
-      border: 1px solid #322B42; background: #1C1828; color: #D2BBFF; cursor: pointer;
+      border: 1px solid rgba(139, 92, 246, 0.35); background: #0C0C11; color: #D2BBFF; cursor: pointer;
       transition: background 120ms ease, border-color 120ms ease;
     }
-    .panel-btn:hover { background: #252033; border-color: rgba(210, 187, 255, 0.5); }
+    .panel-btn:hover { background: #14141D; border-color: rgba(168, 85, 247, 0.7); }
     .sev-list { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
     .sev-row { display: grid; grid-template-columns: 130px 1fr 48px; align-items: center; gap: 10px; }
     .sev-tag { font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 5px; text-align: center; }
@@ -325,8 +326,8 @@ export class SiemOverviewService implements OnDestroy {
     .sev-fill.low { background: #D2BBFF; }
     .sev-num { font-family: var(--font-mono); font-size: 12px; color: #E7DFF0; text-align: right; }
     .mitre-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-    .mitre-box { padding: 12px; border-radius: 10px; background: #1C1828; border: 1px solid #322B42; transition: border-color 140ms ease, background 140ms ease; }
-    .mitre-box:hover { background: #252033; border-color: rgba(210, 187, 255, 0.4); }
+    .mitre-box { padding: 12px; border-radius: 10px; background: #0A0A0F; border: 1px solid rgba(139, 92, 246, 0.28); transition: border-color 140ms ease, background 140ms ease; }
+    .mitre-box:hover { background: #13121C; border-color: rgba(168, 85, 247, 0.6); }
     .mitre-tactic { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; color: #D2BBFF; letter-spacing: 0.08em; }
     .mitre-tech { font-family: var(--font-display); font-size: 13px; font-weight: 700; color: #E7DFF0; margin: 4px 0; }
     .mitre-note { font-size: 11px; color: #B8AFC7; }

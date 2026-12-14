@@ -83,6 +83,11 @@ export class Compliance implements OnInit {
   frameworks = signal<ExtendedFramework[]>([]);
   selectedFramework = signal<ExtendedFramework | null>(null);
   loading = signal<boolean>(false);
+  failed = signal(false);
+  /** why there is nothing to show yet; '' once the data is here (only then is an empty list good news) */
+  notLoaded = computed(() => this.loading() ? 'Loading…' : this.failed() ? 'The compliance data could not be loaded. Try Re-evaluate.' : '');
+  /** at least one agent has reported its configuration checks */
+  assessed = computed(() => this.frameworks().some(f => f.score_percent !== null));
 
   // Requirement Controls Filter
   controlSearch = signal<string>('');
@@ -203,6 +208,7 @@ export class Compliance implements OnInit {
   /** `refresh` (Re-evaluate): the agents' latest scan results are fetched first. */
   loadCompliance(refresh = false) {
     this.loading.set(true);
+    this.failed.set(false);
     this.siem.getCompliance(refresh).subscribe({
       next: (res) => {
         const synced = res.last_updated ? this.ago(res.last_updated) : undefined;
@@ -222,7 +228,7 @@ export class Compliance implements OnInit {
         this.setRemediations(res);
         this.setEvidence(res);
       },
-      error: () => this.loading.set(false)
+      error: () => { this.loading.set(false); this.failed.set(true); }
     });
   }
 

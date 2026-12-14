@@ -341,9 +341,16 @@
       <!-- List of Prioritized Items -->
       <div class="my-3 space-y-2.5 flex-1 overflow-y-auto max-h-[300px] pr-1">
         <div *ngIf="remediations().length === 0" class="h-full min-h-[180px] flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-zinc-800/80 bg-[#08080C]">
-          <lucide-angular [img]="CheckIcon" class="w-6 h-6 text-emerald-400 mb-2 opacity-80"></lucide-angular>
-          <p class="text-xs font-semibold text-zinc-300">No active remediations</p>
-          <p class="text-[11px] text-zinc-500 mt-1">All mapped framework controls are currently clear of alert triggers.</p>
+          <p *ngIf="notLoaded()" class="text-xs font-semibold text-zinc-300" role="status">{{ notLoaded() }}</p>
+          <ng-container *ngIf="!notLoaded() && !assessed()">
+            <p class="text-xs font-semibold text-zinc-300">Not checked yet</p>
+            <p class="text-[11px] text-zinc-500 mt-1">No agent has sent its configuration checks.</p>
+          </ng-container>
+          <ng-container *ngIf="!notLoaded() && assessed()">
+            <lucide-angular [img]="CheckIcon" class="w-6 h-6 text-emerald-400 mb-2 opacity-80"></lucide-angular>
+            <p class="text-xs font-semibold text-zinc-300">No active remediations</p>
+            <p class="text-[11px] text-zinc-500 mt-1">The agents' configuration checks found nothing to fix.</p>
+          </ng-container>
         </div>
         <div 
           *ngFor="let item of remediations()" 
@@ -625,7 +632,7 @@
           </tr>
           <tr *ngIf="filteredAuditLogs().length === 0">
             <td colspan="6" class="py-8 px-4 text-center text-xs text-zinc-500">
-              No audit log entries match your current filter.
+              {{ notLoaded() || (auditLogs().length ? 'No audit log entries match your current filter.' : 'No alerts with a compliance tag yet.') }}
             </td>
           </tr>
         </tbody>

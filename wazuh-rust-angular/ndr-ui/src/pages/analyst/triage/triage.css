@@ -31,7 +31,7 @@
   padding: 10px 14px; border-radius: 9px; margin-bottom: 12px; font-size: 13px;
 }
 .tri-banner.error { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; }
-.tri-banner.ok    { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #6ee7b7; }
+.tri-banner.ok    { background: rgba(168, 85, 247,0.1); border: 1px solid rgba(168, 85, 247,0.3); color: #f0abfc; }
 
 .tri-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 10px; }
 .tri-card {
@@ -42,7 +42,7 @@
 .tri-card strong { font-size: 26px; font-weight: 700; color: #f1f5f9; line-height: 1.2; }
 .tri-card strong.off { color: #64748b; }
 .tri-card small { font-size: 12px; color: #64748b; }
-.tri-card.good strong { color: #34d399; }
+.tri-card.good strong { color: #c084fc; }
 .tri-card.bad strong  { color: #f87171; }
 .tri-card.warn strong { color: #fbbf24; }
 
@@ -60,7 +60,7 @@
   display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15px; font-weight: 700;
 }
 .tri-section h2 small { font-size: 12px; font-weight: 600; color: #94a3b8; background: rgba(255,255,255,0.07); border-radius: 10px; padding: 1px 8px; }
-.tri-section h2.good { color: #34d399; }
+.tri-section h2.good { color: #c084fc; }
 .tri-section h2.bad  { color: #f87171; }
 .tri-section h2.warn { color: #fbbf24; }
 .tri-hint { margin: 0 0 10px; font-size: 12px; color: #64748b; }
@@ -79,7 +79,7 @@
 }
 .tri-row.attention { border-left-color: #ef4444; }
 .tri-row.unsure    { border-left-color: #f59e0b; }
-.tri-row.harmless  { border-left-color: #10b981; }
+.tri-row.harmless  { border-left-color: #a855f7; }
 .tri-row-main { min-width: 0; flex: 1; }
 .tri-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 7px; }
 .tri-flow code { font-size: 13px; color: #f1f5f9; background: rgba(255,255,255,0.06); padding: 2px 7px; border-radius: 6px; word-break: break-all; }

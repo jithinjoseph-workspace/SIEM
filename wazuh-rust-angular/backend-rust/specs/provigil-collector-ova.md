@@ -119,6 +119,32 @@ its offline buffer); pointed at the new one, the backlog arrived (504 → 28,392
 the ProVigil server needs a fixed address or a DNS name as much as the collector; the forwarding
 check does not cover (2), which needs the collector side.
 
+**First client-style test of the Linux appliance (image 0.1.2, VirtualBox, 2026-12-13).** Setup,
+enrolment, firewall, SSH and sudo logs, and failed-login alerts worked. Found, with the cause and
+the fix for images 0.1.3 and 0.1.4:
+
+| Seen | Cause | Fix |
+|---|---|---|
+| Boot took 33 s one time and over 5 minutes another, waiting at "Loading essential drivers" | Ubuntu's `mdadm` makes every boot load the RAID drivers, which run a speed test; it stalls when the hypervisor is busy (inferred from where it waited) | `mdadm` and `btrfs-progs` removed; the build stops if RAID drivers are still loaded at boot |
+| After a restart the first screen showed no login | the setup service's `Conflicts=` with the login screen also removed it when setup had nothing to do | no `Conflicts=`; the login screen has its own condition (setup done) |
+| "Done" screen stuck for 90 s | setup waited for the login screen and the login screen for setup | fixed before (`--no-block`) |
+| The collector did not follow the server to its new DHCP address | the server's names are sent (R2 below), but the appliance could not look up `.local` names and its firewall dropped the answers | multicast DNS lookups on (`resolved`, network card setting, port 5353 answers); it never answers others |
+| Setup could only reach the server through DHCP | the server was asked before the static address was set | the network is set first, then the server is asked, three tries |
+| Up to 14,000 useless logs a day | the firewall logged dropped broadcasts | broadcasts and multicasts dropped without a log |
+| "PAM misconfiguration" alert at each login | Ubuntu 24.04 names `pam_lastlog.so` but no longer ships it | the line is removed |
+| Agent card: "0.1.0 (outdated)" on the newest version | the keepalive's bare version was compared with `ProVigil v0.1.0` | `gateway_api.rs` writes both the same way |
+| 20 logs received while the server was unreachable were lost when the collector restarted (found testing 0.1.3) | stopping cut off the batch being sent, and logs waiting in memory reached the disk only when memory was full | agent: a batch cut off goes back; when the server does not answer, everything waits on disk (`buffer.rs` `hold_on_disk`) and is taken out only once it answers |
+| A wrong token said only that the program failed | the agent's reason was not shown | the setup screen says why the token was refused (0.1.4) |
+
+Tested with 0.1.3 in VirtualBox: 4 starts reached the setup screen in 21 to 27 s; with a dead server
+address in its settings it moved to `EVOFOX.local` in about 64 s. With the corrected agent put into
+that image: 20 logs received while cut off all arrived once, after a restart and after a sudden power
+cut. A power cut can still take logs received since the last try to reach the server (up to about 15 s), and
+logs received in the first seconds of an outage, before the first try has failed (about 15 s).
+
+Open: typing the 77-character token (no paste on a text console); proposed: the collector shows a
+short one-time code and the admin accepts it in the console.
+
 **R2, built 2026-12-11: agents follow the server.** Decisions and reasons:
 
 - The gateway sends each agent its own names and addresses in `manager_fallbacks` (a new field:

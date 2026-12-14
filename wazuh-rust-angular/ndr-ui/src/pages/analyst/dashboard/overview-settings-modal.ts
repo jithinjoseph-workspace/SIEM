@@ -520,7 +520,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
     }
     .cms-modal {
       width: min(1060px, 100%); max-height: 88vh;
-      background: #060d18; border: 1px solid rgba(34, 197, 94, 0.25);
+      background: #0b0914; border: 1px solid rgba(168, 85, 247, 0.25);
       border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
       display: flex; flex-direction: column; overflow: hidden; color: #e2e8f0;
     }
@@ -531,7 +531,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
     .cms-title-wrap { display: flex; align-items: center; gap: 12px; }
     .cms-title-icon {
       width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
-      background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3);
+      background: rgba(168, 85, 247, 0.14); color: #e879f9; border: 1px solid rgba(168, 85, 247, 0.3);
     }
     .cms-modal-header h3 { margin: 0; font-size: 18px; font-weight: 700; color: #ffffff; }
     .cms-modal-header p { margin: 2px 0 0; font-size: 12px; color: #7a9aaa; }
@@ -549,7 +549,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       font-size: 13px; font-weight: 600; color: #94a3b8; background: transparent; border: 1px solid transparent; cursor: pointer;
     }
     .cms-tab.active {
-      background: rgba(34, 197, 94, 0.14); color: #4ade80; border-color: rgba(34, 197, 94, 0.3);
+      background: rgba(168, 85, 247, 0.14); color: #e879f9; border-color: rgba(168, 85, 247, 0.3);
     }
     .cms-modal-body { padding: 20px 22px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 22px; }
     .tpl-section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
@@ -561,8 +561,8 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       border: 1px solid rgba(148, 163, 184, 0.16); display: flex; flex-direction: column; gap: 12px;
       transition: border-color 150ms ease, transform 150ms ease;
     }
-    .tpl-card:hover:not(.locked) { border-color: rgba(34, 197, 94, 0.45); transform: translateY(-1px); }
-    .tpl-card.active { border-color: #22c55e; box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.35); }
+    .tpl-card:hover:not(.locked) { border-color: rgba(168, 85, 247, 0.45); transform: translateY(-1px); }
+    .tpl-card.active { border-color: #a855f7; box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.35); }
     .tpl-card.locked { opacity: 0.55; }
     .tpl-preview {
       display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; padding: 8px;
@@ -581,7 +581,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700;
       padding: 2px 7px; border-radius: 999px; font-family: var(--font-mono);
     }
-    .tpl-pill.rec { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .tpl-pill.rec { background: rgba(168, 85, 247, 0.16); color: #e879f9; }
     .tpl-pill.current { background: rgba(6, 182, 212, 0.16); color: #22d3ee; }
     .tpl-pill.lock { background: rgba(244, 63, 94, 0.16); color: #fda4af; }
     .tpl-actions { display: flex; gap: 8px; margin-top: auto; }
@@ -600,7 +600,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       background: #020617; border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 7px;
       padding: 6px 10px; font-size: 12px; color: #f8fafc; outline: none;
     }
-    .cms-input:focus, .cms-select:focus { border-color: #22c55e; }
+    .cms-input:focus, .cms-select:focus { border-color: #a855f7; }
     .sec-list { display: flex; flex-direction: column; gap: 8px; }
     .sec-row {
       display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px;
@@ -619,7 +619,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       padding: 4px 9px; font-size: 11px; font-weight: 700; border-radius: 6px;
       border: 1px solid rgba(148, 163, 184, 0.2); background: transparent; color: #94a3b8; cursor: pointer;
     }
-    .filter-pills button.active { background: rgba(34, 197, 94, 0.16); color: #4ade80; border-color: rgba(34, 197, 94, 0.35); }
+    .filter-pills button.active { background: rgba(168, 85, 247, 0.16); color: #e879f9; border-color: rgba(168, 85, 247, 0.35); }
     .target-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #94a3b8; }
     .target-row select { flex: 1; }
     .widget-catalog { display: flex; flex-direction: column; gap: 8px; max-height: 330px; overflow-y: auto; padding-right: 4px; }
@@ -643,17 +643,17 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       transition: background 150ms ease, border-color 150ms ease;
     }
     .btn-primary {
-      background: #16a34a; color: #ffffff; border: 1px solid #22c55e;
+      background: #980abb; color: #ffffff; border: 1px solid #a855f7;
     }
-    .btn-primary:hover:not(:disabled) { background: #15803d; }
+    .btn-primary:hover:not(:disabled) { background: #7c3aed; }
     .btn-primary.sm, .btn-ghost.sm, .btn-added.sm { padding: 6px 10px; font-size: 11px; }
     .btn-added {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       border-radius: 8px; font-weight: 700; cursor: pointer;
-      background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.45);
+      background: rgba(168, 85, 247, 0.16); color: #e879f9; border: 1px solid rgba(168, 85, 247, 0.45);
       transition: background 150ms ease;
     }
-    .btn-added:hover { background: rgba(34, 197, 94, 0.24); }
+    .btn-added:hover { background: rgba(168, 85, 247, 0.24); }
     .preview-box { background: rgba(2, 6, 23, 0.72); border-color: rgba(56, 189, 248, 0.22); }
     .live-preview-grid {
       display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px;
@@ -664,11 +664,11 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       padding: 8px 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.92);
       border: 1px solid rgba(56, 189, 248, 0.28); display: flex; flex-direction: column; gap: 6px; min-width: 0;
     }
-    .live-preview-item[data-svc='ndr'] { border-color: rgba(34, 197, 94, 0.4); }
+    .live-preview-item[data-svc='ndr'] { border-color: rgba(168, 85, 247, 0.4); }
     .live-preview-item[data-svc='siem'] { border-color: rgba(6, 182, 212, 0.4); }
     .live-preview-item[data-svc='edr'] { border-color: rgba(168, 85, 247, 0.45); }
     .live-preview-item[data-svc='xdr'] { border-color: rgba(245, 158, 11, 0.45); }
-    .live-preview-item.just-added { box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45); }
+    .live-preview-item.just-added { box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.45); }
     .lp-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .lp-title { font-size: 11px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .lp-span { font-family: var(--font-mono); font-size: 10px; color: #7dd3fc; flex-shrink: 0; }
@@ -690,16 +690,16 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
       transition: all 150ms ease;
     }
     .preset-chip:hover, .preset-chip.active {
-      background: linear-gradient(135deg, rgba(34, 197, 94, 0.22), rgba(6, 182, 212, 0.22));
-      border-color: #22c55e; color: #ffffff; box-shadow: 0 0 12px rgba(34, 197, 94, 0.2);
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(6, 182, 212, 0.22));
+      border-color: #a855f7; color: #ffffff; box-shadow: 0 0 12px rgba(168, 85, 247, 0.2);
     }
     .studio-controls {
-      background: linear-gradient(160deg, rgba(15, 23, 42, 0.85), rgba(6, 13, 24, 0.92));
+      background: linear-gradient(160deg, rgba(15, 23, 42, 0.85), rgba(11, 9, 20, 0.92));
       border-color: rgba(56, 189, 248, 0.22);
     }
     .studio-step-eyebrow {
       display: block; font-family: var(--font-mono); font-size: 10px; font-weight: 800;
-      letter-spacing: 0.14em; text-transform: uppercase; color: #22c55e; margin-bottom: 2px;
+      letter-spacing: 0.14em; text-transform: uppercase; color: #a855f7; margin-bottom: 2px;
     }
     .studio-pill {
       font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 3px 8px;
@@ -717,13 +717,13 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
     .chart-type-btn span { font-size: 10px; color: #7a9aaa; }
     .chart-type-btn:hover { border-color: rgba(56, 189, 248, 0.45); transform: translateY(-1px); }
     .chart-type-btn.active {
-      background: linear-gradient(155deg, rgba(34, 197, 94, 0.16), rgba(6, 182, 212, 0.14));
-      border-color: #22c55e; box-shadow: 0 0 18px rgba(34, 197, 94, 0.18);
+      background: linear-gradient(155deg, rgba(168, 85, 247, 0.16), rgba(6, 182, 212, 0.14));
+      border-color: #a855f7; box-shadow: 0 0 18px rgba(168, 85, 247, 0.18);
     }
     .ct-icon {
       width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; margin-bottom: 2px;
     }
-    .ct-icon.bar { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .ct-icon.bar { background: rgba(168, 85, 247, 0.16); color: #e879f9; }
     .ct-icon.pie { background: rgba(6, 182, 212, 0.16); color: #22d3ee; }
     .ct-icon.line { background: rgba(168, 85, 247, 0.16); color: #c084fc; }
     .vs-picker-wrap {
@@ -740,7 +740,7 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
     .vs-badge {
       width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center;
       font-family: var(--font-mono); font-size: 10px; font-weight: 800;
-      background: linear-gradient(135deg, #06b6d4, #22c55e); color: #020617;
+      background: linear-gradient(135deg, #06b6d4, #a855f7); color: #020617;
       margin-inline: auto;
     }
     .studio-footer-bar {
@@ -750,9 +750,9 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
     .btn-vibrant {
       display: inline-flex; align-items: center; justify-content: center; gap: 7px;
       padding: 9px 16px; border-radius: 9px; font-size: 12px; font-weight: 800; cursor: pointer;
-      color: #ffffff; border: 1px solid rgba(34, 197, 94, 0.65);
-      background: linear-gradient(135deg, #16a34a, #0891b2);
-      box-shadow: 0 6px 18px rgba(22, 163, 74, 0.3);
+      color: #ffffff; border: 1px solid rgba(168, 85, 247, 0.65);
+      background: linear-gradient(135deg, #980abb, #0891b2);
+      box-shadow: 0 6px 18px rgba(152, 10, 187, 0.3);
       transition: transform 150ms ease, box-shadow 150ms ease;
     }
     .btn-vibrant:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(6, 182, 212, 0.35); }
@@ -765,11 +765,11 @@ const QUERY_FIELDS: Record<'alerts' | 'events' | 'network', string[]> = {
     .live-preview-badge {
       display: inline-flex; align-items: center; gap: 7px;
       font-family: var(--font-mono); font-size: 11px; font-weight: 800;
-      letter-spacing: 0.1em; color: #4ade80;
+      letter-spacing: 0.1em; color: #e879f9;
     }
     .lp-dot {
-      width: 8px; height: 8px; border-radius: 999px; background: #22c55e;
-      box-shadow: 0 0 10px #22c55e;
+      width: 8px; height: 8px; border-radius: 999px; background: #a855f7;
+      box-shadow: 0 0 10px #a855f7;
     }
     .preview-stage-inner {
       flex: 1; display: flex; flex-direction: column; min-height: 300px;

@@ -88,8 +88,12 @@ check_answers() {
 # ---------------------------------------------------------------- the master's CA (pinned here)
 fetch_ca() {
   if [ -n "${CA_PEM_FILE:-}" ]; then cat "$CA_PEM_FILE"; return; fi
-  local chain; chain=$(timeout 20 openssl s_client -connect "$MASTER_HOST:8443" -servername "$MASTER_HOST" -showcerts </dev/null 2>/dev/null) \
-    || die "cannot reach $MASTER_HOST:8443 (outbound 8443 open? address right?)"
+  # three tries: just after the address is set the switch port or ARP may need a moment
+  local chain n=1
+  until chain=$(timeout 10 openssl s_client -connect "$MASTER_HOST:8443" -servername "$MASTER_HOST" -showcerts </dev/null 2>/dev/null); do
+    [ $n -lt 3 ] || die "cannot reach $MASTER_HOST:8443 (outbound 8443 open? address right?)"
+    n=$((n + 1)); sleep 2
+  done
   # the self-signed certificate of the chain is the install's CA; else the last one sent
   awk '/BEGIN CERT/{c++; on=1} on{print > ("/tmp/pv-ca-" c ".pem")} /END CERT/{on=0}' <<<"$chain"
   local pick="" f
@@ -152,6 +156,20 @@ write_network() {
       "$nic" "$NET_ADDRESS" "$NET_GATEWAY" "$dns" > "$f"
   fi
   chmod 600 "$f"
+  # .local names answered on this card (netplan has no setting for it)
+  mkdir -p "$R/etc/systemd/network/10-netplan-$nic.network.d"
+  printf '[Network]\nMulticastDNS=resolve\n' > "$R/etc/systemd/network/10-netplan-$nic.network.d/provigil.conf"
+  chmod -R u=rwX,go=rX "$R/etc/systemd/network"
+}
+# The address the admin gave is in use before the server is asked: a site may have no DHCP.
+start_network() {
+  [ "$APPLY" = 1 ] || return 0
+  netplan apply || die "the network settings could not be applied"
+  local w=0
+  while [ -z "$(ip -4 route show default)" ] || [ -z "$(ip -4 -o addr show scope global)" ]; do
+    [ $w -lt 30 ] || die "no network address after 30 s ($([ "$NET_MODE" = dhcp ] && echo "no DHCP server answered: choose Static" || echo "is the network cable or adapter connected?"))"
+    sleep 1; w=$((w + 1))
+  done
 }
 
 write_time() {
@@ -244,12 +262,14 @@ EOF
   chmod 600 "$ka"
 }
 
+# the agent's last enrollment error, from its log (it does not write to the journal)
+agent_reason() { grep -o 'Enrollment failed error=.*' | tail -n 1 | sed 's/^Enrollment failed error=//; s/ url=.*//'; }
+
 apply() {
   [ "$APPLY" = 1 ] || return 0
   echo "provigil:$ADMIN_PASSWORD" | chpasswd && passwd -u provigil >/dev/null
   hostnamectl set-hostname "$COLLECTOR_NAME"
   systemd-machine-id-setup >/dev/null 2>&1 || true
-  netplan apply
   systemctl restart chrony nftables
   if [ "$PAIR_ROLE" = none ]; then systemctl disable --now keepalived 2>/dev/null || true
   else systemctl enable keepalived && systemctl restart keepalived; fi
@@ -257,8 +277,12 @@ apply() {
   systemctl restart provigil-agent
   local w=0
   while [ ! -f /opt/provigil-agent/data/agent-identity.json ] && [ $w -lt 90 ]; do sleep 2; w=$((w + 2)); done
-  [ -f /opt/provigil-agent/data/agent-identity.json ] \
-    || die "the collector did not enroll with $MASTER_HOST within 90 s (outbound 8443/8089 open? token valid?): $(journalctl -u provigil-agent -n 3 --no-pager 2>/dev/null | tr '\n' ' ')"
+  [ -f /opt/provigil-agent/data/agent-identity.json ] && return 0
+  local why; why=$(agent_reason < /opt/provigil-agent/logs/provigil-agent.log 2>/dev/null || true)
+  case $why in
+    *"(401)"*|*"(403)"*) die "ProVigil refused the deployment token (mistyped, expired or already used). Make a new one in Console > Agent Deployment. Its answer: $why" ;;
+    *) die "the collector did not enroll with $MASTER_HOST within 90 s (outbound 8443 and 8089 open?). ${why:+Last error: $why}" ;;
+  esac
 }
 
 # ---------------------------------------------------------------- main
@@ -280,18 +304,19 @@ check_answers
 [ "$UNATTENDED" = 1 ] || { clear; echo "Connecting to $MASTER_HOST ..."; }
 
 mkdir -p "$ETC" "$(dirname "$DONE")"
+write_network
+start_network
 ca=$(fetch_ca)
 fp=$(fingerprint <<<"$ca")
 want=$(tr -d ': ' <<<"$CA_SHA256" | tr 'a-f' 'A-F')
 if [ "$UNATTENDED" = 1 ]; then
   [ "$fp" = "$want" ] || die "the master's CA fingerprint $fp is not the expected $want"
 else
-  whiptail --title "$TITLE" --yesno "ProVigil at $MASTER_HOST presented this CA:\n\n$fp\n\nIt must match the fingerprint in Console > Agent Deployment. Trust it?" 14 78 || die "CA not trusted; nothing changed"
+  whiptail --title "$TITLE" --yesno "ProVigil at $MASTER_HOST presented this CA:\n\n$fp\n\nIt must match the fingerprint in Console > Agent Deployment. Trust it?" 14 78 || die "CA not trusted: only the network settings were changed"
 fi
 printf '%s\n' "$ca" > "$ETC/ca.pem"; chmod 644 "$ETC/ca.pem"
 
 [ "$UNATTENDED" = 1 ] || { clear; echo "Saving the settings and connecting the collector (up to 2 minutes) ..."; }
-write_network
 write_time
 write_tls
 write_agent

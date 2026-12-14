@@ -222,8 +222,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(16, 185, 129, 0.4);
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.4);
   border-radius: 9999px;
   padding: 3px 9px;
   white-space: nowrap;
@@ -232,23 +232,23 @@
 .live-pulse-dot {
   width: 6px;
   height: 6px;
-  background: #10b981;
+  background: #a855f7;
   border-radius: 50%;
-  box-shadow: 0 0 6px #10b981;
+  box-shadow: 0 0 6px #a855f7;
   animation: livePulse 1.8s infinite;
 }
 
 @keyframes livePulse {
-  0% { transform: scale(0.9); opacity: 0.8; box-shadow: 0 0 4px #10b981; }
-  50% { transform: scale(1.3); opacity: 1; box-shadow: 0 0 10px #10b981; }
-  100% { transform: scale(0.9); opacity: 0.8; box-shadow: 0 0 4px #10b981; }
+  0% { transform: scale(0.9); opacity: 0.8; box-shadow: 0 0 4px #a855f7; }
+  50% { transform: scale(1.3); opacity: 1; box-shadow: 0 0 10px #a855f7; }
+  100% { transform: scale(0.9); opacity: 0.8; box-shadow: 0 0 4px #a855f7; }
 }
 
 .live-text {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.05em;
-  color: #10b981;
+  color: #a855f7;
 }
 
 .tower-time-badge {
@@ -417,9 +417,9 @@
 }
 
 .badge-emerald {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.3);
 }
 
 .kpi-subtext {
@@ -447,7 +447,7 @@
 
 .bg-cyan { background: #00e5ff; box-shadow: 0 0 6px #00e5ff; }
 .bg-purple { background: #a855f7; box-shadow: 0 0 6px #a855f7; }
-.bg-emerald { background: #10b981; box-shadow: 0 0 6px #10b981; }
+.bg-emerald { background: #a855f7; box-shadow: 0 0 6px #a855f7; }
 
 .kpi-dots-breakdown {
   display: flex;
@@ -469,7 +469,7 @@
   border-radius: 50%;
 }
 
-.bg-emerald { background: #10b981; }
+.bg-emerald { background: #a855f7; }
 .bg-amber { background: #f59e0b; }
 .bg-rose { background: #ef4444; }
 
@@ -940,8 +940,8 @@
 }
 
 .risk-low {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
 }
 
 .risk-med {
@@ -1158,8 +1158,8 @@
 .gauge-footer-badge {
   font-size: 9px;
   font-weight: 600;
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.12);
+  color: #c084fc;
+  background: rgba(168, 85, 247, 0.12);
   padding: 2px 7px;
   border-radius: 4px;
   margin-top: 8px;
@@ -1321,9 +1321,9 @@
 }
 
 .gate-passed .gate-icon-badge {
-  background: rgba(16, 185, 129, 0.2);
-  color: #10b981;
-  border: 1px solid #10b981;
+  background: rgba(168, 85, 247, 0.2);
+  color: #a855f7;
+  border: 1px solid #a855f7;
 }
 
 .gate-active .gate-icon-badge {
@@ -1352,7 +1352,7 @@
   border-radius: 3px;
 }
 
-.pill-passed { color: #34d399; }
+.pill-passed { color: #c084fc; }
 .pill-active { color: #00e5ff; font-weight: 800; }
 .pill-pending { color: #64748b; }
 
@@ -1495,7 +1495,7 @@
 .sev-critical { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid #ef4444; }
 .sev-high { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b; }
 .sev-medium { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid #3b82f6; }
-.sev-low { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; }
+.sev-low { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid #a855f7; }
 
 .card-threat-headline {
   margin: 0 0 10px 0;
@@ -1581,7 +1581,7 @@
 .alert-critical { background: rgba(239, 68, 68, 0.2); color: #f87171; }
 .alert-high { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
 .alert-medium { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
-.alert-low { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+.alert-low { background: rgba(168, 85, 247, 0.2); color: #c084fc; }
 
 .pred-prob-col {
   display: flex;
@@ -1941,7 +1941,7 @@
 .verdict-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .verdict-badge { font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 5px; border: 1px solid; }
 .verdict-true-positive  { color: #f87171; border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.12); }
-.verdict-false-positive { color: #34d399; border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.12); }
+.verdict-false-positive { color: #c084fc; border-color: rgba(168, 85, 247, 0.5); background: rgba(168, 85, 247, 0.12); }
 .verdict-suspicious     { color: #fbbf24; border-color: rgba(245, 158, 11, 0.5); background: rgba(245, 158, 11, 0.12); }
 .verdict-conf { font-family: var(--font-mono, monospace); font-size: 0.72rem; color: #94a3b8; }
 .verdict-error { color: #f87171; }
@@ -1988,7 +1988,7 @@
 /* Outcome of a similar past incident (once its case was closed) */
 .outcome-chip { align-self: flex-start; font-family: var(--font-mono, monospace); font-size: 0.6rem; font-weight: 700; padding: 1px 6px; border-radius: 4px; border: 1px solid; margin-top: 2px; }
 .outcome-tp   { color: #f87171; border-color: rgba(239, 68, 68, 0.5); }
-.outcome-fp   { color: #34d399; border-color: rgba(16, 185, 129, 0.5); }
+.outcome-fp   { color: #c084fc; border-color: rgba(168, 85, 247, 0.5); }
 .outcome-unk  { color: #94a3b8; border-color: rgba(148, 163, 184, 0.4); }
 .outcome-none { color: #475569; border-color: rgba(71, 85, 105, 0.5); border-style: dashed; }
 

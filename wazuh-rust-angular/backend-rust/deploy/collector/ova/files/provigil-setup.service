@@ -1,8 +1,8 @@
 [Unit]
 Description=ProVigil collector first-boot setup
 After=systemd-user-sessions.service network.target
+# the login screen comes after this and only once the setup is done (its own condition)
 Before=getty@tty1.service
-Conflicts=getty@tty1.service
 ConditionPathExists=!/var/lib/provigil-setup/done
 
 [Service]

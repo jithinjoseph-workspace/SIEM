@@ -84,15 +84,21 @@ export class SiemConsole implements OnInit, OnDestroy {
   copiedCmdIndex = signal<number | null>(null);
   activeResponseStatus = signal<string | null>(null);
 
-  /** The work queue: level 7+ (the level that opens an incident); lower levels stay stored and
-   *  searchable behind "All levels" (specs/alert-lifecycle.md, issue 1). */
-  static readonly QUEUE_LEVEL = 7;
-  queueOnly = signal(true);
+  /** The lowest level listed: 5+ shows single failed logins too, 7+ is the level that opens an
+   *  incident, 0 is everything (specs/alert-lifecycle.md, issue 1). */
+  readonly levelChoices = [{ min: 5, label: 'LEVEL 5+' }, { min: 7, label: 'LEVEL 7+' }, { min: 0, label: 'ALL LEVELS' }];
+  minLevel = signal(5);
 
-  toggleQueue() {
-    this.queueOnly.set(!this.queueOnly());
-    this.siemService.getAlerts(100, this.queueOnly() ? SiemConsole.QUEUE_LEVEL : 0).subscribe({
-      next: (data) => this.alerts.set(data),
+  setMinLevel(level: number) {
+    this.minLevel.set(level);
+    this.loadAlerts();
+  }
+
+  private loadAlerts() {
+    const level = this.minLevel();
+    this.siemService.getAlerts(100, level).subscribe({
+      // a slow answer for a level no longer chosen is dropped
+      next: (data) => { if (level === this.minLevel()) this.alerts.set(data); },
       error: (e) => console.warn('Could not fetch alerts', e)
     });
   }
@@ -102,10 +108,10 @@ export class SiemConsole implements OnInit, OnDestroy {
     const list = this.alerts();
     const query = this.searchQuery().toLowerCase().trim();
     const severity = this.selectedSeverity();
-    const minLevel = this.queueOnly() ? SiemConsole.QUEUE_LEVEL : 0;
+    const minLevel = this.minLevel();
 
     return list.filter(alert => {
-      // live alerts arrive at every level: the queue keeps level 7+
+      // live alerts arrive at every level: only the chosen ones are listed
       if (alert.rule.level < minLevel) return false;
       // Filter by severity
       if (severity === 'critical' && alert.rule.level < 12) return false;
@@ -197,10 +203,7 @@ export class SiemConsole implements OnInit, OnDestroy {
   fetchData() {
     this.refreshStats();
 
-    this.siemService.getAlerts(100, this.queueOnly() ? SiemConsole.QUEUE_LEVEL : 0).subscribe({
-      next: (data) => this.alerts.set(data),
-      error: (e) => console.warn('Could not fetch alerts', e)
-    });
+    this.loadAlerts();
 
     this.siemService.getAgents().subscribe({
       next: (data) => this.agents.set(data),

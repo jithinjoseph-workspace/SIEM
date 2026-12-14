@@ -687,7 +687,11 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
     }
 
     collection.stop().await;
-    loops.iter().for_each(|t| t.abort());
+    for t in loops {
+        t.abort();
+        // ended before the buffer is kept: a batch being sent goes back into it
+        let _ = t.await;
+    }
 
     if is_running() && !reconnect {
         warn!(agent_id = %identity.agent_id, "The manager refused this agent 3 times in a row (key refused or agent removed); enrolling again");
@@ -698,7 +702,8 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
     }
 
     // Flush remaining buffer on termination; what could not be sent waits on disk for the next start
-    let _ = transport.flush_events().await;
+    // (not longer than 10 s: the system is shutting down)
+    let _ = tokio::time::timeout(Duration::from_secs(10), transport.flush_events()).await;
     let kept = buffer.persist();
     if kept > 0 {
         info!(events = kept, "Events not sent yet kept on disk for the next start");

@@ -26,6 +26,7 @@ use provigil_common::soar::{firewall, needs, switch};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::agent_confirm::Done;
 use crate::db::DocTable;
 use crate::licence::{client_has, modules_of};
 use crate::tenancy::AuthCtx;
@@ -46,6 +47,14 @@ fn now() -> u64 {
 
 fn iso(ts: u64) -> String {
     chrono::DateTime::from_timestamp(ts as i64, 0).map(|d| d.to_rfc3339()).unwrap_or_default()
+}
+
+/// How long after sending an agent may still confirm: its command waits that long for it, and a bit.
+const CONFIRM_SECONDS: u64 = provigil_agent_server::commands::DEFAULT_TTL_MS / 1000 + 600;
+
+/// Not lifted and not failed: in place, sent to an agent (`pending`), or sent and not answered.
+fn standing(status: &str) -> bool {
+    matches!(status, "active" | "pending" | "unconfirmed")
 }
 
 /// An active or lifted block (the NDR `ActiveBlock` fields the SOAR page shows, plus the SIEM's).
@@ -130,7 +139,7 @@ async fn all<T: for<'de> Deserialize<'de>>(state: &AppState, tenant: &str, t: Do
 
 /// Blocks `ip` for `hours`: on the agent (`enforcement` "both" / "rst" / "agent", when an
 /// agent is given) and at the perimeter firewall and cloud ("both" / "firewall").
-/// Ok((block, what happened)) when at least one of them took it.
+/// Ok((block, what happened)) when at least one of them took it or was sent it.
 pub async fn block(state: &AppState, tenant: &str, ip: &str, hours: u64, enforcement: &str, agent_id: Option<&str>, triggered_by: &str, reason: &str) -> Result<(Block, String), String> {
     if !public(ip) {
         return Err(format!("{ip} is not a public address; it is not blocked"));
@@ -140,7 +149,8 @@ pub async fn block(state: &AppState, tenant: &str, ip: &str, hours: u64, enforce
     let at_perimeter = matches!(enforcement, "both" | "firewall");
     let mut b = Block { id: uuid::Uuid::new_v4().to_string(), src_ip: ip.into(), triggered_by: triggered_by.into(), reason: reason.into(), tenant_id: tenant.into(), duration_hours: hours as u16, ..Default::default() };
     let mut notes = Vec::new();
-    let mut took = false;
+    // only `sent` to the agent: pending until it confirms (agent_confirm.rs)
+    let (mut took, mut sent) = (false, false);
     if on_agent && !client_has(state, tenant, EDR) {
         notes.push("agent: EDR is not part of the licence".into());
     } else if on_agent {
@@ -148,7 +158,7 @@ pub async fn block(state: &AppState, tenant: &str, ip: &str, hours: u64, enforce
         b.agent_id = agent.into();
         match crate::soar::block_now(state, agent, ip, hours, reason).await {
             Ok(d) => {
-                took = true;
+                sent = true;
                 b.agent_result = d.clone();
                 notes.push(format!("agent: {d}"));
             }
@@ -187,14 +197,14 @@ pub async fn block(state: &AppState, tenant: &str, ip: &str, hours: u64, enforce
         }
     }
     let detail = notes.join("; ");
-    if !took {
+    if !took && !sent {
         return Err(if detail.is_empty() { "nothing to block it with (no agent, firewall or cloud integration)".into() } else { detail });
     }
     let t = now();
     b.created_at = iso(t);
     b.expires_ts = t + hours * 3600;
     b.expires_at = iso(b.expires_ts);
-    b.status = "active".into();
+    b.status = if took { "active" } else { "pending" }.into();
     put(state, tenant, DocTable::Blocks, &b.id, &b).await?;
     Ok((b, detail))
 }
@@ -202,7 +212,7 @@ pub async fn block(state: &AppState, tenant: &str, ip: &str, hours: u64, enforce
 /// Lifts a block at the firewall / cloud (the agent's own block runs out by itself).
 pub async fn unblock(state: &AppState, tenant: &str, id: &str, status: &str) -> Result<String, String> {
     let mut b: Block = state.db.doc(tenant, DocTable::Blocks, id).await?.and_then(|d| serde_json::from_str(&d).ok()).ok_or("Block not found")?;
-    if b.status != "active" {
+    if !standing(&b.status) {
         return Err(format!("This block is already {}", b.status));
     }
     let list = integrations(state, tenant).await;
@@ -219,7 +229,7 @@ pub async fn unblock(state: &AppState, tenant: &str, id: &str, status: &str) -> 
             None => notes.push(format!("{}: integration no longer enabled; remove the rule by hand", b.cloud_type)),
         }
     }
-    if !b.agent_id.is_empty() && b.status == "active" && status == "revoked" {
+    if !b.agent_id.is_empty() && status == "revoked" {
         notes.push("the agent's block ends at its own timeout (agents have no early unblock)".into());
     }
     b.status = status.into();
@@ -251,7 +261,7 @@ pub async fn isolate(state: &AppState, tenant: &str, ip: &str, enforcement: Opti
         return Err("A valid IP address is required".into());
     }
     if enforcement == Some("arp") {
-        return Err("ARP isolation needs an NDR sensor on the host's network; use a switch or cloud integration".into());
+        return Err("The NDR engine isolates with the sensor, not this server".into());
     }
     let want_switch = enforcement.is_none_or(|e| SWITCHES.contains(&e));
     let want_cloud = enforcement.is_none_or(|e| CLOUDS.contains(&e));
@@ -302,6 +312,7 @@ pub async fn isolate(state: &AppState, tenant: &str, ip: &str, enforcement: Opti
             None => format!("No switch or cloud integration (SOAR → Integrations), and no Windows agent at {ip}, to isolate with"),
         });
     };
+    let by_agent = iso_kind == "agent";
     let t = iso(now());
     let i = Isolation {
         id: uuid::Uuid::new_v4().to_string(),
@@ -313,13 +324,13 @@ pub async fn isolate(state: &AppState, tenant: &str, ip: &str, enforcement: Opti
         enforcement_detail: detail,
         triggered_by: triggered_by.into(),
         reason: reason.into(),
-        status: "active".into(),
+        status: if by_agent { "pending" } else { "active" }.into(),
         created_at: t.clone(),
         updated_at: t,
         ..Default::default()
     };
     put(state, tenant, DocTable::Isolations, &i.id, &i).await?;
-    Ok((i, format!("{ip} isolated with {iso_kind}")))
+    Ok((i, if by_agent { format!("Isolation of {ip} sent to its agent; it counts when the agent confirms it") } else { format!("{ip} isolated with {iso_kind}") }))
 }
 
 /// The ids of the agent's active firewall isolations.
@@ -327,15 +338,53 @@ pub async fn active_agent_isolations(state: &AppState, tenant: &str, agent_id: &
     all::<Isolation>(state, tenant, DocTable::Isolations)
         .await
         .into_iter()
-        .filter(|i| i.status == "active" && i.method == "agent_firewall")
+        .filter(|i| standing(&i.status) && i.method == "agent_firewall")
         .filter(|i| serde_json::from_str::<Value>(&i.enforcement_detail).is_ok_and(|d| d["agent_id"].as_str() == Some(agent_id)))
         .map(|i| i.id)
         .collect()
 }
 
+/// What an agent answered (agent_confirm.rs), on the block or isolation that waited for it.
+pub async fn confirmed(state: &AppState, agent: &str, done: &Done) {
+    let tenant = crate::tenancy::tenant_of(&state.agent_tenants.read().unwrap(), agent);
+    let status = |error: &Option<String>| if error.is_none() { "active" } else { "failed" }.to_string();
+    let waits = |s: &str| matches!(s, "pending" | "unconfirmed");
+    match done {
+        Done::Block { ip, error } => {
+            for mut b in all::<Block>(state, &tenant, DocTable::Blocks).await {
+                if b.src_ip != *ip || crate::provigil_manager::agent_key(&b.agent_id) != agent || !standing(&b.status) {
+                    continue;
+                }
+                b.agent_result = error.clone().unwrap_or_else(|| "confirmed by the agent".into());
+                // one that holds at the firewall stays active whatever the agent says
+                if waits(&b.status) {
+                    b.status = status(error);
+                }
+                let _ = put(state, &tenant, DocTable::Blocks, &b.id, &b).await;
+            }
+        }
+        Done::Isolation { id, error } => {
+            for mut i in all::<Isolation>(state, &tenant, DocTable::Isolations).await.into_iter().filter(|i| waits(&i.status)) {
+                let mut d: Value = serde_json::from_str(&i.enforcement_detail).unwrap_or_default();
+                if d["isolation_id"].as_str() != Some(id) {
+                    continue;
+                }
+                match error {
+                    None => d["expires_ts"] = json!(now() + AGENT_ISOLATION_SECONDS),
+                    Some(e) => d["error"] = json!(e),
+                }
+                i.enforcement_detail = d.to_string();
+                i.status = status(error);
+                i.updated_at = iso(now());
+                let _ = put(state, &tenant, DocTable::Isolations, &i.id, &i).await;
+            }
+        }
+    }
+}
+
 pub async fn unisolate(state: &AppState, tenant: &str, id: &str) -> Result<String, String> {
     let mut i: Isolation = state.db.doc(tenant, DocTable::Isolations, id).await?.and_then(|d| serde_json::from_str(&d).ok()).ok_or("Isolation not found")?;
-    if i.status != "active" {
+    if !standing(&i.status) {
         return Err(format!("This isolation is already {}", i.status));
     }
     let d: Value = serde_json::from_str(&i.enforcement_detail).unwrap_or(json!({}));
@@ -368,8 +417,17 @@ pub async fn unisolate(state: &AppState, tenant: &str, id: &str) -> Result<Strin
 pub async fn sweep(state: &AppState) -> usize {
     let t = now();
     let mut n = 0;
+    let late = |created: &str| chrono::DateTime::parse_from_rfc3339(created).is_ok_and(|c| c.timestamp() as u64 + CONFIRM_SECONDS <= t);
+    crate::agent_confirm::give_up(state, CONFIRM_SECONDS as i64).await;
     for tenant in crate::predictions::tenant_ids(state) {
-        for b in all::<Block>(state, &tenant, DocTable::Blocks).await.into_iter().filter(|b| b.status == "active" && b.expires_ts > 0 && b.expires_ts <= t) {
+        for mut b in all::<Block>(state, &tenant, DocTable::Blocks).await.into_iter().filter(|b| standing(&b.status)) {
+            if b.expires_ts == 0 || b.expires_ts > t {
+                if b.status == "pending" && late(&b.created_at) {
+                    b.status = "unconfirmed".into();
+                    let _ = put(state, &tenant, DocTable::Blocks, &b.id, &b).await;
+                }
+                continue;
+            }
             match unblock(state, &tenant, &b.id, "expired").await {
                 Ok(d) => {
                     n += 1;
@@ -379,7 +437,7 @@ pub async fn sweep(state: &AppState) -> usize {
             }
         }
         // an agent lifts its isolation at its own timeout: the record follows
-        for mut i in all::<Isolation>(state, &tenant, DocTable::Isolations).await.into_iter().filter(|i| i.status == "active" && i.method == "agent_firewall") {
+        for mut i in all::<Isolation>(state, &tenant, DocTable::Isolations).await.into_iter().filter(|i| standing(&i.status) && i.method == "agent_firewall") {
             let d: Value = serde_json::from_str(&i.enforcement_detail).unwrap_or(json!({}));
             if d["expires_ts"].as_u64().is_some_and(|e| e <= t) {
                 i.status = "expired".into();
@@ -387,6 +445,9 @@ pub async fn sweep(state: &AppState) -> usize {
                 if put(state, &tenant, DocTable::Isolations, &i.id, &i).await.is_ok() {
                     n += 1;
                 }
+            } else if i.status == "pending" && late(&i.created_at) {
+                i.status = "unconfirmed".into();
+                let _ = put(state, &tenant, DocTable::Isolations, &i.id, &i).await;
             }
         }
     }
@@ -415,9 +476,9 @@ fn fail(code: StatusCode, m: impl std::fmt::Display) -> axum::response::Response
     (code, Json(json!({ "status": "error", "message": m.to_string() }))).into_response()
 }
 
-/// `GET /api/blocks`: active blocks.
+/// `GET /api/blocks`: the blocks in place or waiting for their agent.
 pub async fn list_blocks(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Json<Value> {
-    let mut v: Vec<Block> = all::<Block>(&state, &ctx.scope(), DocTable::Blocks).await.into_iter().filter(|b| b.status == "active").collect();
+    let mut v: Vec<Block> = all::<Block>(&state, &ctx.scope(), DocTable::Blocks).await.into_iter().filter(|b| standing(&b.status)).collect();
     v.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     ok_data(v)
 }
@@ -438,10 +499,10 @@ pub async fn manual_block(State(state): State<AppState>, Extension(ctx): Extensi
         return fail(StatusCode::BAD_REQUEST, "A valid IP address is required");
     }
     if b.enforcement.as_deref() == Some("rst") {
-        return fail(StatusCode::BAD_REQUEST, "On the SIEM, blocking on a host is done from the agent (Agents → Block IP); choose Firewall here");
+        return fail(StatusCode::BAD_REQUEST, "This blocks at the firewall and cloud. On one computer: Agents, Block IP. A connection on the network: NDR Alerts, Cut connection");
     }
     let hours = b.duration_hours.unwrap_or(24);
-    if let Err(m) = crate::decisions::gate_manual(&state, &ctx, &t, "manual_block", ip, json!({ "ip": ip, "hours": hours })).await {
+    if let Err(m) = crate::decisions::gate_manual(&state, &ctx.username, &t, "manual_block", ip, json!({ "ip": ip, "hours": hours })).await {
         return fail(StatusCode::FORBIDDEN, m);
     }
     let reason = b.reason.clone().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| format!("Manual block by {}", ctx.username));
@@ -466,7 +527,7 @@ pub async fn revoke_block(State(state): State<AppState>, Extension(ctx): Extensi
 
 /// `GET /api/isolations`: active isolations.
 pub async fn list_isolations(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Json<Value> {
-    let mut v: Vec<Isolation> = all::<Isolation>(&state, &ctx.scope(), DocTable::Isolations).await.into_iter().filter(|i| i.status == "active").collect();
+    let mut v: Vec<Isolation> = all::<Isolation>(&state, &ctx.scope(), DocTable::Isolations).await.into_iter().filter(|i| standing(&i.status)).collect();
     v.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     ok_data(v)
 }
@@ -489,12 +550,12 @@ pub async fn isolate_handler(State(state): State<AppState>, Extension(ctx): Exte
     if ip.parse::<IpAddr>().is_err() {
         return fail(StatusCode::BAD_REQUEST, "A valid IP address is required");
     }
-    if let Err(m) = crate::decisions::gate_manual(&state, &ctx, &t, "manual_isolate", ip, json!({ "ip": ip, "enforcement": b.enforcement })).await {
+    if let Err(m) = crate::decisions::gate_manual(&state, &ctx.username, &t, "manual_isolate", ip, json!({ "ip": ip, "enforcement": b.enforcement })).await {
         return fail(StatusCode::FORBIDDEN, m);
     }
     let reason = b.reason.clone().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| format!("Isolated by {}", ctx.username));
     match isolate(&state, &t, ip, b.enforcement.as_deref(), b.quarantine_vlan, b.gateway_ip.as_deref().unwrap_or(""), &ctx.username, &reason, b.agent_id.as_deref()).await {
-        Ok((i, _)) => Json(json!({ "status": "ok", "id": i.id, "target_ip": i.target_ip })).into_response(),
+        Ok((i, m)) => Json(json!({ "status": "ok", "id": i.id, "target_ip": i.target_ip, "message": m })).into_response(),
         Err(e) => fail(StatusCode::BAD_GATEWAY, e),
     }
 }

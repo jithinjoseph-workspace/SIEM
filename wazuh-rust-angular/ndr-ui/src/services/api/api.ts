@@ -1,6 +1,7 @@
-import { Injectable } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { catchError, forkJoin, map, Observable, of } from 'rxjs';
+import { AuthService } from '../auth/auth';
 
 export interface SensorAssignment {
   user_id: string;
@@ -113,6 +114,8 @@ export class Api {
   private readonly baseUrl = '/api';
   /** The NDR engine (the proxy maps /api/ndr/x to its /api/x); runs only when NDR is licensed. */
   private readonly ndrUrl = '/api/ndr';
+
+  private auth = inject(AuthService);
 
   constructor(private http: HttpClient) { }
 
@@ -1020,30 +1023,44 @@ export class Api {
     return this.http.delete(`${this.ndrUrl}/sensors/assign`, { body: { user_id, sensor_id } });
   }
 
-  // ── Active Blocks ─────────────────────────────────────────────────────────
+  // ── Blocks and isolations ─────────────────────────────────────────────────
+  // Two servers: the NDR engine acts with the sensor (cut a connection, ARP), siem-api with
+  // firewalls, clouds, switches and PC agents. Lists are joined; `server` says who holds an item.
 
-  listActiveBlocks(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/blocks`);
+  /** The items of both servers; one that fails or is not licensed leaves the other's. */
+  private fromBoth(path: string): Observable<{ data: any[]; failed: boolean }> {
+    const of1 = (server: 'siem' | 'ndr', url: string, licensed: boolean) => !licensed ? of({ items: [] as any[], failed: false }) :
+      this.http.get<any>(`${url}/${path}`).pipe(
+        map(r => ({ items: ((r?.data || []) as any[]).map(x => ({ ...x, server })), failed: r?.status === 'error' })),
+        catchError(() => of({ items: [] as any[], failed: true })));
+    return forkJoin([of1('siem', this.baseUrl, this.auth.hasFeature('soar') && this.auth.hasPermission('soar')), of1('ndr', this.ndrUrl, this.auth.hasFeature('ndr'))]).pipe(
+      map(([a, b]) => ({
+        data: [...a.items, ...b.items].sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at)),
+        failed: a.failed || b.failed,
+      })));
   }
 
-  manualBlock(data: {
-    src_ip: string;
-    src_port?: number;
-    duration_hours?: number;
-    enforcement?: string;
-    reason?: string;
-  }): Observable<any> {
+  /** Blocks in place or waiting for their agent. */
+  listActiveBlocks(): Observable<{ data: any[]; failed: boolean }> {
+    return this.fromBoth('blocks').pipe(map(r => ({ ...r, data: r.data.filter(b => b.server === 'siem' || b.status === 'active') })));
+  }
+
+  /** Blocks an address at the firewall and cloud. */
+  manualBlock(data: { src_ip: string; duration_hours?: number; reason?: string }): Observable<any> {
     return this.http.post(`${this.baseUrl}/blocks/manual`, data);
   }
 
-  revokeBlock(id: string, sensor_id?: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/blocks/revoke`, { id, sensor_id });
+  /** The sensor resets the alert's TCP connection once; both sides can connect again. */
+  cutConnection(community_id: string): Observable<any> {
+    return this.http.post(`${this.ndrUrl}/blocks/manual`, { community_id });
   }
 
-  // ── Device Isolations ─────────────────────────────────────────────────────
+  revokeBlock(b: { id: string; server?: string }): Observable<any> {
+    return this.http.post(`${b.server === 'ndr' ? this.ndrUrl : this.baseUrl}/blocks/revoke`, { id: b.id });
+  }
 
-  listIsolations(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/isolations`);
+  listIsolations(): Observable<{ data: any[]; failed: boolean }> {
+    return this.fromBoth('isolations');
   }
 
   isolateDevice(data: {
@@ -1053,11 +1070,11 @@ export class Api {
     quarantine_vlan?: number;
     reason?: string;
   }): Observable<any> {
-    return this.http.post(`${this.baseUrl}/isolate`, data);
+    return this.http.post(`${data.enforcement === 'arp' ? this.ndrUrl : this.baseUrl}/isolate`, data);
   }
 
-  unisolateDevice(id: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/unisolate`, { id });
+  unisolateDevice(i: { id: string; server?: string }): Observable<any> {
+    return this.http.post(`${i.server === 'ndr' ? this.ndrUrl : this.baseUrl}/unisolate`, { id: i.id });
   }
 
   getIncidents(): Observable<any> {

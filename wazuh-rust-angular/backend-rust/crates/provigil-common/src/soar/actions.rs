@@ -1,4 +1,4 @@
-use crate::soar::{SoarContext, SoarNativePlaybook, SoarPlaybookRun, SoarStore, ActiveBlock};
+use crate::soar::{SoarContext, SoarNativePlaybook, SoarPlaybookRun, SoarStore};
 use serde_json::{json, Value};
 use std::net::IpAddr;
 use std::time::Duration;
@@ -8,13 +8,6 @@ use chrono::Utc;
 use lettre::{Message, SmtpTransport, Transport};
 use lettre::transport::smtp::authentication::Credentials;
 use reqwest::Client;
-
-/// Whether `block_ip` actually blocked anything. Recording an "active" block and reporting
-/// success when neither RST injection nor a firewall rule took effect would tell an analyst a
-/// host is contained when nothing stops it reaching the network.
-fn block_actually_happened(rst_injected: bool, firewall_type: &str, firewall_rule_id: &str) -> bool {
-    rst_injected || (firewall_type != "none" && !firewall_rule_id.is_empty())
-}
 
 fn is_routable(ip: &str) -> bool {
     match ip.parse::<IpAddr>() {
@@ -529,104 +522,8 @@ pub async fn execute_action(
             }
         }
 
-        "block_ip" => {
-            let duration_hours = config["duration_hours"].as_u64().unwrap_or(24);
-            let agent_url = std::env::var("NDR_AGENT_URL")
-                .unwrap_or_else(|_| "http://host.docker.internal:3001".to_string());
-
-            let src_ip    = src;
-            let src_port  = ctx.src_port;
-            let dst_ip    = dst;
-            let dst_port  = ctx.dst_port;
-
-            if !is_routable(src_ip) {
-                detail = format!("block_ip skipped — {} is private/internal", src_ip);
-            } else {
-                let rst_body = json!({
-                    "src_ip": src_ip, "src_port": src_port,
-                    "dst_ip": dst_ip, "dst_port": dst_port,
-                    "community_id": ctx.community_id, "duration_hours": duration_hours,
-                });
-                let (rst_ok, expires_at) = match Client::new()
-                    .post(format!("{}/agent/block", agent_url))
-                    .json(&rst_body).timeout(Duration::from_secs(10)).send().await
-                {
-                    Ok(r) if r.status().is_success() => {
-                        let resp = r.json::<Value>().await.unwrap_or_default();
-                        (
-                            resp["rst_injected"].as_bool().unwrap_or(false),
-                            resp["expires_at"].as_str().unwrap_or("").to_string(),
-                        )
-                    }
-                    _ => (false, Utc::now().to_rfc3339()),
-                };
-
-                let (fw_type, fw_rule_id) = {
-                    let integrations = store.soar_get_integrations(&pb.tenant_id).await;
-                    let fw_integration = integrations.iter().find(|i| {
-                        matches!(i["type"].as_str(), Some("pfsense"|"fortinet"|"panos"|"opnsense"|"rest"))
-                        && i["enabled"] == json!(true)
-                    });
-                    if let Some(fw) = fw_integration {
-                        let fw_type = fw["type"].as_str().unwrap_or("none").to_string();
-                        let fw_cfg  = &fw["config"];
-                        let host    = fw_cfg["host"].as_str().unwrap_or("");
-                        let result  = crate::soar::firewall::push_block(
-                            &fw_type, fw_cfg, src_ip, duration_hours).await;
-                        info!("FIREWALL [{}@{}] block {}: {} — {}",
-                              fw_type, host, src_ip, result.success, result.message);
-                        (fw_type, result.rule_id)
-                    } else {
-                        ("none".to_string(), String::new())
-                    }
-                };
-
-                // A block is only real if RST injection or a firewall rule actually took effect.
-                // Recording an "active" block and reporting success when neither happened would
-                // tell an analyst this host is blocked when nothing stops it reaching the network.
-                let blocked = block_actually_happened(rst_ok, &fw_type, &fw_rule_id);
-                if !blocked {
-                    detail = "block_ip did not block anything — the RST-injection agent was \
-                        unreachable and no firewall integration is configured".to_string();
-                } else {
-                    let block_id = Uuid::new_v4().to_string();
-                    let expires_stored = if expires_at.contains('T') {
-                        expires_at.replace('T', " ").trim_end_matches('Z').to_string()
-                    } else {
-                        Utc::now().format("%Y-%m-%d %H:%M:%S").to_string()
-                    };
-                    let block = ActiveBlock {
-                        id: block_id.clone(),
-                        src_ip: src_ip.to_string(), src_port,
-                        dst_ip: dst_ip.to_string(), dst_port,
-                        community_id: ctx.community_id.clone(),
-                        triggered_by: pb.name.clone(),
-                        sensor_id: String::new(),
-                        firewall_type: fw_type.clone(),
-                        firewall_rule_id: fw_rule_id.clone(),
-                        rst_injected: if rst_ok { 1 } else { 0 },
-                        duration_hours: duration_hours as u16,
-                        expires_at: expires_stored,
-                        status: "active".to_string(),
-                        reason: format!("Playbook: {}", pb.name),
-                        tenant_id: pb.tenant_id.clone(),
-                        created_at: Utc::now().to_rfc3339(),
-                    };
-                    let _ = store.soar_insert_block(&block).await;
-
-                    status = "success".to_string();
-                    detail = format!(
-                        "Block #{} | RST: {} | Firewall: {} | rule: {} | expires: {}",
-                        &block_id[..8], rst_ok, fw_type,
-                        if fw_rule_id.is_empty() { "none" } else { &fw_rule_id },
-                        expires_at
-                    );
-                }
-            }
-        }
-
         _ => {
-            detail = format!("Unknown action_type: {}", pb.action_type);
+            detail = format!("{} cannot run on this alert", pb.action_type);
         }
     }
     }
@@ -767,8 +664,8 @@ async fn send_syslog(ic: &Value, ctx: &SoarContext) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod block_ip_tests {
-    use super::{block_actually_happened, vt_verdict};
+mod tests {
+    use super::vt_verdict;
 
     #[test]
     fn virustotal_ip_verdict() {
@@ -776,18 +673,5 @@ mod block_ip_tests {
         assert_eq!(vt_verdict("8.8.4.4", &bad), "verdict=malicious; 7 of 94 engines flag 8.8.4.4 as malicious, 1 as suspicious");
         assert!(crate::soar::flow::says_malicious(&vt_verdict("8.8.4.4", &bad)));
         assert!(!crate::soar::flow::says_malicious(&vt_verdict("1.1.1.1", &serde_json::json!({"harmless": 80}))));
-    }
-
-    #[test]
-    fn nothing_blocking_is_never_reported_as_a_block() {
-        assert!(!block_actually_happened(false, "none", ""), "the agent was unreachable and no firewall is configured — nothing happened");
-        assert!(!block_actually_happened(false, "pfsense", ""), "a firewall type with no rule id did not actually apply a rule");
-    }
-
-    #[test]
-    fn either_a_real_rst_or_a_real_firewall_rule_counts() {
-        assert!(block_actually_happened(true, "none", ""), "RST injection alone is a real block");
-        assert!(block_actually_happened(false, "pfsense", "rule-123"), "a firewall rule alone is a real block");
-        assert!(block_actually_happened(true, "pfsense", "rule-123"), "both together are still a block");
     }
 }

@@ -312,7 +312,7 @@ mod tests {
 #[cfg(test)]
 mod run_tests {
     use super::*;
-    use crate::soar::{ActiveBlock, FlowGroup, SoarPlaybookRun, SoarStore};
+    use crate::soar::{FlowGroup, SoarPlaybookRun, SoarStore};
     use std::sync::Mutex;
 
     /// Keeps the runs; creates cases; holds `block_ip` back for approval.
@@ -330,7 +330,6 @@ mod run_tests {
         async fn soar_get_pcap_sessions(&self, _: &str, _: &str, _: usize) -> Vec<Value> { vec![] }
         async fn soar_save_evidence_bundle(&self, _: &str, _: &str, _: &[u8], _: &str, _: &str, _: &str) -> anyhow::Result<String> { Ok(String::new()) }
         async fn soar_get_events(&self, _: &str, _: &str) -> Value { json!([]) }
-        async fn soar_insert_block(&self, _: &ActiveBlock) -> anyhow::Result<()> { Ok(()) }
         async fn soar_insert_run(&self, r: &SoarPlaybookRun) -> anyhow::Result<()> {
             self.0.lock().unwrap().push((r.playbook_name.clone(), r.status.clone(), r.detail.clone()));
             Ok(())

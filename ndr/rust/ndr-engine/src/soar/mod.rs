@@ -1,6 +1,7 @@
 pub mod actions;
 pub mod conditions;
 pub mod firewall;
+pub mod respond;
 pub mod switch;
 
 // Re-export shared types from provigil-common — no duplication.
@@ -154,14 +155,37 @@ pub async fn execute_native_playbooks(
 
     let action_types: Vec<&str> = triggered.iter().map(|pb| pb.action_type.as_str()).collect();
     for (pb, run) in triggered.iter().zip(actions_to_run(&action_types)) {
-        if run {
-            provigil_common::soar::actions::execute_action(
-                state.ch_storage.as_ref(),
-                pb,
-                &ctx,
-            ).await;
+        if !run {
+            continue;
+        }
+        if respond::slow(pb) {
+            let (ch, pb, ctx) = (state.ch_storage.clone(), pb.clone(), ctx.clone());
+            tokio::spawn(async move { run_playbook(&ch, &pb, &ctx).await });
+        } else {
+            run_playbook(&state.ch_storage, pb, &ctx).await;
         }
     }
+}
+
+/// The guardrails first, then the action; one that is held or refused is in the runs too.
+async fn run_playbook(ch: &crate::storage::clickhouse::ClickhouseStorage, pb: &SoarNativePlaybook, ctx: &SoarContext) {
+    if let Err((status, detail)) = respond::gate(pb, ctx).await {
+        let run = SoarPlaybookRun {
+            id: uuid::Uuid::new_v4().to_string(),
+            playbook_id: pb.id.clone(),
+            playbook_name: pb.name.clone(),
+            hit_id: ctx.community_id.clone(),
+            status,
+            detail,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            tenant_id: pb.tenant_id.clone(),
+        };
+        if let Err(e) = ch.soar_insert_run(&run).await {
+            tracing::warn!("Playbook run of {} not recorded: {e}", pb.name);
+        }
+        return;
+    }
+    provigil_common::soar::actions::execute_action(ch, pb, ctx).await;
 }
 
 /// Which of the playbooks that matched one alert run. One alert creates at most one case: the second

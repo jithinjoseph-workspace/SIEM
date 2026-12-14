@@ -3,6 +3,7 @@ pub mod conditions;
 pub mod contain;
 pub mod firewall;
 pub mod flow;
+pub mod handoff;
 pub mod itsm;
 pub mod needs;
 pub mod switch;
@@ -90,7 +91,8 @@ pub struct DeviceIsolation {
 // Both ndr-engine and siem-engine fill this from their own event types before
 // calling evaluate_condition().  No engine-specific imports required here.
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SoarContext {
     /// 0.0 – 100.0 risk score
     pub score: f32,
@@ -260,7 +262,6 @@ pub trait SoarStore: Send + Sync {
         src_ip: &str, dst_ip: &str, severity: &str,
     ) -> anyhow::Result<String>;
     async fn soar_get_events(&self, community_id: &str, tenant_id: &str) -> serde_json::Value;
-    async fn soar_insert_block(&self, block: &ActiveBlock) -> anyhow::Result<()>;
     async fn soar_insert_run(&self, run: &SoarPlaybookRun) -> anyhow::Result<()>;
     /// Runs the action the product's own way: `Some((success, detail))`, or
     /// `None` for the generic action in `execute_action`.

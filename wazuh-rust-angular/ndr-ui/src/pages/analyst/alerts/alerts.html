@@ -101,7 +101,7 @@
                       <lucide-icon [name]="ShieldOffIcon" class="w-3 h-3"></lucide-icon>
                       Isolated
                     </div>
-                    <button *ngIf="!isolatedIps.has(ip)" class="isolate-btn"
+                    <button *ngIf="!isolatedIps.has(ip) && canRespond" class="isolate-btn"
                       [disabled]="isolatingIp === ip"
                       (click)="$event.stopPropagation(); isolateIp(ip)">
                       {{ isolatingIp === ip ? '…' : 'Isolate' }}
@@ -321,7 +321,7 @@
                   <lucide-icon [name]="BellOffIcon" class="w-3.5 h-3.5"></lucide-icon>
                   Suppress
                 </button>
-                <button *ngIf="g.src_ip" class="row-action block-btn" title="Block source IP" type="button" (click)="blockIpGroup(g)">
+                <button *ngIf="g.src_ip && canBlock" class="row-action block-btn" title="Block the source address at the firewall or cloud for 24 hours" type="button" (click)="blockIpGroup(g)">
                   <lucide-icon [name]="ShieldOffIcon" class="w-3.5 h-3.5"></lucide-icon>
                   Block IP
                 </button>
@@ -405,7 +405,11 @@
                     <lucide-icon [name]="GlobeIcon" class="w-3 h-3"></lucide-icon>
                     Trust
                   </button>
-                  <button *ngIf="alert.src_ip" class="row-action block-btn" title="Block source IP" type="button" (click)="blockIp(alert)">
+                  <button *ngIf="alert.community_id && canRespond" class="row-action block-btn" title="The sensor resets this TCP connection" type="button" (click)="cutConnection(alert)">
+                    <lucide-icon [name]="ShieldOffIcon" class="w-3 h-3"></lucide-icon>
+                    Cut connection
+                  </button>
+                  <button *ngIf="alert.src_ip && canBlock" class="row-action block-btn" title="Block the source address at the firewall or cloud for 24 hours" type="button" (click)="blockIp(alert)">
                     <lucide-icon [name]="ShieldOffIcon" class="w-3 h-3"></lucide-icon>
                     Block IP
                   </button>

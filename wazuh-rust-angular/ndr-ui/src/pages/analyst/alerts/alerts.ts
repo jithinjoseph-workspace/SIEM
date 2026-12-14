@@ -530,18 +530,29 @@ export class Alerts implements OnInit, OnDestroy {
 
   // ── Block IP ──────────────────────────────────────────────────────────────
 
+  /** At the firewall or cloud: needs SOAR. */
+  get canBlock(): boolean { return this.canRespond && this.auth.hasFeature('soar') && this.auth.hasPermission('soar'); }
+  /** With the sensor: part of NDR. */
+  get canRespond(): boolean { return this.auth.getUser()?.role !== 'viewer'; }
+
+  private block(ip: string, question: string, reason: string) {
+    if (!ip || !confirm(question)) return;
+    this.api.manualBlock({ src_ip: ip, duration_hours: 24, reason }).subscribe({
+      next: (r: any) => this.showToast(r?.status === 'success' ? `${ip} blocked for 24 h. ${r.message || ''}` : `${ip} not blocked. ${r?.message || ''}`),
+      error: (e: any) => this.showToast(`${ip} not blocked. ${e?.error?.message || 'The server did not answer'}`),
+    });
+  }
+
   blockIp(alert: any) {
-    const ip = alert.src_ip;
-    if (!ip) return;
-    if (!confirm(`Block ${ip} for 24 hours?`)) return;
-    this.api.manualBlock({
-      src_ip: ip,
-      enforcement: 'rst',
-      duration_hours: 24,
-      reason: `Manual block from alert — ${alert.description || alert.tags?.join(', ') || 'threat detected'}`,
-    }).subscribe({
-      next: () => this.showToast(`Blocked ${ip} for 24h`),
-      error: () => this.showToast(`Failed to block ${ip}`),
+    this.block(alert.src_ip, `Block ${alert.src_ip} for 24 hours at the firewall?`,
+      `Manual block from alert — ${alert.description || alert.tags?.join(', ') || 'threat detected'}`);
+  }
+
+  cutConnection(alert: any) {
+    if (!confirm(`Cut the connection ${alert.src_ip} → ${alert.dst_ip}? The sensor resets it once; the two sides can connect again.`)) return;
+    this.api.cutConnection(alert.community_id).subscribe({
+      next: (r: any) => this.showToast(r?.status === 'success' ? `Connection cut: ${r.message}` : r?.message || 'Not cut'),
+      error: (e: any) => this.showToast(`Not cut. ${e?.error?.message || 'The server did not answer'}`),
     });
   }
 
@@ -571,18 +582,8 @@ export class Alerts implements OnInit, OnDestroy {
   }
 
   blockIpGroup(g: AlertGroup) {
-    const ip = g.src_ip;
-    if (!ip) return;
-    if (!confirm(`Block ${ip} for 24 hours? (${g.count} alerts in this group)`)) return;
-    this.api.manualBlock({
-      src_ip: ip,
-      enforcement: 'rst',
-      duration_hours: 24,
-      reason: `Manual block from group — ${g.tag} (${g.count} alerts)`,
-    }).subscribe({
-      next: () => this.showToast(`Blocked ${ip} for 24h`),
-      error: () => this.showToast(`Failed to block ${ip}`),
-    });
+    this.block(g.src_ip, `Block ${g.src_ip} for 24 hours at the firewall? (${g.count} alerts in this group)`,
+      `Manual block from group — ${g.tag} (${g.count} alerts)`);
   }
 
   createGroupIncident(g: AlertGroup) {
@@ -875,6 +876,7 @@ export class Alerts implements OnInit, OnDestroy {
   }
 
   isolateIp(ip: string) {
+    if (!confirm(`Isolate ${ip}? The sensor cuts it off the network until somebody restores it.`)) return;
     this.isolatingIp = ip;
     this.isolateResult = '';
     this.api.isolateDevice({ target_ip: ip, enforcement: 'arp', reason: 'Isolated via incident story' }).subscribe({
@@ -886,9 +888,9 @@ export class Alerts implements OnInit, OnDestroy {
         this.showToast(this.isolateResult);
         this.cdr.detectChanges();
       },
-      error: () => {
+      error: (e: any) => {
         this.isolatingIp = '';
-        this.isolateResult = 'Isolation failed';
+        this.isolateResult = e?.error?.message || 'Isolation failed';
         this.cdr.detectChanges();
       }
     });

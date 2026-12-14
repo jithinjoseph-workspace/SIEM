@@ -104,6 +104,8 @@ export class Soar implements OnInit {
 
     // Isolations
     isolations        = signal<any[]>([]);
+    /** One of the two servers holding blocks and isolations did not answer. */
+    listFailed        = signal(false);
     loadingIsolations = signal(false);
     showIsolateModal  = signal(false);
     isolateSaving     = signal(false);
@@ -163,13 +165,11 @@ export class Soar implements OnInit {
     assigneeInput     = '';
 
     blockIp          = '';
-    blockPort: number | null = null;
     blockDuration    = 24;
-    blockEnforcement: 'rst' | 'firewall' | 'both' = 'both';
     blockReason      = '';
 
     isolateIp        = '';
-    isolateGateway   = '192.168.1.1';
+    isolateGateway   = '';
     isolateEnforcement: 'agent' | 'arp' | 'unifi' | 'cisco' | 'aruba' | 'snmp' | 'aws_sg' | 'azure_nsg' | 'gcp_vpc' = 'arp';
     isolateVlan      = 999;
     isolateReason    = '';
@@ -257,7 +257,7 @@ export class Soar implements OnInit {
     // ── Constants ─────────────────────────────────────────────────────────────
     isolationEnforcementTypes = [
         { value: 'agent',     label: 'ProVigil agent (Windows firewall)' },
-        { value: 'arp',       label: 'ARP Spoofing (instant, agent-side)' },
+        { value: 'arp',       label: 'NDR sensor (ARP)' },
         { value: 'unifi',     label: 'UniFi — Block Station (REST)' },
         { value: 'cisco',     label: 'Cisco IOS — VLAN quarantine (SNMP)' },
         { value: 'aruba',     label: 'Aruba CX — Access VLAN (REST)' },
@@ -1108,28 +1108,31 @@ export class Soar implements OnInit {
         if (tab === 'identity')     this.loadQuarantine();
     }
 
+    /** A block or isolation sent to a PC counts when its agent confirms it. */
+    responseStatus(s: string): string {
+        return s === 'pending' ? 'waiting for the agent' : s === 'unconfirmed' ? 'agent did not confirm' : s;
+    }
+
     // ── Blocks ────────────────────────────────────────────────────────────────
     loadBlocks() {
         this.loadingBlocks.set(true);
         this.api.listActiveBlocks().subscribe({
-            next: (res: any) => { this.activeBlocks.set(res.data || []); this.loadingBlocks.set(false); },
+            next: res => { this.activeBlocks.set(res.data); this.listFailed.set(res.failed); this.loadingBlocks.set(false); },
             error: () => this.loadingBlocks.set(false),
         });
     }
 
     revokeBlock(b: any) {
         if (!confirm(`Revoke block on ${b.src_ip}?`)) return;
-        this.api.revokeBlock(b.id, b.sensor_id || undefined).subscribe({
-            next: () => this.loadBlocks(),
-            error: () => alert('Failed to revoke block'),
+        this.api.revokeBlock(b).subscribe({
+            next: (r: any) => { if (r?.message) alert(r.message); this.loadBlocks(); },
+            error: (e: any) => alert(e?.error?.message || 'Failed to revoke block'),
         });
     }
 
     openBlockModal() {
         this.blockIp = '';
-        this.blockPort = null;
         this.blockDuration = 24;
-        this.blockEnforcement = 'both';
         this.blockReason = '';
         this.blockError.set('');
         this.showBlockModal.set(true);
@@ -1141,9 +1144,7 @@ export class Soar implements OnInit {
         this.blockError.set('');
         this.api.manualBlock({
             src_ip:         this.blockIp.trim(),
-            src_port:       this.blockPort ?? undefined,
             duration_hours: this.blockDuration,
-            enforcement:    this.blockEnforcement,
             reason:         this.blockReason || undefined,
         }).subscribe({
             next: (res: any) => {
@@ -1159,7 +1160,7 @@ export class Soar implements OnInit {
     loadIsolations() {
         this.loadingIsolations.set(true);
         this.api.listIsolations().subscribe({
-            next: (res: any) => { this.isolations.set(res.data || []); this.loadingIsolations.set(false); },
+            next: res => { this.isolations.set(res.data); this.listFailed.set(res.failed); this.loadingIsolations.set(false); },
             error: () => this.loadingIsolations.set(false),
         });
     }
@@ -1208,10 +1209,13 @@ export class Soar implements OnInit {
             this.isolationProgressSteps.update(s => s.map(st => ({ ...st, status: 'done' as const })));
             this.isolationProgressComplete.set(true);
             this.isolationProgressSuccess.set(true);
-            if (res?.status !== 'success' && res?.message) {
+            if (res?.status !== 'success' && res?.status !== 'ok') {
                 this.isolationProgressSteps.update(s => { const ns = [...s]; ns[ns.length - 1] = { ...ns[ns.length - 1], status: 'error' }; return ns; });
                 this.isolationProgressSuccess.set(false);
-                this.isolationProgressError.set(res.message);
+                this.isolationProgressError.set(res?.message || 'Request failed');
+            } else if (res?.message) {
+                // what really happened, e.g. sent to the agent and not confirmed yet
+                this.isolationProgressSteps.update(s => s.map((st, i) => i === s.length - 1 ? { ...st, label: res.message } : st));
             }
         } catch (err: any) {
             timers.forEach(t => clearTimeout(t));
@@ -1232,10 +1236,9 @@ export class Soar implements OnInit {
         const ip = this.isolateIp.trim();
         const enforcement = this.isolateEnforcement;
         this.showIsolateModal.set(false);
-        const isArp = enforcement === 'arp';
-        const steps = isArp
-            ? ['Connecting to sensor agent', 'Starting ARP poisoning', 'Applying iptables firewall rules', 'Confirming device isolation']
-            : ['Connecting to sensor agent', `Sending ${enforcement.toUpperCase()} quarantine command`, 'Waiting for enforcement confirmation', 'Confirming device isolation'];
+        const steps = enforcement === 'arp'
+            ? ['Asking the sensor', 'Isolating the device', 'Device isolated']
+            : ['Sending the request', `Isolating with ${this.isolationMethodLabel(enforcement)}`, 'Device isolated'];
         this.startIsolationProgress('Isolating Device', ip, steps);
         const apiPromise = new Promise<any>((resolve, reject) => {
             this.api.isolateDevice({ target_ip: ip, gateway_ip: this.isolateGateway || undefined, enforcement, quarantine_vlan: this.isolateVlan, reason: this.isolateReason || undefined })
@@ -1246,13 +1249,12 @@ export class Soar implements OnInit {
 
     restoreIsolation(iso: any) {
         const enforcement = iso.enforcement || 'arp';
-        const isArp = enforcement === 'arp';
-        const steps = isArp
-            ? ['Connecting to sensor agent', 'Stopping ARP poisoning', 'Removing iptables firewall rules', 'Network access restored']
-            : ['Connecting to sensor agent', `Reverting ${enforcement.toUpperCase()} quarantine`, 'Waiting for enforcement rollback', 'Network access restored'];
+        const steps = enforcement === 'arp'
+            ? ['Asking the sensor', 'Lifting the isolation', 'Network access restored']
+            : ['Sending the request', `Lifting the isolation with ${this.isolationMethodLabel(enforcement)}`, 'Network access restored'];
         this.startIsolationProgress('Restoring Device', iso.target_ip, steps);
         const apiPromise = new Promise<any>((resolve, reject) => {
-            this.api.unisolateDevice(iso.id).subscribe({ next: resolve, error: reject });
+            this.api.unisolateDevice(iso).subscribe({ next: resolve, error: reject });
         });
         this.runIsolationSteps(apiPromise, [800, 1800, 2800]);
     }

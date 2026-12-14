@@ -13,7 +13,7 @@ use axum::extract::{Extension, Path, State};
 use axum::Json;
 use provigil_common::modules::SOAR;
 use provigil_common::soar::{
-    self as ps, ActiveBlock, SoarContext, SoarNativePlaybook, SoarPlaybookRun, SoarStore,
+    self as ps, SoarContext, SoarNativePlaybook, SoarPlaybookRun, SoarStore,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -457,11 +457,6 @@ impl SoarStore for Store {
         json!([])
     }
 
-    async fn soar_insert_block(&self, _block: &ActiveBlock) -> anyhow::Result<()> {
-        // SIEM blocks are active responses (recorded by soar_product_action)
-        Ok(())
-    }
-
     async fn soar_insert_run(&self, run: &SoarPlaybookRun) -> anyhow::Result<()> {
         self.db(&run.tenant_id).query("INSERT INTO soar_playbook_runs (id, playbook_id, playbook_name, hit_id, status, detail, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .bind(&run.id)
@@ -787,7 +782,7 @@ pub async fn block_now(
         reason: reason.to_string(),
         triggered_at: chrono::Utc::now(),
         duration_seconds: timeout,
-        status: "Active".into(),
+        status: crate::agent_confirm::SENT.into(),
     };
     state
         .active_responses
@@ -795,7 +790,7 @@ pub async fn block_now(
         .unwrap()
         .insert(0, rec.clone());
     crate::persist::save_active_response(state, &rec).await;
-    Ok(format!("{ip} blocked on agent {agent_id} ({command})"))
+    Ok(format!("block of {ip} sent to agent {agent_id} ({command}); it counts when the agent confirms it"))
 }
 
 // ───────────────────────── running playbooks on alerts ─────────────────────────
@@ -973,14 +968,22 @@ async fn gate(store: &Store, pb: &SoarNativePlaybook, ctx: &SoarContext, alert: 
         } else {
             None
         }
-        .unwrap_or_else(|| alert["id"].as_str().unwrap_or("").to_string());
-        let params = json!({ "playbook_id": pb.id, "playbook": pb.name, "alert": alert });
+        .unwrap_or_else(|| ctx.community_id.clone());
+        let mut params = json!({ "playbook_id": pb.id, "playbook": pb.name, "alert": alert });
+        if ctx.alert.is_none() {
+            params["network"] = json!(ctx);
+        }
         crate::decisions::gate_action(state, tenant, &format!("soar:{}", pb.name), &pb.action_type, &target, required, params).await
     } else if matches!(pb.action_type.as_str(), "block_ip" | "isolate_host") {
         crate::decisions::gate_network(state, pb, ctx).await
     } else {
         Ok(())
     }
+}
+
+/// The same check for a playbook of the NDR engine on a network detection (ndr_link.rs).
+pub(crate) async fn gate_network_hit(state: &AppState, pb: &SoarNativePlaybook, hit: &SoarContext) -> Result<(), (String, String)> {
+    gate(&store(state), pb, hit, &Value::Null, &pb.tenant_id).await
 }
 
 /// Runs playbook `playbook_id` on `alert` once an admin approved it (decisions.rs): its result.

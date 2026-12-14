@@ -1383,7 +1383,7 @@
     <div class="flex items-center justify-between">
       <div>
         <h3 class="text-sm font-bold text-white">Active Blocks</h3>
-        <p class="text-xs text-on-surface-variant/60 mt-0.5">TCP RST injection and firewall rules enforced by NDR sensors</p>
+        <p class="text-xs text-on-surface-variant/60 mt-0.5">At your firewall and cloud, and on PCs with our agent</p>
       </div>
       <div class="flex items-center gap-2">
         <button (click)="loadBlocks()" [disabled]="loadingBlocks()"
@@ -1399,12 +1399,14 @@
       </div>
     </div>
 
+    <p *ngIf="listFailed()" class="text-xs text-amber-400">One of the servers did not answer, so this list may be incomplete.</p>
+
     <!-- Empty state -->
     <div *ngIf="!loadingBlocks() && activeBlocks().length === 0"
       class="flex flex-col items-center justify-center py-16 border border-white/10 border-dashed rounded-xl bg-[#121212] shadow-sm">
       <lucide-icon [name]="ShieldOffIcon" class="w-8 h-8 text-on-surface-variant/30 mb-3"></lucide-icon>
       <p class="text-sm font-semibold text-on-surface-variant">No active blocks</p>
-      <p class="text-xs text-on-surface-variant/60 mt-1">Use the Block IP button or configure a playbook with block_ip action.</p>
+      <p class="text-xs text-on-surface-variant/60 mt-1">Use the Block IP button, or a playbook that blocks an address.</p>
     </div>
 
     <!-- Blocks table -->
@@ -1435,19 +1437,21 @@
             <td class="px-4 py-3 text-xs">
               <span *ngIf="b.rst_injected" class="inline-block bg-red-500/15 text-red-400 text-[10px] font-bold px-2 py-0.5 rounded mr-1">RST</span>
               <span *ngIf="b.firewall_type && b.firewall_type !== 'none'" class="inline-block bg-orange-500/15 text-orange-400 text-[10px] font-bold px-2 py-0.5 rounded">{{ b.firewall_type | uppercase }}</span>
-              <span *ngIf="!b.rst_injected && (!b.firewall_type || b.firewall_type === 'none')" class="text-on-surface-variant/40">—</span>
+              <span *ngIf="b.cloud_type" class="inline-block bg-orange-500/15 text-orange-400 text-[10px] font-bold px-2 py-0.5 rounded">{{ b.cloud_type | uppercase }}</span>
+              <span *ngIf="b.agent_id" [title]="b.agent_result" class="inline-block bg-sky-500/15 text-sky-400 text-[10px] font-bold px-2 py-0.5 rounded">AGENT {{ b.agent_id }}</span>
+              <span *ngIf="!b.rst_injected && !b.cloud_type && !b.agent_id && (!b.firewall_type || b.firewall_type === 'none')" class="text-on-surface-variant/40">—</span>
             </td>
             <td class="px-4 py-3 text-xs text-on-surface-variant font-mono">{{ formatDate(b.expires_at) }}</td>
             <td class="px-4 py-3">
               <span [class]="'text-[10px] font-bold px-2 py-0.5 rounded uppercase ' +
                 (b.status === 'active' ? 'bg-green-500/15 text-green-400' :
                  b.status === 'revoked' ? 'bg-red-500/15 text-red-400' : 'bg-surface-container text-on-surface-variant')">
-                {{ b.status }}
+                {{ responseStatus(b.status) }}
               </span>
             </td>
             <td class="px-4 py-3 text-xs text-on-surface-variant max-w-xs truncate" [title]="b.reason">{{ b.reason || '—' }}</td>
             <td class="px-4 py-3 text-right">
-              <button *ngIf="b.status === 'active'" (click)="revokeBlock(b)"
+              <button *ngIf="b.status !== 'revoked'" (click)="revokeBlock(b)"
                 class="text-[10px] font-semibold text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 hover:border-red-400/40 px-2.5 py-1 rounded-lg transition-all">
                 Revoke
               </button>
@@ -1515,7 +1519,7 @@
     <div class="flex items-center justify-between">
       <div>
         <h3 class="text-sm font-bold text-white">Isolated Devices</h3>
-        <p class="text-xs text-on-surface-variant/60 mt-0.5">ARP spoofing, switch VLAN quarantine, and cloud firewall deny rules</p>
+        <p class="text-xs text-on-surface-variant/60 mt-0.5">With the NDR sensor, a switch, a cloud firewall or our agent on the PC</p>
       </div>
       <div class="flex items-center gap-2">
         <button (click)="loadIsolations()" [disabled]="loadingIsolations()"
@@ -1530,6 +1534,8 @@
         </button>
       </div>
     </div>
+
+    <p *ngIf="listFailed()" class="text-xs text-amber-400">One of the servers did not answer, so this list may be incomplete.</p>
 
     <!-- Empty state -->
     <div *ngIf="!loadingIsolations() && isolations().length === 0"
@@ -1573,12 +1579,12 @@
               <span [class]="'text-[10px] font-bold px-2 py-0.5 rounded uppercase ' +
                 (iso.status === 'active' ? 'bg-amber-500/15 text-amber-400' :
                  iso.status === 'restored' ? 'bg-green-500/15 text-green-400' : 'bg-surface-container text-on-surface-variant')">
-                {{ iso.status }}
+                {{ responseStatus(iso.status) }}
               </span>
             </td>
             <td class="px-4 py-3 text-xs text-on-surface-variant max-w-xs truncate" [title]="iso.reason">{{ iso.reason || '—' }}</td>
             <td class="px-4 py-3 text-right">
-              <button *ngIf="iso.status === 'active'" (click)="restoreIsolation(iso)"
+              <button *ngIf="iso.status !== 'restored'" (click)="restoreIsolation(iso)"
                 class="text-[10px] font-semibold text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 border border-green-500/20 hover:border-green-400/40 px-2.5 py-1 rounded-lg transition-all">
                 Restore
               </button>
@@ -1752,7 +1758,7 @@
             <lucide-icon [name]="BanIcon" class="w-4 h-4 text-red-400"></lucide-icon>
             Block IP Address
           </h2>
-          <p class="text-xs text-on-surface-variant mt-0.5">Inject TCP RST and/or push a firewall rule</p>
+          <p class="text-xs text-on-surface-variant mt-0.5">Blocks the address at your firewall and cloud (Integrations tab)</p>
         </div>
         <button (click)="showBlockModal.set(false)" class="text-on-surface-variant hover:text-white p-1">✕</button>
       </div>
@@ -1765,27 +1771,12 @@
             class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm font-mono outline-none focus:border-red-400/50 placeholder:text-on-surface-variant/40 transition-colors"/>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-[10px] text-on-surface-variant/70 mb-1 uppercase tracking-wider">Port (optional)</label>
-            <input type="number" [(ngModel)]="blockPort" placeholder="any" min="0" max="65535"
-              class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm font-mono outline-none focus:border-red-400/50 placeholder:text-on-surface-variant/40 transition-colors"/>
-          </div>
+        <div>
           <div>
             <label class="block text-[10px] text-on-surface-variant/70 mb-1 uppercase tracking-wider">Duration (hours)</label>
             <input type="number" [(ngModel)]="blockDuration" min="1" max="720"
               class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm font-mono outline-none focus:border-red-400/50 transition-colors"/>
           </div>
-        </div>
-
-        <div>
-          <label class="block text-[10px] text-on-surface-variant/70 mb-1 uppercase tracking-wider">Enforcement</label>
-          <select [(ngModel)]="blockEnforcement"
-            class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm outline-none focus:border-red-400/50 transition-colors">
-            <option value="both">{{ hasNdr ? 'RST Injection + Firewall API' : 'Firewall API' }}</option>
-            <option *ngIf="hasNdr" value="rst">RST Injection Only</option>
-            <option *ngIf="hasNdr" value="firewall">Firewall API Only</option>
-          </select>
         </div>
 
         <div>
@@ -2169,7 +2160,7 @@
               <input type="number" [(ngModel)]="pbActionConfig['duration_hours']" placeholder="24" min="1" max="720"
                 class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm font-mono outline-none focus:border-primary/50 transition-colors"/>
             </div>
-            <p class="text-[10px] text-on-surface-variant/50">Blocks will appear in the Active Blocks tab and can be revoked at any time.</p>
+            <p class="text-[10px] text-on-surface-variant/50">Blocks appear in the Active Blocks tab and can be revoked at any time.<span *ngIf="hasNdr"> The sensor resets the connection once; it does not block the address, the firewall does.</span></p>
           </div>
           <div *ngIf="['edr_isolate','nac_quarantine','switch_port_shutdown'].includes(pbActionType)"
             class="text-xs text-on-surface-variant bg-surface-container border border-outline/8 px-3 py-2 rounded-lg space-y-1">
@@ -2183,8 +2174,9 @@
               <label for="pb-iso-method" class="block text-[10px] text-on-surface-variant/70 mb-1">Isolate with</label>
               <select id="pb-iso-method" [(ngModel)]="pbActionConfig['enforcement']"
                 class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm outline-none focus:border-primary/50 transition-colors">
-                <option value="">The first that is set up: {{ hasNdr ? 'switch, ' : '' }}cloud{{ hasEdr ? ', then the agent' : '' }}</option>
+                <option value="">The first that is set up: {{ hasNdr ? 'switch, ' : '' }}cloud{{ hasEdr ? ', then the agent' : '' }}{{ hasNdr ? ', then the sensor (network detections)' : '' }}</option>
                 <option *ngIf="hasEdr" value="agent">ProVigil agent (Windows firewall)</option>
+                <option *ngIf="hasNdr" value="arp">NDR sensor (ARP; network detections only)</option>
                 <option *ngIf="can('integrations', 'unifi', pbActionConfig['enforcement'])" value="unifi">UniFi</option>
                 <option *ngIf="can('integrations', 'cisco', pbActionConfig['enforcement'])" value="cisco">Cisco SNMP</option>
                 <option *ngIf="can('integrations', 'aruba', pbActionConfig['enforcement'])" value="aruba">Aruba CX</option>
@@ -2199,7 +2191,7 @@
               <input id="pb-iso-vlan" type="number" [(ngModel)]="pbActionConfig['quarantine_vlan']" placeholder="999" min="1" max="4094"
                 class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm font-mono outline-none focus:border-primary/50 transition-colors"/>
             </div>
-            <p class="text-[10px] text-on-surface-variant/50">The host that raised the alert is isolated. It passes the AI guardrails first (protected assets, isolations per hour, evidence) and shows in the Device Isolation tab.</p>
+            <p class="text-[10px] text-on-surface-variant/50">The host that raised the alert is isolated; on a network detection, its internal address. It passes the AI guardrails first (protected assets, isolations per hour, evidence) and shows in the Device Isolation tab.</p>
           </div>
         </div>
         </ng-container>

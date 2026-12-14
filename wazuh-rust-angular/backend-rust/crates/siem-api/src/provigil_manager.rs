@@ -1440,7 +1440,7 @@ fn into_state(mut r: CommandRow, state: &str) -> CommandRow {
     r
 }
 
-fn agent_key(id: &str) -> String {
+pub(crate) fn agent_key(id: &str) -> String {
     id.parse::<u32>()
         .map(|n| format!("{n:03}"))
         .unwrap_or_else(|_| id.to_string())
@@ -1623,6 +1623,7 @@ pub async fn on_agent_ar_lines(
     ip: &str,
     lines: Vec<String>,
 ) {
+    crate::agent_confirm::on_lines(state, &agent_key(agent_id), &lines).await;
     let now = Utc::now().to_rfc3339();
     let vs: Vec<serde_json::Value> = lines
         .into_iter()

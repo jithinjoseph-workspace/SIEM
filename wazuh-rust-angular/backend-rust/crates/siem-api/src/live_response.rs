@@ -127,7 +127,7 @@ pub async fn create(State(state): State<AppState>, Extension(ctx): Extension<Aut
     let (agent_name, ip) = state.agents.read().unwrap().get(&agent_id).map(|a| (a.name.clone(), a.ip.clone())).unwrap_or_default();
     // a collected file leaves the endpoint: recorded like the other responses (a protected host is refused)
     if action == "file" {
-        if let Err(m) = crate::decisions::gate_manual(&state, &ctx, &tenant, "manual_collect_file", &ip, json!({ "agent_id": agent_id, "path": path })).await {
+        if let Err(m) = crate::decisions::gate_manual(&state, &ctx.username, &tenant, "manual_collect_file", &ip, json!({ "agent_id": agent_id, "path": path })).await {
             return reply(StatusCode::FORBIDDEN, m);
         }
     }

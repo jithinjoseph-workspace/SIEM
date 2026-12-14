@@ -56,7 +56,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 // local capture agent, instead of failing fast. 10s covers this client's
 // slowest legitimate caller (the ip-api.com external geo lookup) with room
 // to spare, while turning agent-call hangs from ~30s into ~10s.
-static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
+pub(crate) static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
     std::sync::LazyLock::new(|| {
         reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
@@ -158,7 +158,7 @@ fn is_public_ip_candidate(ip: &str) -> bool {
     }
 }
 
-fn agent_url() -> String {
+pub(crate) fn agent_url() -> String {
     env::var("NDR_AGENT_URL")
         .unwrap_or_else(|_| "http://host.docker.internal:3001".to_string())
 }
@@ -168,7 +168,7 @@ fn agent_secret() -> String {
     env::var("NDR_AGENT_SECRET").unwrap_or_default()
 }
 
-fn add_agent_auth(rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+pub(crate) fn add_agent_auth(rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
     let secret = agent_secret();
     if secret.is_empty() {
         rb
@@ -478,27 +478,34 @@ mod pcap_public_path_tests {
     }
 }
 
-/// The module and page permission a response or threat-intel address needs on top of NDR (every
-/// other address here is NDR's own). The same keys siem-api's tenancy.rs uses. Blocks and isolation
-/// can use firewall and switch integrations, so all of it needs SOAR.
-fn extra_requirement(path: &str) -> Option<(&'static str, &'static str)> {
+/// What a response or threat-intel address needs on top of NDR (every other address here is NDR's
+/// own): a module, and one of these page permissions. The same keys siem-api's tenancy.rs uses.
+/// Blocks and isolation here are the sensor's, so NDR alone has them, from the Alerts or SOAR page.
+fn extra_requirement(path: &str) -> Option<(Option<&'static str>, &'static [&'static str])> {
     use provigil_common::modules::{SOAR, THREAT_INTEL};
     let under = |prefix: &str| path == prefix || path.strip_prefix(prefix).is_some_and(|r| r.starts_with('/'));
-    if ["/api/soar", "/api/blocks", "/api/isolations", "/api/isolate", "/api/unisolate"].iter().any(|p| under(p)) {
-        return Some((SOAR, "soar"));
+    if under("/api/soar") {
+        return Some((Some(SOAR), &["soar"]));
     }
-    under("/api/threat-intel").then_some((THREAT_INTEL, "intel"))
+    if ["/api/blocks", "/api/isolations", "/api/isolate", "/api/unisolate"].iter().any(|p| under(p)) {
+        return Some((None, &["alerts", "soar"]));
+    }
+    under("/api/threat-intel").then_some((Some(THREAT_INTEL), &["intel"]))
 }
 
 /// Why the caller may not use `path`, as the 403 body; None when they may.
 fn extra_refusal(path: &str, claims: &AuthClaims) -> Option<String> {
-    let (module, permission) = extra_requirement(path)?;
-    if !provigil_common::modules::allows(&claims.role, &claims.features, module) {
-        return Some(provigil_common::modules::refusal(module));
+    let (module, permissions) = extra_requirement(path)?;
+    if let Some(m) = module.filter(|m| !provigil_common::modules::allows(&claims.role, &claims.features, m)) {
+        return Some(provigil_common::modules::refusal(m));
     }
+    let denied = |why: String| Some(json!({ "status": "error", "code": "PERMISSION_DENIED", "message": why }).to_string());
     let admin = matches!(claims.role.as_str(), "super_admin" | "admin" | "tenant_admin");
-    if !admin && !claims.permissions.iter().any(|p| p == permission || p == "all") {
-        return Some(json!({ "status": "error", "code": "PERMISSION_DENIED", "message": format!("Missing permission '{permission}'") }).to_string());
+    if !admin && !claims.permissions.iter().any(|p| permissions.contains(&p.as_str()) || p == "all") {
+        return denied(format!("Missing permission '{}'", permissions.join("' or '")));
+    }
+    if claims.role == "viewer" && ["/api/blocks/", "/api/isolate", "/api/unisolate"].iter().any(|p| path.starts_with(p)) {
+        return denied("Viewers can look, not block or isolate".into());
     }
     None
 }
@@ -518,12 +525,23 @@ mod extra_requirement_tests {
     fn responses_need_soar_and_feeds_need_threat_intel() {
         let refused = |p: &str, c: &AuthClaims| extra_refusal(p, c).unwrap_or_default();
         let ndr_only = claims("analyst", &["ndr"], &["all"]);
-        for p in ["/api/soar/native/playbooks", "/api/blocks/manual", "/api/isolate", "/api/unisolate", "/api/threat-intel/add"] {
+        for p in ["/api/soar/native/playbooks", "/api/threat-intel/add"] {
             assert!(refused(p, &ndr_only).contains("MODULE_NOT_LICENSED"), "{p}");
             assert!(refused(p, &claims("tenant_admin", &["ndr"], &[])).contains("MODULE_NOT_LICENSED"), "{p}: an admin has no more modules than the licence");
             assert!(refused(p, &claims("analyst", &["ndr", "soar", "threat_intel"], &["alerts"])).contains("PERMISSION_DENIED"), "{p}");
         }
-        assert!(extra_refusal("/api/blocks", &claims("analyst", &["ndr", "soar"], &["soar"])).is_none());
+        // the sensor's own blocks and isolations: NDR alone, with the Alerts or the SOAR page
+        for p in ["/api/blocks", "/api/blocks/manual", "/api/isolations", "/api/isolate", "/api/unisolate"] {
+            for permission in ["alerts", "soar"] {
+                assert!(extra_refusal(p, &claims("analyst", &["ndr"], &[permission])).is_none(), "{p}");
+            }
+            assert!(refused(p, &claims("analyst", &["ndr"], &["network"])).contains("PERMISSION_DENIED"), "{p}");
+        }
+        let viewer = claims("viewer", &["ndr"], &["alerts"]);
+        assert!(extra_refusal("/api/blocks", &viewer).is_none() && extra_refusal("/api/isolations", &viewer).is_none());
+        for p in ["/api/blocks/manual", "/api/blocks/revoke", "/api/isolate", "/api/unisolate"] {
+            assert!(refused(p, &viewer).contains("PERMISSION_DENIED"), "{p}: a viewer only looks");
+        }
         assert!(extra_refusal("/api/threat-intel", &claims("analyst", &["ndr", "threat_intel"], &["intel"])).is_none());
         // NDR's own pages, the attack map's feed layer among them
         for p in ["/api/hits", "/api/threat-intel-map", "/api/threat-map", "/api/soarx"] {
@@ -10763,160 +10781,83 @@ pub async fn list_active_blocks(
 #[derive(serde::Deserialize)]
 #[cfg(feature = "soar")]
 pub struct RevokeBlockBody {
-    pub id:                    String,
-    #[allow(dead_code)]
-    pub sensor_id: Option<String>,
+    pub id: String,
 }
 
+fn response_error(m: impl std::fmt::Display) -> Json<Value> {
+    Json(json!({"status":"error","message":m.to_string()}))
+}
+
+/// Lifts a block this engine set at a firewall before siem-api did that (siem-api lifts its own).
 #[cfg(feature = "soar")]
 pub async fn revoke_active_block(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Json(body): Json<RevokeBlockBody>,
 ) -> Json<Value> {
-    let claims = match extract_claims(&headers) {
-        Some(c) => c,
-        None    => return Json(json!({"status":"error","message":"Unauthorized"})),
+    let Some(claims) = extract_claims(&headers) else { return response_error("Unauthorized") };
+    let block = match state.ch_storage.list_active_blocks(&claims.tenant_id).await {
+        Ok(all) => all.into_iter().find(|b| b.id == body.id && b.status == "active"),
+        Err(e) => return response_error(e),
     };
-    let tenant_id = if claims.role == "superadmin" { "superadmin".to_string() } else { claims.tenant_id.clone() };
-
-    match state.ch_storage.revoke_active_block(&body.id, &tenant_id).await {
-        Ok(Some(block)) => {
-            // Call firewall API to remove the rule if one was set
-            if !block.firewall_type.is_empty() && block.firewall_type != "none" {
-                let integrations = state.ch_storage
-                    .get_integrations_by_tenant(&block.tenant_id).await.unwrap_or_default();
-                if let Some(fw) = integrations.iter().find(|i| {
-                    i["type"].as_str() == Some(&block.firewall_type) && i["enabled"] == json!(true)
-                }) {
-                    let _ = crate::soar::firewall::revoke_block(
-                        &block.firewall_type, &fw["config"],
-                        &block.src_ip, &block.firewall_rule_id,
-                    ).await;
-                }
-            }
-            // Call agent unblock (RST cleanup)
-            let agent_url = std::env::var("NDR_AGENT_URL")
-                .unwrap_or_else(|_| "http://host.docker.internal:3001".to_string());
-            let _ = add_agent_auth(state.http_client
-                .post(format!("{}/agent/unblock", agent_url))
-                .json(&json!({"ip": block.src_ip}))
-                .timeout(std::time::Duration::from_secs(5)))
-                .send().await;
-
-            Json(json!({"status":"success","message":format!("Block {} revoked", body.id)}))
+    let Some(block) = block else { return response_error("Block not found") };
+    if !block.firewall_type.is_empty() && block.firewall_type != "none" {
+        let integrations = state.ch_storage.get_integrations_by_tenant(&block.tenant_id).await.unwrap_or_default();
+        let Some(fw) = integrations.iter().find(|i| i["type"].as_str() == Some(&block.firewall_type) && i["enabled"] == json!(true)) else {
+            return response_error(format!("The {} integration is no longer enabled; it is needed to remove the rule", block.firewall_type));
+        };
+        if !crate::soar::firewall::revoke_block(&block.firewall_type, &fw["config"], &block.src_ip, &block.firewall_rule_id).await {
+            return response_error(format!("{} did not remove the rule; {} is still blocked", block.firewall_type, block.src_ip));
         }
-        Ok(None) => Json(json!({"status":"error","message":"Block not found"})),
-        Err(e)   => Json(json!({"status":"error","message":e.to_string()})),
+    }
+    match state.ch_storage.mark_block_revoked(&block.id, &block.tenant_id).await {
+        Ok(()) => Json(json!({"status":"success","message":format!("Block on {} lifted", block.src_ip)})),
+        Err(e) => response_error(e),
     }
 }
 
 #[derive(serde::Deserialize)]
 #[cfg(feature = "soar")]
-pub struct ManualBlockBody {
-    pub src_ip:         String,
-    pub src_port:       Option<u16>,
-    pub duration_hours: Option<u64>,
-    pub enforcement:    Option<String>,   // "rst" | "firewall" | "both"
-    pub reason:         Option<String>,
+pub struct CutBody {
+    /// The alert's flow.
+    pub community_id: String,
 }
 
+/// The guardrails for a person's action with the sensor: recorded, and refused on a protected asset.
 #[cfg(feature = "soar")]
-pub async fn manual_block(
-    State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-    Json(body): Json<ManualBlockBody>,
-) -> Json<Value> {
-    let claims = match extract_claims(&headers) {
-        Some(c) => c,
-        None    => return Json(json!({"status":"error","message":"Unauthorized"})),
+async fn sensor_allowed(claims: &AuthClaims, action: &str, ip: &str) -> Result<(), String> {
+    let q = provigil_common::soar::handoff::Ask::Manual { tenant: claims.tenant_id.clone(), user: claims.sub.clone(), action: action.into(), ip: ip.into() };
+    crate::soar::respond::ask(&q).await.map(|_| ()).map_err(|(_, e)| e)
+}
+
+/// `POST /api/blocks/manual`: the sensor cuts one connection of an alert (TCP reset). A lasting
+/// block is the firewall's, through siem-api.
+#[cfg(feature = "soar")]
+pub async fn manual_block(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(b): Json<CutBody>) -> Json<Value> {
+    let Some(claims) = extract_claims(&headers) else { return response_error("Unauthorized") };
+    let events = match state.ch_storage.get_events_by_community_id(&b.community_id, &claims.tenant_id, &claims.sensor_ids).await {
+        Ok(v) => v,
+        Err(e) => return response_error(e),
     };
-    let tenant_id = claims.tenant_id.clone();
-    let duration  = body.duration_hours.unwrap_or(24);
-    let enforce   = body.enforcement.as_deref().unwrap_or("both");
-    let reason    = body.reason.clone().unwrap_or_else(|| format!("Manual block by {}", claims.sub));
-
-    // Validate IP is routable
-    let addr: Result<std::net::IpAddr, _> = body.src_ip.parse();
-    let is_private = addr.map(|a| match a {
-        std::net::IpAddr::V4(v) => v.is_private() || v.is_loopback(),
-        std::net::IpAddr::V6(v) => v.is_loopback(),
-    }).unwrap_or(true);
-
-    if is_private {
-        return Json(json!({"status":"error","message":"Cannot block private/internal addresses"}));
-    }
-
-    let agent_url = std::env::var("NDR_AGENT_URL")
-        .unwrap_or_else(|_| "http://host.docker.internal:3001".to_string());
-
-    let mut rst_ok   = false;
-    let mut expires_at = String::new();
-
-    // RST injection
-    if enforce == "rst" || enforce == "both" {
-        let rst_payload = json!({
-            "src_ip": body.src_ip, "src_port": body.src_port.unwrap_or(0),
-            "dst_ip": "", "dst_port": 0,
-            "community_id": "", "duration_hours": duration,
-        });
-        if let Ok(r) = add_agent_auth(state.http_client
-            .post(format!("{}/agent/block", agent_url))
-            .json(&rst_payload).timeout(std::time::Duration::from_secs(10))).send().await
-        {
-            if r.status().is_success() {
-                let resp = r.json::<serde_json::Value>().await.unwrap_or_default();
-                rst_ok     = resp["rst_injected"].as_bool().unwrap_or(false);
-                expires_at = resp["expires_at"].as_str().unwrap_or("").to_string();
-            }
-        }
-    }
-
-    // Firewall API
-    let (fw_type, fw_rule_id) = if enforce == "firewall" || enforce == "both" {
-        let integrations = state.ch_storage.get_integrations_by_tenant(&tenant_id).await.unwrap_or_default();
-        if let Some(fw) = integrations.iter().find(|i| {
-            matches!(i["type"].as_str(), Some("pfsense"|"fortinet"|"panos"|"opnsense"|"rest"))
-            && i["enabled"] == json!(true)
-        }) {
-            let fw_type = fw["type"].as_str().unwrap_or("none").to_string();
-            let result  = crate::soar::firewall::push_block(&fw_type, &fw["config"], &body.src_ip, duration).await;
-            (fw_type, result.rule_id)
-        } else {
-            ("none".to_string(), String::new())
-        }
-    } else {
-        ("none".to_string(), String::new())
+    // the ports are in the flow's events, not in the alert
+    let port = |e: &Value, k: &str| e[k].as_u64().unwrap_or(0) as u16;
+    let Some(e) = events.as_array().and_then(|l| l.iter().find(|e| port(e, "src_port") > 0)) else {
+        return response_error("Not cut: no connection is recorded for this alert");
     };
-
-    // Persist
-    if expires_at.is_empty() {
-        use chrono::{Utc, Duration as CDur};
-        expires_at = (Utc::now() + CDur::hours(duration as i64)).to_rfc3339();
+    if !e["proto"].as_str().unwrap_or("").eq_ignore_ascii_case("tcp") {
+        return response_error("Not cut: only a TCP connection can be reset");
     }
-    let expires_stored = expires_at.replace('T', " ").trim_end_matches('Z').to_string();
-    let block_id = uuid::Uuid::new_v4().to_string();
-
-    let block = crate::soar::ActiveBlock {
-        id: block_id.clone(),
-        src_ip: body.src_ip.clone(), src_port: body.src_port.unwrap_or(0),
-        dst_ip: String::new(), dst_port: 0,
-        community_id: String::new(),
-        triggered_by: "manual".to_string(),
-        sensor_id: String::new(),
-        firewall_type: fw_type, firewall_rule_id: fw_rule_id,
-        rst_injected: if rst_ok { 1 } else { 0 },
-        duration_hours: duration as u16,
-        expires_at: expires_stored,
-        status: "active".to_string(),
-        reason,
-        tenant_id: tenant_id.clone(),
-        created_at: chrono::Utc::now().to_rfc3339(),
+    let (src, dst) = (e["src_ip"].as_str().unwrap_or(""), e["dst_ip"].as_str().unwrap_or(""));
+    let ends = match crate::soar::respond::ends(src, port(e, "src_port"), dst, port(e, "dst_port")) {
+        Ok(x) => x,
+        Err(m) => return response_error(format!("Not cut: {m}")),
     };
-
-    match state.ch_storage.insert_active_block(&block).await {
-        Ok(_)  => Json(json!({"status":"success","id":block_id,"rst_injected":rst_ok})),
-        Err(e) => Json(json!({"status":"error","message":e.to_string()})),
+    if let Err(e) = sensor_allowed(&claims, "manual_cut_connection", ends.0).await {
+        return response_error(e);
+    }
+    match crate::soar::respond::cut_connection(ends.0, ends.1, ends.2, ends.3).await {
+        Ok(m) => Json(json!({"status":"success","message":m})),
+        Err(e) => response_error(format!("Not cut: {e}")),
     }
 }
 
@@ -10976,100 +10917,30 @@ pub async fn list_isolations(
 #[derive(serde::Deserialize)]
 #[cfg(feature = "soar")]
 pub struct IsolateBody {
-    pub target_ip:       String,
-    pub gateway_ip:      Option<String>,
-    pub enforcement:     Option<String>,   // arp / unifi / cisco / aruba / snmp / aws_sg / azure_nsg / gcp_vpc
-    pub quarantine_vlan: Option<u16>,
-    pub reason:          Option<String>,
+    pub target_ip:  String,
+    pub gateway_ip: Option<String>,
+    pub reason:     Option<String>,
 }
 
+/// `POST /api/isolate`: the sensor takes a device off the network (ARP). Switches, clouds and our
+/// agent isolate through siem-api.
 #[cfg(feature = "soar")]
 pub async fn isolate_device_handler(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Json(body): Json<IsolateBody>,
 ) -> Json<Value> {
-    let claims = match extract_claims(&headers) {
-        Some(c) => c,
-        None    => return Json(json!({"status":"error","message":"Unauthorized"})),
-    };
-    let tenant_id   = claims.tenant_id.clone();
-    let enforcement = body.enforcement.as_deref().unwrap_or("arp");
-    let gateway_ip_owned;
-    let gateway_ip = match body.gateway_ip.as_deref().filter(|s| !s.is_empty()) {
-        Some(gw) => gw,
-        None => {
-            // Let the agent auto-detect the gateway from its own routing table
-            gateway_ip_owned = String::new();
-            &gateway_ip_owned
-        }
-    };
-    let reason      = body.reason.clone().unwrap_or_else(|| format!("Isolated by {}", claims.sub));
-    let q_vlan      = body.quarantine_vlan.unwrap_or(999);
-    let agent_url   = std::env::var("NDR_AGENT_URL")
-        .unwrap_or_else(|_| "http://host.docker.internal:3001".to_string());
-
-    let (method, enforcement_detail) = match enforcement {
-        "arp" => {
-            // Call ndr-agent ARP isolation
-            let payload = json!({"target_ip": body.target_ip, "gateway_ip": gateway_ip});
-            let resp = add_agent_auth(state.http_client
-                .post(format!("{}/agent/isolate", agent_url))
-                .json(&payload)
-                .timeout(std::time::Duration::from_secs(10)))
-                .send().await;
-            let detail = match resp {
-                Ok(r)  => r.json::<serde_json::Value>().await.unwrap_or_default().to_string(),
-                Err(e) => json!({"error": e.to_string()}).to_string(),
-            };
-            ("arp".to_string(), detail)
-        }
-        sw @ ("unifi" | "cisco" | "aruba" | "snmp") => {
-            let integrations = state.ch_storage.get_integrations_by_tenant(&tenant_id).await.unwrap_or_default();
-            if let Some(cfg) = integrations.iter().find(|i| i["type"].as_str() == Some(sw) && i["enabled"] == json!(true)) {
-                // Capture original VLAN before quarantine so restore works correctly
-                let original_vlan = crate::soar::switch::get_current_vlan(sw, &cfg["config"]).await.unwrap_or(1);
-                let res = crate::soar::switch::quarantine_device(sw, &cfg["config"], &body.target_ip, q_vlan).await;
-                // Merge original_vlan into the enforcement_detail JSON
-                let mut detail: serde_json::Value = serde_json::from_str(&res.detail).unwrap_or(json!({}));
-                detail["original_vlan"] = json!(original_vlan);
-                ("switch_vlan".to_string(), detail.to_string())
-            } else {
-                return Json(json!({"status":"error","message":format!("{sw} integration not configured")}));
-            }
-        }
-        cloud @ ("aws_sg" | "azure_nsg" | "gcp_vpc") => {
-            let integrations = state.ch_storage.get_integrations_by_tenant(&tenant_id).await.unwrap_or_default();
-            if let Some(cfg) = integrations.iter().find(|i| i["type"].as_str() == Some(cloud) && i["enabled"] == json!(true)) {
-                let res = crate::soar::firewall::push_cloud_deny(cloud, &cfg["config"], &body.target_ip).await;
-                ("cloud_firewall".to_string(), res.rule_id)
-            } else {
-                return Json(json!({"status":"error","message":format!("{cloud} integration not configured")}));
-            }
-        }
-        _ => return Json(json!({"status":"error","message":"unsupported enforcement type"})),
-    };
-
-    let iso_id = uuid::Uuid::new_v4().to_string();
-    let iso = crate::soar::DeviceIsolation {
-        id: iso_id.clone(),
-        tenant_id,
-        target_ip: body.target_ip.clone(),
-        gateway_ip: gateway_ip.to_string(),
-        method,
-        enforcement: enforcement.to_string(),
-        enforcement_detail,
-        triggered_by: "manual".to_string(),
-        sensor_id: String::new(),
-        reason,
-        status: "active".to_string(),
-        created_at: chrono::Utc::now().to_rfc3339(),
-        updated_at: chrono::Utc::now().to_rfc3339(),
-    };
-
-    match state.ch_storage.insert_isolation(&iso).await {
-        Ok(_)  => Json(json!({"status":"ok","id":iso_id,"target_ip":body.target_ip})),
-        Err(e) => Json(json!({"status":"error","message":e.to_string()})),
+    let Some(claims) = extract_claims(&headers) else { return response_error("Unauthorized") };
+    let ip = body.target_ip.trim();
+    if let Err(e) = sensor_allowed(&claims, "manual_isolate", ip).await {
+        return response_error(e);
+    }
+    let reason = body.reason.filter(|r| !r.trim().is_empty()).unwrap_or_else(|| format!("Isolated by {}", claims.sub));
+    // an empty gateway: the sensor reads it from its own routing table
+    let gateway = body.gateway_ip.as_deref().unwrap_or("").trim();
+    match crate::soar::respond::sensor_isolate(&state.ch_storage, &claims.tenant_id, ip, gateway, &claims.sub, &reason).await {
+        Ok(id) => Json(json!({"status":"ok","id":id,"target_ip":ip})),
+        Err(e) => response_error(format!("Not isolated: {e}")),
     }
 }
 
@@ -11079,54 +10950,46 @@ pub struct UnisolateBody {
     pub id: String,
 }
 
+/// Lifts an isolation, then marks it restored (older ones used this engine's switch and cloud calls).
 #[cfg(feature = "soar")]
 pub async fn unisolate_device_handler(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Json(body): Json<UnisolateBody>,
 ) -> Json<Value> {
-    let claims = match extract_claims(&headers) {
-        Some(c) => c,
-        None    => return Json(json!({"status":"error","message":"Unauthorized"})),
+    let Some(claims) = extract_claims(&headers) else { return response_error("Unauthorized") };
+    let iso = match state.ch_storage.list_isolations(&claims.tenant_id).await {
+        Ok(all) => all.into_iter().find(|i| i.id == body.id),
+        Err(e) => return response_error(e),
     };
-    let tenant_id = if claims.role == "superadmin" { "superadmin".to_string() } else { claims.tenant_id.clone() };
-    let agent_url = std::env::var("NDR_AGENT_URL")
-        .unwrap_or_else(|_| "http://host.docker.internal:3001".to_string());
-
-    let iso = match state.ch_storage.restore_isolation(&body.id, &tenant_id).await {
-        Ok(Some(i)) => i,
-        Ok(None)    => return Json(json!({"status":"error","message":"Isolation not found"})),
-        Err(e)      => return Json(json!({"status":"error","message":e.to_string()})),
-    };
-
-    // Call the appropriate unisolation method based on enforcement type
-    match iso.enforcement.as_str() {
-        "arp" => {
-            let _ = add_agent_auth(state.http_client
-                .post(format!("{}/agent/unisolate", agent_url))
-                .json(&json!({"target_ip": iso.target_ip}))
-                .timeout(std::time::Duration::from_secs(10)))
-                .send().await;
-        }
-        sw @ ("unifi" | "cisco" | "aruba" | "snmp") => {
-            let integrations = state.ch_storage.get_integrations_by_tenant(&iso.tenant_id).await.unwrap_or_default();
-            if let Some(cfg) = integrations.iter().find(|i| i["type"].as_str() == Some(sw) && i["enabled"] == json!(true)) {
-                let original_vlan = serde_json::from_str::<serde_json::Value>(&iso.enforcement_detail)
-                    .ok().and_then(|v| v["original_vlan"].as_u64()).unwrap_or(1) as u16;
-                let _ = crate::soar::switch::restore_device(sw, &cfg["config"], &iso.target_ip, original_vlan).await;
+    let Some(iso) = iso else { return response_error("Isolation not found") };
+    let kind = iso.enforcement.as_str();
+    let lifted = if kind == "arp" {
+        crate::soar::respond::sensor_release(&iso.target_ip).await
+    } else {
+        let integrations = state.ch_storage.get_integrations_by_tenant(&iso.tenant_id).await.unwrap_or_default();
+        match integrations.iter().find(|i| i["type"].as_str() == Some(kind) && i["enabled"] == json!(true)) {
+            None => Err(format!("the {kind} integration is no longer enabled")),
+            Some(cfg) => {
+                let ok = if matches!(kind, "aws_sg" | "azure_nsg" | "gcp_vpc") {
+                    crate::soar::firewall::revoke_cloud_deny(kind, &cfg["config"], &iso.target_ip, &iso.enforcement_detail).await
+                } else {
+                    let vlan = serde_json::from_str::<Value>(&iso.enforcement_detail).ok().and_then(|v| v["original_vlan"].as_u64()).unwrap_or(1) as u16;
+                    crate::soar::switch::restore_device(kind, &cfg["config"], &iso.target_ip, vlan).await
+                };
+                if ok { Ok(()) } else { Err(format!("{kind} did not confirm it")) }
             }
         }
-        cloud @ ("aws_sg" | "azure_nsg" | "gcp_vpc") => {
-            let integrations = state.ch_storage.get_integrations_by_tenant(&iso.tenant_id).await.unwrap_or_default();
-            if let Some(cfg) = integrations.iter().find(|i| i["type"].as_str() == Some(cloud) && i["enabled"] == json!(true)) {
-                let _ = crate::soar::firewall::revoke_cloud_deny(cloud, &cfg["config"], &iso.target_ip, &iso.enforcement_detail).await;
-            }
-        }
-        _ => {}
+    };
+    if let Err(e) = lifted {
+        return response_error(format!("Still isolated: {e}"));
     }
-
-    Json(json!({"status":"success","message":format!("Isolation {} restored", body.id)}))
+    match state.ch_storage.mark_isolation_restored(&iso).await {
+        Ok(()) => Json(json!({"status":"success","message":format!("{} is back on the network", iso.target_ip)})),
+        Err(e) => response_error(e),
+    }
 }
+
 // ── DoH Providers ─────────────────────────────────────────────────────────
 
 pub async fn list_doh_providers(

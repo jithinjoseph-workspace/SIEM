@@ -1,6 +1,6 @@
 # Modules, combinations, roles and blocking
 
-Status: steps 1 to 4 of the build order are built (2026-12-14), the rest is plan.
+Status: steps 1 to 5 of the build order are built (2026-12-14), the rest is plan.
 
 Goal: a client sees and can do only what its licence has, in the console and on the server. Every
 module can be sold alone or in any combination.
@@ -46,12 +46,12 @@ also `soar`, it holds the approval policy); Agent Deployment, Endpoint Policies 
 
 | Where the block happens | Tool | Needs | Today |
 |---|---|---|---|
-| On the PC | block an IP, isolate the PC, kill a process, quarantine a file | `edr` | Works from Active Response and the agent page. Isolate, kill and quarantine: Windows only |
-| On the network, by our sensor | reset the connection (TCP RST), cut a device off (ARP) | `ndr` | Reset runs from playbooks. **The console's own buttons fail**: they call the SIEM server, which refuses `rst` and `arp` |
+| On the PC | block an IP, isolate the PC, kill a process, quarantine a file | `edr` | Works from Active Response and the agent page; counts when the agent confirms it. Isolate, kill and quarantine: Windows only |
+| On the network, by our sensor | reset the connection (TCP RST), cut a device off (ARP) | `ndr` | Works from the alert page and playbooks, with the sensor beside the server. A reset ends one connection once; it is not a lasting block |
 | Customer's firewall or cloud | pfSense, FortiGate, PAN-OS, OPNsense, REST; AWS, Azure, GCP | `soar` + (`ndr`, `siem` or `edr`) | Works |
-| Customer's switch or NAC | quarantine VLAN, shut the port; Cisco ISE, ClearPass | `soar` + `ndr` | Works, offered to everyone |
+| Customer's switch or NAC | quarantine VLAN, shut the port; Cisco ISE, ClearPass | `soar` + `ndr` | Works |
 | User account and mail | disable the user, sign out (Entra ID, AD); quarantine an e-mail (Microsoft 365) | `soar` + (`siem` or `ueba`) | Works for SIEM alerts |
-| Customer's other EDR | Defender, CrowdStrike, SentinelOne | `soar` + `edr` | Works, offered to everyone |
+| Customer's other EDR | Defender, CrowdStrike, SentinelOne | `soar` + `edr` | Works |
 
 **SIEM alone cannot block.** It has no program on the PCs. A collector only collects: its responses
 are switched off by `apply_modules` in the agent. With SOAR, SIEM blocks at the customer's firewall or
@@ -114,7 +114,7 @@ runs the platform.
 
 ## What is wrong today
 
-Points 1, 2 and 8 are fixed in step 1, and the licence part of 3.
+Points 1, 2 and 8 are fixed in step 1, and the licence part of 3; the rest of 3, 4 and 5 in step 5.
 
 1. **SOAR licence not checked on automatic work.** The SIEM server runs playbooks for a client without
    `soar` (`soar.rs` `run_playbooks`). The NDR engine does check.
@@ -125,7 +125,7 @@ Points 1, 2 and 8 are fixed in step 1, and the licence part of 3.
    command is sent.
 4. **NDR's sensor block and isolate buttons do not work** from the console (see the table above).
 5. **NDR playbooks have no approval step**; the SIEM's have one.
-6. **The SOAR page shows all 30 integrations and every action** to every client.
+6. **The SOAR page shows all 30 integrations and every action** to every client. Fixed in step 4.
 7. **SOAR and TIP have no menu of their own**; EDR + SOAR shows no SOAR. Fixed in step 3.
 8. **Threat feed API** answers without `threat_intel`; **UEBA API** answers with any of NDR, SIEM, EDR
    and needs no page permission. Fixed in steps 1 and 2.
@@ -144,7 +144,7 @@ Each step is tested and usable alone.
 | 2. UEBA module | `ueba` in `modules.rs`; existing clients with SIEM or NDR get it once, as EDR did (`edr_module_migration`); licences issued before keep it; licence form; log intake for UEBA. Built | `modules.rs`, auth-service `db.rs`, `ueba.rs`, `log_intake.rs`, `syslog.rs`, `tenancy.rs`, tenants page |
 | 3. One page list | One file in the console names every page with its module, permission and menu place; menu, route check and user form read it; six menus. Built | `pages.ts`, `pages.spec.ts`, `app.routes.ts`, `sidebar.ts`, `auth.ts`, `auth-guard.ts`, `navbar.ts`, `tenant-permissions.ts`, both layouts |
 | 4. SOAR by module | Integrations, actions and conditions name their module; the page hides the others and the server refuses them, also in playbooks saved before. Built | `soar/needs.rs`, `soar.rs`, `response.rs`, `soar_identity.rs`, NDR `soar/mod.rs` and `api/mod.rs`, `soar.ts`, `integrations.ts` |
-| 5. NDR response | Sensor buttons go to the NDR engine; approval for NDR playbooks; "isolate the host" for network detections (today only for log and PC alerts); a block on an agent counts only when the agent confirms it | NDR `soar/mod.rs`, `api.ts`, `soar.ts`, `alerts.ts` |
+| 5. NDR response | Sensor buttons go to the NDR engine; approval for NDR playbooks; "isolate the host" for network detections (today only for log and PC alerts); a block on an agent counts only when the agent confirms it. Built | `soar/handoff.rs`, `ndr_link.rs`, `agent_confirm.rs`, `response.rs`, `decisions.rs`, NDR `soar/respond.rs` and `api/mod.rs`, `api.ts`, `soar.ts`, `alerts.ts` |
 | 6. Roles | Full / Work / View, refused on the server too; new defaults; super admin form | `tenancy.rs`, auth-service, both users pages |
 | 7. Empty list means nothing | Fill the list of every client first | `modules.rs`, migration |
 
@@ -165,8 +165,7 @@ lifted at their time as today.
   matches nothing, and the feed addresses refuse.
 - `/api/v1/soar` and `/api/xdr` had no module or permission; UEBA, AD, feeds and assets had no permission.
 - The NDR engine checks `soar` and `threat_intel` with their page permissions. Its block and isolate
-  addresses need `soar` for now (the console does not call them yet); step 5 opens the sensor's own part
-  to `ndr` alone, as in the table above.
+  addresses needed `soar` until step 5, which opened the sensor's own part to `ndr` alone.
 - Asset Coverage is in the EDR menu only.
 
 Left for later steps: many SIEM read addresses (alerts, events, posture, groups) check the module but not
@@ -220,3 +219,27 @@ the page permission (step 6).
 - The NDR engine checks SOAR for every playbook and notification. One of its two paths did not.
 
 Not built, still plan: the conditions "ports" (NDR) and "user risk" (UEBA).
+
+## Step 5, what was built
+
+- **Who does what.** The NDR engine uses the sensor, the SIEM server everything else: guardrails, approval
+  records, firewalls, clouds, switches, PC agents. The approval records are one chain with one writer, so
+  the engine must not write them. The two servers ask each other through Valkey (`soar/handoff.rs`), which
+  both already use. A question nobody takes in 10 seconds is withdrawn; no answer means nothing is done.
+- **NDR playbooks pass the guardrails** before they block, isolate or contain: protected addresses are
+  refused, limits per hour and weak evidence wait for an admin on the same approval list as SIEM actions.
+  The risk score (0 to 100) is read as an alert level (0 to 15). An approved action runs in the engine.
+- **Isolate for network detections.** The target is the internal address of the detection. Order: switch,
+  cloud, our agent on that PC, then the sensor.
+- **Cut connection** on the NDR alert page needs `ndr` only. It resets one TCP connection and is not listed
+  as a block, because the device can connect again. Blocking an address for hours is done at the firewall or
+  cloud and needs `soar`.
+- **Blocks and Isolations** show the lists of both servers and say when one did not answer. Lifting goes to
+  the server that holds the item, and the record changes only after the lift worked.
+- **A block or isolation on a PC** is "sent" until the agent's own response log confirms it, then active or
+  failed. No answer in about a day: "not confirmed". A firewall block is active at once.
+- Removed: the example records on Active Response, and the "active" record for a PC that has no agent.
+- The sensor refuses to isolate the gateway, itself, or a device outside its own network.
+
+Limits: only the sensor beside the server (`NDR_AGENT_URL`) can cut or isolate; remote sensors cannot yet. A
+sensor that restarts forgets its ARP isolations, while the record stays until it is restored.

@@ -7445,27 +7445,6 @@ pub async fn get_ioc_hits(
     // ── Active Blocks ─────────────────────────────────────────────────────────
 
 #[cfg(feature = "soar")]
-    pub async fn insert_active_block(&self, b: &crate::soar::ActiveBlock) -> anyhow::Result<()> {
-        let q = format!(
-            "INSERT INTO ndr.active_blocks \
-             (id, src_ip, src_port, dst_ip, dst_port, community_id, triggered_by, \
-              sensor_id, firewall_type, firewall_rule_id, rst_injected, duration_hours, \
-              expires_at, status, reason, tenant_id) \
-             VALUES ('{}','{}',{},'{}'  ,{} ,'{}','{}','{}','{}','{}',{},{},\
-                     toDateTime('{}'),'{}','{}','{}')",
-            sql_escape(&b.id), sql_escape(&b.src_ip), b.src_port,
-            sql_escape(&b.dst_ip), b.dst_port,
-            sql_escape(&b.community_id), sql_escape(&b.triggered_by),
-            sql_escape(&b.sensor_id), sql_escape(&b.firewall_type),
-            sql_escape(&b.firewall_rule_id), b.rst_injected, b.duration_hours,
-            sql_escape(&b.expires_at), sql_escape(&b.status),
-            sql_escape(&b.reason), sql_escape(&b.tenant_id),
-        );
-        self.client.query(&q).execute().await?;
-        Ok(())
-    }
-
-#[cfg(feature = "soar")]
     pub async fn list_active_blocks(&self, tenant_id: &str) -> anyhow::Result<Vec<crate::soar::ActiveBlock>> {
         let where_clause = if tenant_id == "superadmin" {
             "1=1".to_string()
@@ -7503,22 +7482,14 @@ pub async fn get_ioc_hits(
     }
 
 #[cfg(feature = "soar")]
-    pub async fn revoke_active_block(&self, id: &str, tenant_id: &str) -> anyhow::Result<Option<crate::soar::ActiveBlock>> {
-        // Fetch the block first (need firewall_rule_id, firewall_type, src_ip for cleanup)
-        let blocks = self.list_active_blocks(tenant_id).await?;
-        let block  = blocks.into_iter().find(|b| b.id == id).map(|b| b.clone());
-
-        let where_clause = if tenant_id == "superadmin" {
-            format!("id = '{}'", sql_escape(id))
-        } else {
-            format!("id = '{}' AND tenant_id = '{}'", sql_escape(id), sql_escape(tenant_id))
-        };
-        let q = format!(
-            "ALTER TABLE ndr.active_blocks UPDATE status = 'revoked' WHERE {} SETTINGS mutations_sync=1",
-            where_clause
-        );
-        self.client.query(&q).execute().await?;
-        Ok(block)
+    pub async fn mark_block_revoked(&self, id: &str, tenant_id: &str) -> anyhow::Result<()> {
+        self.client
+            .query("ALTER TABLE ndr.active_blocks UPDATE status = 'revoked' WHERE id = ? AND tenant_id = ? SETTINGS mutations_sync=1")
+            .bind(id)
+            .bind(tenant_id)
+            .execute()
+            .await?;
+        Ok(())
     }
 
     // ── Device isolations ──────────────────────────────────────────────────
@@ -7774,27 +7745,22 @@ pub async fn get_ioc_hits(
     }
 
 #[cfg(feature = "soar")]
-    pub async fn restore_isolation(&self, id: &str, tenant_id: &str) -> anyhow::Result<Option<crate::soar::DeviceIsolation>> {
-        let isolations = self.list_isolations(tenant_id).await?;
-        let iso = isolations.into_iter().find(|i| i.id == id);
-
-        if let Some(ref i) = iso {
-            // INSERT a new row with status='restored' — ReplacingMergeTree(updated_at)
-            // picks this up immediately under FINAL, no async mutation needed.
-            let q = format!(
-                "INSERT INTO ndr.device_isolations \
-                 (id, tenant_id, target_ip, gateway_ip, method, enforcement, \
-                  enforcement_detail, triggered_by, sensor_id, reason, status, updated_at) \
-                 VALUES ('{}','{}','{}','{}','{}','{}','{}','{}','{}','{}','restored', now())",
-                sql_escape(&i.id), sql_escape(&i.tenant_id),
-                sql_escape(&i.target_ip), sql_escape(&i.gateway_ip),
-                sql_escape(&i.method), sql_escape(&i.enforcement),
-                sql_escape(&i.enforcement_detail), sql_escape(&i.triggered_by),
-                sql_escape(&i.sensor_id), sql_escape(&i.reason),
-            );
-            self.client.query(&q).execute().await?;
-        }
-        Ok(iso)
+    pub async fn mark_isolation_restored(&self, i: &crate::soar::DeviceIsolation) -> anyhow::Result<()> {
+        // INSERT a new row with status='restored' — ReplacingMergeTree(updated_at)
+        // picks this up immediately under FINAL, no async mutation needed.
+        let q = format!(
+            "INSERT INTO ndr.device_isolations \
+             (id, tenant_id, target_ip, gateway_ip, method, enforcement, \
+              enforcement_detail, triggered_by, sensor_id, reason, status, updated_at) \
+             VALUES ('{}','{}','{}','{}','{}','{}','{}','{}','{}','{}','restored', now())",
+            sql_escape(&i.id), sql_escape(&i.tenant_id),
+            sql_escape(&i.target_ip), sql_escape(&i.gateway_ip),
+            sql_escape(&i.method), sql_escape(&i.enforcement),
+            sql_escape(&i.enforcement_detail), sql_escape(&i.triggered_by),
+            sql_escape(&i.sensor_id), sql_escape(&i.reason),
+        );
+        self.client.query(&q).execute().await?;
+        Ok(())
     }
 
     // ── DoH Providers ────────────────────────────────────────────────────────
@@ -8443,7 +8409,7 @@ fn cidr_host_count(cidr: &str) -> usize {
 // ── SoarStore — bridge between provigil-common SOAR execution and ndr-engine storage ──
 
 #[cfg(feature = "soar")]
-use provigil_common::soar::{SoarStore, ActiveBlock, SoarPlaybookRun};
+use provigil_common::soar::{SoarContext, SoarNativePlaybook, SoarPlaybookRun, SoarStore};
 
 #[cfg(feature = "soar")]
 #[async_trait::async_trait]
@@ -8501,8 +8467,12 @@ impl SoarStore for ClickhouseStorage {
         self.get_events_by_community_id(community_id, tenant_id, &[]).await.unwrap_or_default()
     }
 
-    async fn soar_insert_block(&self, block: &ActiveBlock) -> anyhow::Result<()> {
-        self.insert_active_block(block).await
+    async fn soar_gate_step(&self, step: &SoarNativePlaybook, ctx: &SoarContext) -> Result<(), (String, String)> {
+        crate::soar::respond::gate(step, ctx).await
+    }
+
+    async fn soar_product_action(&self, pb: &SoarNativePlaybook, config: &serde_json::Value, ctx: &SoarContext) -> Option<(bool, String)> {
+        crate::soar::respond::run(self, pb, config, ctx).await
     }
 
     async fn soar_insert_run(&self, run: &SoarPlaybookRun) -> anyhow::Result<()> {

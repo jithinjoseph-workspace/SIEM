@@ -556,6 +556,9 @@ async fn main() {
         retro_scans: Arc::new(dashmap::DashMap::new()),
     };
 
+    #[cfg(feature = "soar")]
+    soar::respond::spawn(state.clone());
+
     // ── License tenant provisioning ───────────────────────────────────────
     // If an RS256-verified license is present, ensure the tenant row exists
     // in ClickHouse so the super admin sees it in the UI immediately.

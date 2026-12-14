@@ -83,6 +83,9 @@ pub mod soar;
 pub mod soar_integrations;
 mod soar_identity;
 mod xdr_engine;
+// responses: the NDR engine's questions, and the agents' confirmations
+mod ndr_link;
+mod agent_confirm;
 mod node_tls;
 pub mod tenant_reports;
 // Active Directory connector and AD security report (specs/ad-connector.md)
@@ -393,28 +396,7 @@ async fn main() {
         });
     }
 
-    let active_responses = Arc::new(RwLock::new(vec![
-        ActiveResponseRecord {
-            id: "ar-001".to_string(),
-            command: "firewall-drop".to_string(),
-            target_ip: "198.51.100.42".to_string(),
-            agent_id: "001".to_string(),
-            reason: "Rule 5710: Multiple SSH authentication failures detected".to_string(),
-            triggered_at: Utc::now() - chrono::Duration::minutes(5),
-            duration_seconds: 600,
-            status: "Active".to_string(),
-        },
-        ActiveResponseRecord {
-            id: "ar-002".to_string(),
-            command: "host-deny".to_string(),
-            target_ip: "203.0.113.88".to_string(),
-            agent_id: "001".to_string(),
-            reason: "Rule 31101: Web vulnerability directory traversal probe".to_string(),
-            triggered_at: Utc::now() - chrono::Duration::minutes(45),
-            duration_seconds: 1800,
-            status: "Expired".to_string(),
-        },
-    ]));
+    let active_responses = Arc::new(RwLock::new(Vec::new()));
 
     let auth_keystore = Arc::new(RwLock::new(siem_crypto::keys::KeyStore::new()));
     let risk_fabric = Arc::new(siem_risk_fabric::RiskFabricEngine::new(data_file_path("risk_fabric_config.json")));
@@ -609,6 +591,7 @@ async fn main() {
     platform::mark_start();
     sigma::spawn(state.clone());
     response::spawn(state.clone());
+    ndr_link::spawn(state.clone());
     // ClickHouse can restart (and its Keeper start over) while siem-api keeps running
     {
         let db = state.db.clone();
@@ -894,7 +877,7 @@ async fn main() {
                 reason: format!("Intent Preemptive Countermeasure: {}", action_type),
                 triggered_at: chrono::Utc::now(),
                 duration_seconds: 3600,
-                status: "Active (Dispatched to Host)".to_string(),
+                status: agent_confirm::SENT.to_string(),
             };
             ar_state.active_responses.write().unwrap().insert(0, rec.clone());
 
@@ -3855,7 +3838,7 @@ async fn provigil_agent_action(
             let duration = payload.get("duration_seconds").and_then(|v| v.as_u64()).unwrap_or(3600);
             let method = payload.get("method").and_then(|v| v.as_str());
             let tenant = tenancy::tenant_of(&state.agent_tenants.read().unwrap(), agent_id);
-            if let Err(m) = decisions::gate_manual(state, ctx, &tenant, "manual_block", &target, serde_json::json!({ "agent_id": agent_id, "ip": target, "seconds": duration })).await {
+            if let Err(m) = decisions::gate_manual(state, &ctx.username, &tenant, "manual_block", &target, serde_json::json!({ "agent_id": agent_id, "ip": target, "seconds": duration })).await {
                 return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "status": "error", "message": m }))).into_response();
             }
             return block_on_agent(state, ctx, agent_id, &target, duration, "Manual SOC operator block", method).await;
@@ -3922,7 +3905,7 @@ async fn edr_agent_action(
     let gate = |name: &'static str, params: serde_json::Value| {
         let ip = ip.clone();
         let tenant = tenant.clone();
-        async move { decisions::gate_manual(state, ctx, &tenant, name, &ip, params).await }
+        async move { decisions::gate_manual(state, &ctx.username, &tenant, name, &ip, params).await }
     };
     let r: Result<String, String> = match action {
         "kill_process" => {
@@ -4090,7 +4073,7 @@ async fn block_on_agent(
                 reason: reason.to_string(),
                 triggered_at: Utc::now(),
                 duration_seconds: timeout,
-                status: "Active".to_string(),
+                status: agent_confirm::SENT.to_string(),
             };
             state
                 .active_responses
@@ -4102,7 +4085,7 @@ async fn block_on_agent(
                 "ProVigil agent {agent_id}: block {ip} for {timeout}s by {}",
                 ctx.username
             );
-            let m = format!("{ip} blocked on the agent for {timeout} s");
+            let m = format!("Block of {ip} sent to the agent for {timeout} s; it shows as Active when the agent confirms it");
             (
                 StatusCode::CREATED,
                 Json(serde_json::json!({ "status": "success", "message": m, "record": rec })),
@@ -5887,7 +5870,7 @@ async fn post_active_response_block(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "status": "error", "message": "A valid IP address is required" }))).into_response();
     }
     let tenant = tenancy::tenant_of(&state.agent_tenants.read().unwrap(), &agent_id);
-    if let Err(m) = decisions::gate_manual(&state, &ctx, &tenant, "manual_block", &req.ip, serde_json::json!({ "agent_id": agent_id, "ip": req.ip, "seconds": req.duration_seconds.unwrap_or(3600) })).await {
+    if let Err(m) = decisions::gate_manual(&state, &ctx.username, &tenant, "manual_block", &req.ip, serde_json::json!({ "agent_id": agent_id, "ip": req.ip, "seconds": req.duration_seconds.unwrap_or(3600) })).await {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "status": "error", "message": m }))).into_response();
     }
     if provigil_manager::is_provigil_agent(&agent_id).await {
@@ -5906,29 +5889,8 @@ async fn post_active_response_block(
         )
         .await;
     }
-    let rec = ActiveResponseRecord {
-        id: format!("ar-{}", uuid::Uuid::new_v4().to_string()[..8].to_string()),
-        command: req.command.unwrap_or_else(|| "firewall-drop".to_string()),
-        target_ip: req.ip.clone(),
-        agent_id,
-        reason: req
-            .reason
-            .unwrap_or_else(|| "Manual SOC operator block".to_string()),
-        triggered_at: Utc::now(),
-        duration_seconds: req.duration_seconds.unwrap_or(3600),
-        status: "Active".to_string(),
-    };
-    state
-        .active_responses
-        .write()
-        .unwrap()
-        .insert(0, rec.clone());
-    persist::save_active_response(&state, &rec).await;
-    (
-        StatusCode::CREATED,
-        Json(serde_json::json!({ "status": "success", "record": rec })),
-    )
-        .into_response()
+    // no ProVigil agent: nothing can block there
+    (StatusCode::CONFLICT, Json(serde_json::json!({ "status": "error", "message": "This computer has no ProVigil agent that can block; nothing was done" }))).into_response()
 }
 
 async fn post_active_response_unblock(

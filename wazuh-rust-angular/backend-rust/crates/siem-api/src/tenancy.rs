@@ -613,21 +613,20 @@ fn required_module(path: &str) -> Option<&'static str> {
         "/api/v1/syslog", "/api/v1/vulnerabilities", "/api/v1/redswarm", "/api/v1/risk-fabric", "/api/v1/intent",
         "/api/v1/deception", "/api/siem", "/api/sources",
     ];
-    const SIEM_MORE: [&str; 9] = ["/api/v1/assets", "/api/v1/ad", "/api/v1/ueba", "/api/v1/reports", "/api/v1/stats", "/api/v1/tenant", "/api/v1/xdr", "/api/rules", "/syscheck"];
+    const SIEM_MORE: [&str; 4] = ["/api/v1/stats", "/api/v1/tenant", "/api/rules", "/syscheck"];
     // the case figures come from the SOAR cases (NDR's and SIEM's), not from SIEM data
-    if ["/api/soar", "/api/blocks", "/api/isolate", "/api/unisolate", "/api/isolations", "/api/v1/siem/incidents/metrics"].iter().any(|x| under(x)) {
+    if ["/api/soar", "/api/v1/soar", "/api/blocks", "/api/isolate", "/api/unisolate", "/api/isolations", "/api/v1/siem/incidents/metrics"].iter().any(|x| under(x)) {
         return Some(SOAR);
     }
-    if ["/api/threat-intel", "/api/v1/threat-intel", "/api/v1/swarm"].iter().any(|x| under(x)) {
+    if ["/api/threat-intel", "/api/v1/threat-intel", "/api/v1/siem/intel", "/api/v1/swarm"].iter().any(|x| under(x)) {
         return Some(THREAT_INTEL);
     }
     if ["/api/v1/ai", "/api/aria"].iter().any(|x| under(x)) {
         return Some(AI);
     }
-    // what an NDR licence also needs (agentless logs, UEBA and AD, threat feeds, assets, reports)
-    const SHARED: [&str; 14] = [
-        "/api/v1/ad", "/api/v1/ueba", "/api/v1/siem/intel", "/api/v1/siem/history-import", "/api/v1/assets",
-        "/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/imported", "/api/v1/vulnerabilities/passive",
+    // what an NDR licence also needs (agentless logs, UEBA and AD, reports)
+    const SHARED: [&str; 9] = [
+        "/api/v1/ad", "/api/v1/ueba", "/api/v1/siem/history-import",
         "/api/siem/connectors", "/api/siem/ingest-keys", "/api/siem/sources", "/api/sources", "/api/v1/syslog", "/api/v1/reports",
     ];
     if SHARED.iter().any(|x| under(x)) {
@@ -643,11 +642,13 @@ fn required_module(path: &str) -> Option<&'static str> {
         return Some(if edr_part { provigil_common::modules::EDR } else { "siem|edr" });
     }
     // XDR incidents correlate host alerts (SIEM or EDR) with network detections
-    if under("/api/v1/xdr") {
+    if under("/api/v1/xdr") || under("/api/xdr") {
         return Some("siem|edr");
     }
-    // the rest of EDR: responses, configuration checks, FIM, vulnerabilities, endpoint policies
-    const EDR_PREFIXES: [&str; 11] = [
+    // the rest of EDR: responses, configuration checks, FIM, vulnerabilities, endpoint policies,
+    // asset coverage (owner, 2026-12-14: EDR only)
+    const EDR_PREFIXES: [&str; 12] = [
+        "/api/v1/assets",
         "/api/v1/agent", "/api/v1/active-response", "/api/v1/compliance", "/api/v1/edr", "/api/v1/endpoint-policies", "/api/v1/fim",
         "/api/v1/syscheck", "/syscheck", "/api/v1/vulnerabilities", "/api/v1/risk-fabric", "/api/v1/intent",
     ];
@@ -674,10 +675,15 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
     if starts("/api/v1/executive") || starts("/api/v1/audit") {
         Some("executive")
     // pages an NDR client uses too take the NDR permission as well
-    } else if starts("/api/v1/siem/intel") {
+    } else if starts("/api/v1/siem/intel") || starts("/api/threat-intel") || starts("/api/v1/threat-intel") {
         Some("siem-alerts|intel")
+    } else if starts("/api/v1/ueba") || starts("/api/v1/ad") {
+        Some("siem-alerts|alerts")
+    } else if starts("/api/v1/assets") {
+        Some("siem-agents")
     } else if ["/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/imported", "/api/v1/vulnerabilities/passive"].iter().any(|x| starts(x)) {
-        Some("siem-vulnerabilities|assets")
+        // the Asset Coverage page shows and imports them
+        Some("siem-vulnerabilities|siem-agents")
     } else if starts("/api/v1/vulnerabilities")
         || agent_sub("vulnerabilities")
         || agent_sub("syscollector/packages")
@@ -702,6 +708,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
     } else if starts("/api/siem/sources") || starts("/api/sources") {
         Some("siem-sources")
     } else if starts("/api/soar")
+        || starts("/api/v1/soar")
         || starts("/api/blocks")
         || starts("/api/isolate")
         || starts("/api/isolations")
@@ -726,11 +733,11 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
     } else if agent_sub("process-tree") {
         // investigating an alert
         Some("siem-alerts")
-    } else if starts("/api/v1/siem/predictions") {
+    } else if starts("/api/v1/siem/predictions") || starts("/api/v1/redswarm") {
         Some("siem-mitre")
     } else if starts("/api/v1/siem/retrospective") {
         Some("siem-rules")
-    } else if starts("/api/v1/xdr") {
+    } else if starts("/api/v1/xdr") || starts("/api/xdr") {
         // XDR incidents: network and host alerts, open to NDR and SIEM analysts
         Some("alerts|siem-alerts")
     } else if starts("/api/threat-map") {
@@ -894,8 +901,22 @@ mod tests {
         assert_eq!(required_module("/api/threat-intel/watchlist"), Some("threat_intel"));
         assert_eq!(required_module("/api/v1/swarm/status"), Some("threat_intel"));
         assert_eq!(required_module("/api/v1/ai/chat"), Some("ai"));
-        // what an NDR-only licence needs too (agentless UEBA, logs, feeds, assets)
-        for p in ["/api/v1/ueba/all-users", "/api/v1/ad/sync", "/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices", "/api/v1/siem/intel/taxii", "/api/v1/assets/coverage", "/api/v1/vulnerabilities/import"] {
+        assert_eq!(required_module("/api/v1/siem/intel/taxii"), Some("threat_intel"), "the feeds are Threat Intelligence");
+        for p in ["/api/v1/soar/identity", "/api/v1/soar/email-quarantine/x/restore"] {
+            assert_eq!(required_module(p), Some("soar"), "{p}");
+            assert_eq!(required_permission(&Method::POST, p), Some("soar"), "{p}");
+        }
+        for p in ["/api/v1/assets/coverage", "/api/v1/vulnerabilities/import", "/api/v1/vulnerabilities/passive"] {
+            assert_eq!(required_module(p), Some("edr"), "{p}: asset coverage is EDR");
+        }
+        for p in ["/api/xdr/alerts", "/api/xdr/engine/settings"] {
+            assert_eq!(required_module(p), Some("siem|edr"), "{p}");
+            assert_eq!(required_permission(&Method::GET, p), Some("alerts|siem-alerts"), "{p}");
+        }
+        assert_eq!(required_permission(&Method::GET, "/api/v1/ueba/all-users"), Some("siem-alerts|alerts"));
+        assert_eq!(required_permission(&Method::GET, "/api/v1/ad/objects"), Some("siem-alerts|alerts"));
+        // what an NDR-only licence needs too (agentless UEBA, logs)
+        for p in ["/api/v1/ueba/all-users", "/api/v1/ad/sync", "/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices"] {
             assert_eq!(required_module(p), Some(NDR_OR_SIEM), "{p}");
         }
         assert_eq!(required_module("/api/v1/vulnerabilities/summary"), Some("edr"), "agent vulnerabilities are EDR");

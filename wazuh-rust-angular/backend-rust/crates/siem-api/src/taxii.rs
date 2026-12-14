@@ -23,6 +23,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::Engine;
+use provigil_common::modules::THREAT_INTEL;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -264,7 +265,7 @@ pub fn spawn(state: AppState) {
         loop {
             tokio::time::sleep(Duration::from_secs(3600)).await;
             for t in crate::predictions::tenant_ids(&state) {
-                if load(&state, &t).await.feeds.iter().any(|f| f.enabled) {
+                if crate::licence::client_has(&state, &t, THREAT_INTEL) && load(&state, &t).await.feeds.iter().any(|f| f.enabled) {
                     if let Err(e) = poll_tenant(&state, &t).await {
                         tracing::warn!("TAXII poll for {t}: {e}");
                     }
@@ -448,6 +449,9 @@ async fn share_auth(state: &AppState, headers: &HeaderMap) -> Result<String, Res
     let known = tenant == tenancy::DEFAULT_TENANT || state.tenants.read().unwrap().iter().any(|t| t.active && tenancy::normalize_tenant(&t.id) == tenant);
     if !known {
         return Err(denied());
+    }
+    if !crate::licence::client_has(state, &tenant, THREAT_INTEL) {
+        return Err(taxii_err(StatusCode::FORBIDDEN, "Threat Intelligence is not part of this organisation's licence"));
     }
     let s = load(state, &tenant).await;
     if !s.share || s.share_hash.is_empty() || sha_hex(&pass) != s.share_hash {

@@ -102,12 +102,11 @@ export class Sidebar implements OnInit, OnDestroy {
     if (hasNdr && has('network-map')) networkItems.push({ label: 'Network Map', route: '/analyst/network-map', icon: Network,  permission: 'network-map' });
     if (hasNdr && has('alerts'))      networkItems.push({ label: 'Machine Learning', route: '/analyst/ml', icon: Brain, permission: 'alerts' });
     if (hasNdr && has('assets'))      networkItems.push({ label: 'Assets',      route: '/analyst/assets',      icon: Server,   permission: 'assets'      });
-    // pages NDR shares with SIEM (UEBA from agentless logs, threat feeds, asset coverage): in the
+    // pages NDR shares with SIEM (UEBA from agentless logs, threat feeds): in the
     // SIEM menu when the client has SIEM, else here
     if (hasNdr && !this.auth.hasFeature('siem')) {
       if (has('alerts')) threatItems.push({ label: 'Identity (UEBA)', route: '/analyst/siem-identity', icon: Users, permission: 'alerts' });
       if (has('intel') && this.auth.hasFeature('threat_intel')) threatItems.push({ label: 'Threat Feeds', route: '/analyst/siem-threat-intel', icon: Globe, permission: 'intel' });
-      if (has('assets') && !this.auth.hasFeature('edr')) networkItems.push({ label: 'Asset Coverage', route: '/analyst/siem-coverage', icon: Monitor, permission: 'assets' });
     }
 
     const enforceItems: NavItem[] = [];

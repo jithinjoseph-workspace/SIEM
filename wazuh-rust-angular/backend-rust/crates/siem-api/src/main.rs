@@ -849,6 +849,9 @@ async fn main() {
     let active_response_dispatcher = {
         let ar_state = state.clone();
         Arc::new(move |agent_id: &str, action_type: &str, target: &str| {
+            if !licence::agent_has_edr(&ar_state, agent_id) {
+                return;
+            }
             tracing::info!(
                 "IntentEngine: Dispatching Live Active Response: {} on agent '{}' (target: '{}')",
                 action_type,
@@ -956,6 +959,9 @@ async fn main() {
     let deception_deploy_dispatcher = {
         let dec_state = state.clone();
         Arc::new(move |agent_id: &str, cmd: &serde_json::Value| {
+            if !licence::agent_has_edr(&dec_state, agent_id) {
+                return;
+            }
             tracing::info!("DeceptionEngine: Dispatching automated decoy deployment to agent '{}'", agent_id);
             dec_state.pending_commands.write().unwrap()
                 .entry(agent_id.to_string())

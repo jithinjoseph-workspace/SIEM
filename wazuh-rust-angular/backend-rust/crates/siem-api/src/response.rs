@@ -9,6 +9,9 @@
 //! listed and lifted from the SOAR page (`/api/blocks`, `/api/isolations`...), and
 //! firewall / cloud blocks are removed when they expire. Integrations are the
 //! tenant's SOAR integrations; high-impact automatic actions pass decisions.rs first.
+//!
+//! Licence, whoever asks (console, playbook, XDR, an approval): the agent needs EDR, the
+//! integrations need SOAR. Lifting a block or isolation is always allowed.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -17,11 +20,13 @@ use axum::extract::{Extension, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
+use provigil_common::modules::{EDR, SOAR};
 use provigil_common::soar::{firewall, switch};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::db::DocTable;
+use crate::licence::client_has;
 use crate::tenancy::AuthCtx;
 use crate::AppState;
 
@@ -127,7 +132,9 @@ pub async fn block(state: &AppState, tenant: &str, ip: &str, hours: u64, enforce
     let mut b = Block { id: uuid::Uuid::new_v4().to_string(), src_ip: ip.into(), triggered_by: triggered_by.into(), reason: reason.into(), tenant_id: tenant.into(), duration_hours: hours as u16, ..Default::default() };
     let mut notes = Vec::new();
     let mut took = false;
-    if on_agent {
+    if on_agent && !client_has(state, tenant, EDR) {
+        notes.push("agent: EDR is not part of the licence".into());
+    } else if on_agent {
         let agent = agent_id.unwrap_or_default();
         b.agent_id = agent.into();
         match crate::soar::block_now(state, agent, ip, hours, reason).await {
@@ -142,7 +149,9 @@ pub async fn block(state: &AppState, tenant: &str, ip: &str, hours: u64, enforce
             }
         }
     }
-    if at_perimeter {
+    if at_perimeter && !client_has(state, tenant, SOAR) {
+        notes.push("firewall and cloud: SOAR is not part of the licence".into());
+    } else if at_perimeter {
         let list = integrations(state, tenant).await;
         match pick(&list, &FIREWALLS, None) {
             Some(fw) => {
@@ -238,10 +247,17 @@ pub async fn isolate(state: &AppState, tenant: &str, ip: &str, enforcement: Opti
     let want_switch = enforcement.is_none_or(|e| SWITCHES.contains(&e));
     let want_cloud = enforcement.is_none_or(|e| CLOUDS.contains(&e));
     let want_agent = enforcement.is_none_or(|e| e == "agent");
+    let (has_soar, has_edr) = (client_has(state, tenant, SOAR), client_has(state, tenant, EDR));
+    if enforcement == Some("agent") && !has_edr {
+        return Err("Isolating with the agent needs EDR, which is not part of the licence".into());
+    }
+    if enforcement.is_some_and(|e| SWITCHES.contains(&e) || CLOUDS.contains(&e)) && !has_soar {
+        return Err("Isolating with a switch or cloud integration needs SOAR, which is not part of the licence".into());
+    }
     if !want_switch && !want_cloud && !want_agent {
         return Err(format!("Unknown isolation method {}", enforcement.unwrap_or("")));
     }
-    let list = integrations(state, tenant).await;
+    let list = if has_soar { integrations(state, tenant).await } else { Vec::new() };
     let sw = if want_switch { pick(&list, &SWITCHES, enforcement) } else { None };
     let cloud = if sw.is_none() && want_cloud { pick(&list, &CLOUDS, enforcement) } else { None };
     let (iso_kind, detail, method) = if let Some(sw) = sw {
@@ -263,7 +279,7 @@ pub async fn isolate(state: &AppState, tenant: &str, ip: &str, enforcement: Opti
             return Err(format!("{kind}: {}", r.message));
         }
         (kind, json!({ "rule_id": r.rule_id }).to_string(), "cloud_deny")
-    } else if let Some(agent) = if want_agent { windows_agent(state, tenant, ip, agent_id).await } else { None } {
+    } else if let Some(agent) = if want_agent && has_edr { windows_agent(state, tenant, ip, agent_id).await } else { None } {
         let (iso, timeout) = crate::provigil_manager::isolate_agent(&agent, AGENT_ISOLATION_SECONDS).await?;
         ("agent".to_string(), json!({ "agent_id": agent, "isolation_id": iso, "expires_ts": now() + timeout }).to_string(), "agent_firewall")
     } else {
@@ -481,6 +497,28 @@ pub async fn unisolate_handler(State(state): State<AppState>, Extension(ctx): Ex
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No signed-in user here (a playbook, XDR, an approval): the licence still decides.
+    #[tokio::test]
+    async fn responses_need_their_modules() {
+        let st = crate::test_state::state().await;
+        for (id, features) in [("ndronly", vec!["ndr"]), ("siemsoar", vec!["siem", "soar"])] {
+            st.tenants.write().unwrap().push(serde_json::from_value(json!({ "id": id, "name": id, "features": features })).unwrap());
+        }
+        let (block, isolate) = (
+            |t: &'static str, how: &'static str| block(&st, t, "203.0.113.9", 1, how, Some("001"), "soar:test", "test"),
+            |t: &'static str, how: &'static str| isolate(&st, t, "10.0.0.9", Some(how), None, "", "soar:test", "test", Some("001")),
+        );
+        let e = block("ndronly", "both").await.unwrap_err();
+        assert!(e.contains("EDR is not part") && e.contains("SOAR is not part"), "{e}");
+        let e = block("siemsoar", "agent").await.unwrap_err();
+        assert!(e.contains("EDR is not part"), "{e}");
+        st.agent_tenants.write().unwrap().insert("001".into(), "siemsoar".into());
+        assert!(!crate::licence::agent_has_edr(&st, "001"), "nor does the engine act on its PC");
+        assert!(isolate("siemsoar", "agent").await.unwrap_err().contains("needs EDR"));
+        assert!(isolate("ndronly", "unifi").await.unwrap_err().contains("needs SOAR"));
+        assert!(crate::soar::run_approved(&st, "ndronly", "p", &json!({}), "").await.unwrap_err().contains("SOAR is not part"));
+    }
 
     /// A firewall / switch with its own CA: refused by default, trusted with `ca_cert`,
     /// reachable with `tls_insecure`; a `ca_cert` that is not a certificate fails closed.

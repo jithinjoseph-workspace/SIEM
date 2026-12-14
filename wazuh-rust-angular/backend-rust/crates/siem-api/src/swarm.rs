@@ -375,7 +375,9 @@ async fn sync_round(state: &AppState) -> Result<(usize, usize, usize), String> {
     let tenants = crate::predictions::tenant_ids(state);
     let mut levels = HashMap::new();
     for t in &tenants {
-        levels.insert(t.clone(), tenant_level(state, t).await);
+        // sharing is part of Threat Intelligence: without it nothing is sent or matched
+        let licensed = crate::licence::client_has(state, t, provigil_common::modules::THREAT_INTEL);
+        levels.insert(t.clone(), if licensed { tenant_level(state, t).await } else { "off".into() });
     }
     *LEVELS.write().unwrap() = Some(levels.clone());
     *KEY.write().unwrap() = Some(c.community_key.as_bytes().to_vec());

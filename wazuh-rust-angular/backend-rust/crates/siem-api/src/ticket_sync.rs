@@ -74,6 +74,9 @@ async fn tickets(state: &AppState, tenant: &str, open_only: bool, case_id: Optio
 
 /// Reads the open tickets of a client; notes each change on its case.
 pub async fn sync_tenant(state: &AppState, tenant: &str) {
+    if !crate::licence::client_has(state, tenant, provigil_common::modules::SOAR) {
+        return;
+    }
     let st = crate::soar::store(state);
     for mut t in tickets(state, tenant, true, None).await {
         let Some(cfg) = ps::actions::find_integration(&st, tenant, &t.kind, &json!({ "integration_id": t.integration_id })).await else { continue };

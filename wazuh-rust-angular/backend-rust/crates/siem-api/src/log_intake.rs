@@ -88,12 +88,8 @@ async fn source_of(state: &AppState, key: &str) -> Option<Source> {
 /// The client may send logs: the SIEM or the NDR module in its licence (or its settings). NDR
 /// clients send domain controller and Microsoft 365 logs agentless for UEBA.
 pub(crate) fn takes_logs(state: &AppState, tenant: &str) -> bool {
-    use provigil_common::modules::{client_has, NDR, SIEM};
-    let t = crate::tenancy::normalize_tenant(tenant);
-    let features = crate::licence::features_for(&t).or_else(|| {
-        state.tenants.read().unwrap().iter().find(|r| crate::tenancy::normalize_tenant(&r.id) == t).map(|r| r.features.clone())
-    });
-    features.is_none_or(|f| client_has(&f, SIEM) || client_has(&f, NDR))
+    use provigil_common::modules::{NDR, SIEM};
+    [SIEM, NDR].iter().any(|m| crate::licence::client_has(state, tenant, m))
 }
 
 /// The source of a request, or the refusal (401 without a valid key, 403 without SIEM or NDR).

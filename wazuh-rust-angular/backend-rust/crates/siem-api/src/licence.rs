@@ -77,6 +77,21 @@ pub fn features_for(tenant: &str) -> Option<Vec<String>> {
     claims_for(tenant).map(|c| provigil_common::modules::with_edr(c.features, c.iat))
 }
 
+/// Whether `tenant` has `module`, for work no signed-in user asked for (playbooks, polls) and for
+/// tools another module's page reaches. A tenant not read yet is not limited, as at sign-in.
+pub fn client_has(state: &crate::AppState, tenant: &str, module: &str) -> bool {
+    let t = crate::tenancy::normalize_tenant(tenant);
+    features_for(&t)
+        .or_else(|| state.tenants.read().unwrap().iter().find(|r| crate::tenancy::normalize_tenant(&r.id) == t).map(|r| r.features.clone()))
+        .is_none_or(|f| provigil_common::modules::client_has(&f, module))
+}
+
+/// Whether the server may act on this agent's PC on its own (engine, Intent, Deception).
+pub fn agent_has_edr(state: &crate::AppState, agent: &str) -> bool {
+    let tenant = crate::tenancy::tenant_of(&state.agent_tenants.read().unwrap(), agent);
+    client_has(state, &tenant, provigil_common::modules::EDR)
+}
+
 /// The installed licence when it is valid and for this client.
 pub fn claims_for(tenant: &str) -> Option<Claims> {
     current()?.ok().filter(|c| c.tenant_id.is_empty() || crate::tenancy::normalize_tenant(&c.tenant_id) == crate::tenancy::normalize_tenant(tenant))

@@ -1395,7 +1395,7 @@ async fn route_ar(msg: &str, origin: &str) -> Result<(), String> {
 }
 
 /// The responses the engine sends for ProVigil agents become their commands.
-async fn engine_responses(home: PathBuf) {
+async fn engine_responses(home: PathBuf, state: AppState) {
     let rx = match provigil_ipc::aio::DatagramReceiver::bind(home.join(provigil_ipc::queue::AGENT_AR_QUEUE)).await {
         Ok(r) => r,
         Err(e) => {
@@ -1407,7 +1407,11 @@ async fn engine_responses(home: PathBuf) {
         match rx.recv(provigil_ipc::MAX_MESSAGE).await {
             Ok(m) => {
                 let text = String::from_utf8_lossy(&m);
-                if let Err(e) = route_ar(text.trim_end_matches('\0'), "engine").await {
+                let text = text.trim_end_matches('\0');
+                if ar_target(text).is_some_and(|(id, _)| !crate::licence::agent_has_edr(&state, &id)) {
+                    continue;
+                }
+                if let Err(e) = route_ar(text, "engine").await {
                     warn!("engine response not delivered: {e}");
                 }
             }
@@ -2276,7 +2280,7 @@ pub fn start(state: AppState, keys_in_clickhouse: bool) {
 
     let s = state.clone();
     tokio::spawn(async move { agent_status_loop(s).await });
-    tokio::spawn(engine_responses(home));
+    tokio::spawn(engine_responses(home, state.clone()));
     // the stored SMTP settings win over the files (a fresh manager home gets them too)
     let s = state.clone();
     tokio::spawn(async move {
@@ -3411,7 +3415,7 @@ mod engine_responses_tests {
         // a gateway marked it at its first keepalive
         restore_http_queue(vec!["783".into()]);
 
-        tokio::spawn(engine_responses(home.clone()));
+        tokio::spawn(engine_responses(home.clone(), crate::test_state::state().await));
         let cfg = Config::load(&home, &home.join("etc/ossec.conf"), false).expect("config");
         let log = Arc::new(ServiceLog::new(provigil_daemon::Log::open(&home, "provigil-analysisd"), true));
         let service = Service::new(cfg, &log, false).expect("ruleset");

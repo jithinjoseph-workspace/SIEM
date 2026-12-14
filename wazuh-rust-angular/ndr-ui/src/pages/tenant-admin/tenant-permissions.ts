@@ -73,7 +73,6 @@ export const TENANT_PERMISSION_OPTIONS: PermissionOption[] = [
     description: 'Discovered network hosts and service inventory',
     icon: Server,
     requiredFeatures: ['ndr', 'soar'],
-    subPages: (f) => (!f.includes('siem') && !f.includes('edr') ? ['Asset Coverage'] : []),
   },
   { key: 'network-map',  label: 'Network Topology Map',  description: 'Interactive east-west & external topology', icon: Network,      requiredFeatures: ['ndr'] },
   { key: 'live',         label: 'Live Telemetry Stream', description: 'Real-time ProVigil Scout & Sentry stream',  icon: Radio,        requiredFeatures: ['ndr'] },

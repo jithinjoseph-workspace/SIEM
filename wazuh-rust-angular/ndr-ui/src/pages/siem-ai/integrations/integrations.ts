@@ -17,7 +17,7 @@ const SOURCES = '/tenant-admin/siem-sources';
 /** The permission each analyst setup page's route asks for (app.routes.ts). */
 const PAGE_PERMISSION: Record<string, string> = {
   '/analyst/agents': 'siem-agents', '/analyst/setup': 'setup', '/analyst/siem-identity': 'siem-alerts|alerts',
-  '/analyst/siem-coverage': 'siem-agents|assets', '/analyst/siem-threat-intel': 'siem-alerts|intel', [SOAR]: 'soar',
+  '/analyst/siem-coverage': 'siem-agents', '/analyst/siem-threat-intel': 'siem-alerts|intel', [SOAR]: 'soar',
 };
 const CATALOGUE: Item[] = [
   // data in

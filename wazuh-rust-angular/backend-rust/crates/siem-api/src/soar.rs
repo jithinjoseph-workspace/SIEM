@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Extension, Path, State};
 use axum::Json;
+use provigil_common::modules::SOAR;
 use provigil_common::soar::{
     self as ps, ActiveBlock, SoarContext, SoarNativePlaybook, SoarPlaybookRun, SoarStore,
 };
@@ -905,6 +906,8 @@ fn allow_run(pb: &SoarNativePlaybook) -> bool {
 
 /// Runs each tenant's playbooks on its new alerts (called once they are stored).
 pub fn on_alerts(state: &AppState, alerts: Vec<(Value, String)>) {
+    // no SOAR in the licence: saved playbooks stay, but do not run
+    let alerts: Vec<_> = alerts.into_iter().filter(|(_, t)| crate::licence::client_has(state, t, SOAR)).collect();
     if alerts.is_empty() || !state.db.is_connected() {
         return;
     }
@@ -979,6 +982,9 @@ async fn gate(store: &Store, pb: &SoarNativePlaybook, ctx: &SoarContext, alert: 
 
 /// Runs playbook `playbook_id` on `alert` once an admin approved it (decisions.rs): its result.
 pub(crate) async fn run_approved(state: &AppState, tenant: &str, playbook_id: &str, alert: &Value, reason: &str) -> Result<String, String> {
+    if !crate::licence::client_has(state, tenant, SOAR) {
+        return Err("SOAR is not part of this organisation's licence; nothing was run".into());
+    }
     let st = store(state);
     let all = st.playbooks(tenant).await.unwrap_or_default();
     // one step of a multi-step playbook is `<playbook id>#<step>`

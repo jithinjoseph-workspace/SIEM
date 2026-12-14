@@ -478,6 +478,60 @@ mod pcap_public_path_tests {
     }
 }
 
+/// The module and page permission a response or threat-intel address needs on top of NDR (every
+/// other address here is NDR's own). The same keys siem-api's tenancy.rs uses. Blocks and isolation
+/// can use firewall and switch integrations, so all of it needs SOAR.
+fn extra_requirement(path: &str) -> Option<(&'static str, &'static str)> {
+    use provigil_common::modules::{SOAR, THREAT_INTEL};
+    let under = |prefix: &str| path == prefix || path.strip_prefix(prefix).is_some_and(|r| r.starts_with('/'));
+    if ["/api/soar", "/api/blocks", "/api/isolations", "/api/isolate", "/api/unisolate"].iter().any(|p| under(p)) {
+        return Some((SOAR, "soar"));
+    }
+    under("/api/threat-intel").then_some((THREAT_INTEL, "intel"))
+}
+
+/// Why the caller may not use `path`, as the 403 body; None when they may.
+fn extra_refusal(path: &str, claims: &AuthClaims) -> Option<String> {
+    let (module, permission) = extra_requirement(path)?;
+    if !provigil_common::modules::allows(&claims.role, &claims.features, module) {
+        return Some(provigil_common::modules::refusal(module));
+    }
+    let admin = matches!(claims.role.as_str(), "super_admin" | "admin" | "tenant_admin");
+    if !admin && !claims.permissions.iter().any(|p| p == permission || p == "all") {
+        return Some(json!({ "status": "error", "code": "PERMISSION_DENIED", "message": format!("Missing permission '{permission}'") }).to_string());
+    }
+    None
+}
+
+#[cfg(test)]
+mod extra_requirement_tests {
+    use super::*;
+
+    fn claims(role: &str, features: &[&str], permissions: &[&str]) -> AuthClaims {
+        serde_json::from_value(json!({
+            "sub": "u", "role": role, "tenant_id": "t", "features": features, "permissions": permissions,
+            "sensor_ids": [], "exp": 1, "iat": 1, "jti": "j", "ai_enabled": true,
+        })).expect("claims")
+    }
+
+    #[test]
+    fn responses_need_soar_and_feeds_need_threat_intel() {
+        let refused = |p: &str, c: &AuthClaims| extra_refusal(p, c).unwrap_or_default();
+        let ndr_only = claims("analyst", &["ndr"], &["all"]);
+        for p in ["/api/soar/native/playbooks", "/api/blocks/manual", "/api/isolate", "/api/unisolate", "/api/threat-intel/add"] {
+            assert!(refused(p, &ndr_only).contains("MODULE_NOT_LICENSED"), "{p}");
+            assert!(refused(p, &claims("tenant_admin", &["ndr"], &[])).contains("MODULE_NOT_LICENSED"), "{p}: an admin has no more modules than the licence");
+            assert!(refused(p, &claims("analyst", &["ndr", "soar", "threat_intel"], &["alerts"])).contains("PERMISSION_DENIED"), "{p}");
+        }
+        assert!(extra_refusal("/api/blocks", &claims("analyst", &["ndr", "soar"], &["soar"])).is_none());
+        assert!(extra_refusal("/api/threat-intel", &claims("analyst", &["ndr", "threat_intel"], &["intel"])).is_none());
+        // NDR's own pages, the attack map's feed layer among them
+        for p in ["/api/hits", "/api/threat-intel-map", "/api/threat-map", "/api/soarx"] {
+            assert!(extra_refusal(p, &ndr_only).is_none(), "{p}");
+        }
+    }
+}
+
 pub async fn auth_middleware(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -566,6 +620,14 @@ pub async fn auth_middleware(
                         .status(403)
                         .header("Content-Type", "application/json")
                         .body(axum::body::Body::from(provigil_common::modules::refusal(provigil_common::modules::NDR)))
+                        .unwrap();
+                }
+
+                if let Some(body) = extra_refusal(&path, &claims) {
+                    return axum::response::Response::builder()
+                        .status(403)
+                        .header("Content-Type", "application/json")
+                        .body(axum::body::Body::from(body))
                         .unwrap();
                 }
 

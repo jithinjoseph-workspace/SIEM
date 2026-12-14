@@ -625,7 +625,7 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 .analyst-layout .analyst-content .metric-card:not(.flow-card-darkblue):not(.flow-card-red):not(.flow-card-yellow),
 .analyst-layout .analyst-content .siem-card:not(.siem-flow-darkblue):not(.siem-flow-red):not(.siem-flow-yellow) {
   background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%) !important;
-  border-color: rgba(139, 92, 246, 0.35) !important;
+  border-color: rgba(161, 161, 170, 0.22) !important;
 }
 
 .analyst-layout .analyst-content .panel:not(.kpi-card):hover,

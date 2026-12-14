@@ -6,18 +6,19 @@
   padding: 24px 28px 36px;
   box-sizing: border-box;
   background-color: #0F0C17;
-  --sup-bg: #0F0C17;
-  --sup-card: #15121F;
-  --sup-inset: #09070E;
-  --sup-row: #1C1828;
-  --sup-border: #322B42;
-  --sup-border-hover: rgba(210, 187, 255, 0.55);
+  --sup-bg: #040407;
+  --sup-card: #0A0A0F;
+  --sup-inset: #060609;
+  --sup-row: #111118;
+  --sup-border: rgba(161, 161, 170, 0.22);
+  --sup-border-hover: rgba(168, 85, 247, 0.62);
   --sup-shadow: 0 14px 32px rgba(0, 0, 0, 0.72), 0 0 20px rgba(124, 58, 237, 0.12);
   --sup-accent: #7C3AED;
   --sup-accent-hover: #6D28D9;
   --sup-accent-bright: #D2BBFF;
   --sup-accent-soft: rgba(124, 58, 237, 0.22);
 }
+
 @media (max-width: 768px) {
   :host {
     padding: 16px;

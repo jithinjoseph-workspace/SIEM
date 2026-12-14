@@ -10,7 +10,7 @@
   --sev-high: #F97316;
   --sev-critical: #FFB4AB;
   --panel: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
-  --panel-border: rgba(139, 92, 246, 0.35);
+  --panel-border: rgba(161, 161, 170, 0.22);
   display: block;
   min-height: 100%;
   background-color: #040407;
@@ -69,25 +69,25 @@
 .kpi-card.kpi-teal {
   --accent: #14B8A6;
   background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
-  border-color: rgba(139, 92, 246, 0.42);
+  border-color: rgba(161, 161, 170, 0.22);
 }
 
 .kpi-card.kpi-emerald {
   --accent: #10B981;
   background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
-  border-color: rgba(139, 92, 246, 0.42);
+  border-color: rgba(161, 161, 170, 0.22);
 }
 
 .kpi-card.kpi-orange {
   --accent: #F97316;
   background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
-  border-color: rgba(139, 92, 246, 0.42);
+  border-color: rgba(161, 161, 170, 0.22);
 }
 
 .kpi-card.kpi-fuchsia {
   --accent: #D946EF;
   background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
-  border-color: rgba(139, 92, 246, 0.42);
+  border-color: rgba(161, 161, 170, 0.22);
 }
 
 .kpi-card:hover {
@@ -177,14 +177,14 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   padding: 0.8rem 1rem;
-  border-bottom: 1px solid rgba(139, 92, 246, 0.32);
+  border-bottom: 1px solid rgba(161, 161, 170, 0.2);
   white-space: nowrap;
   text-align: left;
 }
 
 .fleet-table td {
   padding: 0.8rem 1rem;
-  border-bottom: 1px solid rgba(50, 43, 66, 0.6);
+  border-bottom: 1px solid rgba(161, 161, 170, 0.1);
   font-size: 0.8rem;
   vertical-align: middle;
 }
@@ -222,7 +222,7 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid rgba(139, 92, 246, 0.32);
+  border: 1px solid rgba(161, 161, 170, 0.22);
   background: #0C0C11;
   color: #B8AFC7;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -238,7 +238,7 @@
   gap: 6px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(139, 92, 246, 0.32);
+  border: 1px solid rgba(161, 161, 170, 0.22);
   background: #0C0C11;
   font-size: 12px;
   font-weight: 600;

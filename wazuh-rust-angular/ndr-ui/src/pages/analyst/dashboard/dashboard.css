@@ -116,7 +116,7 @@
   cursor: pointer;
   color: #E7DFF0;
   background: #0C0C11;
-  border: 1px solid rgba(139, 92, 246, 0.35);
+  border: 1px solid rgba(161, 161, 170, 0.22);
   transition: color 120ms ease-out, border-color 120ms ease-out, background 120ms ease-out, box-shadow 120ms ease-out;
 }
 
@@ -340,7 +340,7 @@
   gap: 10px 20px;
   margin-bottom: 4px;
   padding: 10px 16px;
-  border: 1px solid rgba(139, 92, 246, 0.32);
+  border: 1px solid rgba(161, 161, 170, 0.22);
   border-radius: 8px;
   background: #0A0A0E;
   color: #B8AFC7;
@@ -384,12 +384,12 @@
 
 .metric-card,
 .panel {
-  border: 1px solid rgba(139, 92, 246, 0.35);
+  border: 1px solid rgba(161, 161, 170, 0.22);
   border-radius: 12px;
   background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
   box-shadow:
     0 16px 36px -10px rgba(0, 0, 0, 0.8),
-    inset 0 1px 0 rgba(210, 187, 255, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
   transform: translateZ(0);
 }
 
@@ -410,12 +410,12 @@
   min-width: 0;
   padding: 24px;
   box-sizing: border-box;
-  border: 1px solid rgba(139, 92, 246, 0.38);
+  border: 1px solid rgba(161, 161, 170, 0.22);
   border-radius: 12px;
   background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
   box-shadow:
     0 14px 32px -8px rgba(0, 0, 0, 0.8),
-    inset 0 1px 0 rgba(210, 187, 255, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
   transform: translateZ(0);
   transition: border-color 120ms ease-out, box-shadow 120ms ease-out, transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -795,7 +795,7 @@
 .chart-frame {
   flex: 1;
   min-height: 160px;
-  border: 1px solid rgba(139, 92, 246, 0.28);
+  border: 1px solid rgba(161, 161, 170, 0.2);
   border-radius: 8px;
   background: #07070A;
   padding: 16px;
@@ -899,7 +899,7 @@
   gap: 12px;
   padding: 10px 12px;
   background: #0A0A0F;
-  border: 1px solid rgba(139, 92, 246, 0.25);
+  border: 1px solid rgba(161, 161, 170, 0.18);
   border-radius: 8px;
   transition: transform 200ms ease, background 200ms ease, border-color 200ms ease;
   cursor: default;
@@ -2480,7 +2480,7 @@
   min-height: 40px;
   padding: 0 14px;
   border-radius: 8px;
-  border: 1px solid rgba(139, 92, 246, 0.35);
+  border: 1px solid rgba(161, 161, 170, 0.22);
   background: #0C0C11;
   color: #E7DFF0;
   font-family: var(--font-sans);

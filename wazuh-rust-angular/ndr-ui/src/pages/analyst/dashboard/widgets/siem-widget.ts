@@ -226,8 +226,8 @@ export class SiemOverviewService implements OnDestroy {
       height: 100%;
       border-radius: 12px;
       background: linear-gradient(180deg, #0D0D12 0%, #07070A 100%);
-      border: 1px solid rgba(139, 92, 246, 0.35);
-      box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(210, 187, 255, 0.08);
+      border: 1px solid rgba(161, 161, 170, 0.22);
+      box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.05);
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
@@ -307,7 +307,7 @@ export class SiemOverviewService implements OnDestroy {
     .panel-meta { font-family: var(--font-mono); font-size: 11px; color: #B8AFC7; }
     .panel-btn {
       font-family: var(--font-mono); font-size: 11px; padding: 6px 12px; border-radius: 8px;
-      border: 1px solid rgba(139, 92, 246, 0.35); background: #0C0C11; color: #D2BBFF; cursor: pointer;
+      border: 1px solid rgba(161, 161, 170, 0.22); background: #0C0C11; color: #D2BBFF; cursor: pointer;
       transition: background 120ms ease, border-color 120ms ease;
     }
     .panel-btn:hover { background: #14141D; border-color: rgba(168, 85, 247, 0.7); }
@@ -326,7 +326,7 @@ export class SiemOverviewService implements OnDestroy {
     .sev-fill.low { background: #D2BBFF; }
     .sev-num { font-family: var(--font-mono); font-size: 12px; color: #E7DFF0; text-align: right; }
     .mitre-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-    .mitre-box { padding: 12px; border-radius: 10px; background: #0A0A0F; border: 1px solid rgba(139, 92, 246, 0.28); transition: border-color 140ms ease, background 140ms ease; }
+    .mitre-box { padding: 12px; border-radius: 10px; background: #0A0A0F; border: 1px solid rgba(161, 161, 170, 0.2); transition: border-color 140ms ease, background 140ms ease; }
     .mitre-box:hover { background: #13121C; border-color: rgba(168, 85, 247, 0.6); }
     .mitre-tactic { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; color: #D2BBFF; letter-spacing: 0.08em; }
     .mitre-tech { font-family: var(--font-display); font-size: 13px; font-weight: 700; color: #E7DFF0; margin: 4px 0; }

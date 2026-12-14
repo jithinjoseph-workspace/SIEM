@@ -493,19 +493,19 @@
       </div>
     </div>
     <div *ngIf="groupFeedback()" class="px-4 py-2 rounded-lg border border-[#322B42] bg-[#1C1828] text-xs text-[#D2BBFF] break-words">{{ groupFeedback() }}</div>
-    <div *ngIf="groups().length === 0" class="p-4 rounded-xl border border-[#322B42] bg-[#09070E]/60 text-xs text-[#B8AFC7]">No groups (the ProVigil manager is not running).</div>
-    <div *ngIf="groups().length > 0" class="rounded-xl border border-[#322B42] overflow-x-auto nice-scroll">
+    <div *ngIf="groups().length === 0" class="p-4 rounded-xl border border-[#27272A] bg-[#09070E]/60 text-xs text-[#B8AFC7]">No groups (the ProVigil manager is not running).</div>
+    <div *ngIf="groups().length > 0" class="rounded-xl border border-[#27272A] overflow-x-auto nice-scroll">
       <table class="w-full text-xs min-w-[420px] table-cards">
         <thead class="bg-[#09070E] text-[#B8AFC7] font-mono uppercase text-[11px] tracking-wider">
           <tr><th class="text-left px-4 py-2.5">Group</th><th class="text-left px-4 py-2.5">Agents</th><th class="text-right px-4 py-2.5">Actions</th></tr>
         </thead>
         <tbody>
-          <tr *ngFor="let g of groups()" class="border-t border-[#322B42] text-[#E7DFF0]">
+          <tr *ngFor="let g of groups()" class="border-t border-[#27272A] text-[#E7DFF0]">
             <td class="px-4 py-2.5 font-mono">{{ g.name }}<span *ngIf="g.name === 'default'" class="text-[#8C839C] font-sans"> (every tenant; platform admin only)</span></td>
             <td class="px-4 py-2.5 font-mono">{{ g.agents }}</td>
             <td class="px-4 py-2.5">
               <div class="flex flex-wrap justify-end gap-2">
-                <button type="button" (click)="editGroupConf(g.name)" class="px-3 py-1 rounded-lg border border-[#322B42] bg-[#1C1828] text-[#E7DFF0] hover:bg-[#252033] hover:border-[#D2BBFF]/45 font-semibold whitespace-nowrap transition">{{ g.editable ? 'Edit agent.conf' : 'View agent.conf' }}</button>
+                <button type="button" (click)="editGroupConf(g.name)" class="px-3 py-1 rounded-lg border border-[#27272A] bg-[#0C0C11] text-[#E7DFF0] hover:bg-[#14141D] hover:border-[#A855F7]/65 font-semibold whitespace-nowrap transition">{{ g.editable ? 'Edit agent.conf' : 'View agent.conf' }}</button>
                 <button type="button" *ngIf="g.editable && g.name !== 'default'" (click)="deleteGroup(g.name)" class="px-3 py-1 rounded-lg border border-[#6B2130] bg-[#2D1119] text-[#FFB4AB] hover:bg-[#DC2626] hover:text-white font-semibold transition">Delete</button>
               </div>
             </td>
@@ -535,14 +535,14 @@
       <span class="text-xs text-[#B8AFC7]">Stopped on the endpoint; data is refused until reactivated.</span>
     </div>
     <div *ngIf="deactivatedFeedback()" class="px-4 py-2 rounded-lg border border-[#322B42] bg-[#1C1828] text-xs text-[#D2BBFF] break-words">{{ deactivatedFeedback() }}</div>
-    <div *ngIf="deactivatedAgents().length === 0" class="p-4 rounded-xl border border-[#322B42] bg-[#09070E]/60 text-xs text-[#B8AFC7]">No deactivated agents.</div>
-    <div *ngIf="deactivatedAgents().length > 0" class="rounded-xl border border-[#322B42] overflow-x-auto nice-scroll">
+    <div *ngIf="deactivatedAgents().length === 0" class="p-4 rounded-xl border border-[#27272A] bg-[#09070E]/60 text-xs text-[#B8AFC7]">No deactivated agents.</div>
+    <div *ngIf="deactivatedAgents().length > 0" class="rounded-xl border border-[#27272A] overflow-x-auto nice-scroll">
       <table class="w-full text-xs min-w-[560px] table-cards">
         <thead class="bg-[#09070E] text-[#B8AFC7] font-mono uppercase text-[11px] tracking-wider">
           <tr><th class="text-left px-4 py-2.5">ID</th><th class="text-left px-4 py-2.5">Name</th><th class="text-left px-4 py-2.5">OS</th><th class="text-left px-4 py-2.5">Group</th><th class="text-right px-4 py-2.5">Actions</th></tr>
         </thead>
         <tbody>
-          <tr *ngFor="let d of deactivatedAgents()" class="border-t border-[#322B42] text-[#E7DFF0]">
+          <tr *ngFor="let d of deactivatedAgents()" class="border-t border-[#27272A] text-[#E7DFF0]">
             <td class="px-4 py-2.5 font-mono">{{ d.id }}</td>
             <td class="px-4 py-2.5">{{ d.name }}</td>
             <td class="px-4 py-2.5">{{ d.os_type || '—' }}</td>

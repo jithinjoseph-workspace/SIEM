@@ -13,7 +13,7 @@ import {
   UserCircle, ChevronRight, Server, FolderSearch, Bot, Cpu, Plus,
   AlertCircle, XCircle, ChevronDown, Check, RotateCcw,
   Database, ShieldAlert, ScrollText, Zap, Layers, Sparkles, TrendingUp,
-  Bug, FileCheck, Terminal, Eye, EyeOff, Copy
+  Bug, FileCheck, Terminal, Eye, EyeOff, Copy, KeyRound
 } from 'lucide-angular';
 import { Api, SensorKey, SensorAssignment } from '../../../services/api/api';
 import { AuthService } from '../../../services/auth/auth';
@@ -36,6 +36,8 @@ interface TenantUser {
   created_at?: string;
   active?: boolean;
   permissions?: string[] | string;
+  /** two-step sign-in is on */
+  mfa?: boolean;
 }
 
 @Component({
@@ -59,6 +61,7 @@ export class UsersSection implements OnInit, OnDestroy {
   LockIcon         = Lock;
   EditIcon         = Edit;
   TrashIcon        = Trash2;
+  MfaIcon          = KeyRound;
   XIcon            = X;
   SaveIcon         = Save;
   ActivityIcon     = Activity;
@@ -844,6 +847,17 @@ export class UsersSection implements OnInit, OnDestroy {
     this.updateCharts();
     this.closeForm();
     this.showMessage(active ? 'User updated successfully' : 'User disabled successfully', 'success');
+  }
+
+  resetMfa(user: TenantUser) {
+    if (!confirm(`Turn off two-step sign-in for "${user.username}"? They can then sign in with the password alone until they set it up again.`)) return;
+    this.api.resetUserMfa(user.id).subscribe({
+      next: () => {
+        this.users.update(list => list.map(u => u.id === user.id ? { ...u, mfa: false } : u));
+        this.showMessage('Two-step sign-in turned off', 'success');
+      },
+      error: (e: any) => this.showMessage(e.error?.message || 'Failed to turn off two-step sign-in', 'error'),
+    });
   }
 
   deleteUser(user: TenantUser) {

@@ -62,22 +62,26 @@ export class AuthService implements OnDestroy {
   login(username: string, password: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/auth/login`, {
       username, password
-    }).pipe(
-      tap((res: any) => {
-        if (res.user) {
-          if (res.user.token) {
-            localStorage.setItem('ndr_token', res.user.token);
-          }
-          localStorage.setItem(this.USER_KEY, JSON.stringify({
-            ...res.user,
-            permissions: this.normalizePermissions(res.user?.permissions),
-            sensor_ids: res.user.sensor_ids ?? [],
-            expires_at: res.user.expires_at,
-          }));
-          this.userDataFreshAt = Date.now();
-        }
-      })
-    );
+    }).pipe(tap(res => this.storeSignIn(res)));
+  }
+
+  /** The second step, when `login` answered `mfa_required`: the app's code or a backup code. */
+  verifyMfa(mfa_session: string, code: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/auth/mfa/verify`, { mfa_session, code }).pipe(tap(res => this.storeSignIn(res)));
+  }
+
+  private storeSignIn(res: any) {
+    if (!res.user) return;
+    if (res.user.token) {
+      localStorage.setItem('ndr_token', res.user.token);
+    }
+    localStorage.setItem(this.USER_KEY, JSON.stringify({
+      ...res.user,
+      permissions: this.normalizePermissions(res.user?.permissions),
+      sensor_ids: res.user.sensor_ids ?? [],
+      expires_at: res.user.expires_at,
+    }));
+    this.userDataFreshAt = Date.now();
   }
 
   /** True if user data was written within the last 10 seconds — authGuard can

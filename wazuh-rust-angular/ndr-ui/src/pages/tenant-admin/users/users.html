@@ -176,6 +176,9 @@
         <button class="row-action-btn" title="Edit access" (click)="openEditForm(user)">
           <lucide-icon [name]="EditIcon" class="w-4 h-4"></lucide-icon>
         </button>
+        <button *ngIf="user.mfa" class="row-action-btn" title="Two-step sign-in is on. Turn it off (lost phone)" aria-label="Turn off two-step sign-in" (click)="resetMfa(user)">
+          <lucide-icon [name]="MfaIcon" class="w-4 h-4"></lucide-icon>
+        </button>
         <button class="row-action-btn danger" title="Delete user" (click)="deleteUser(user)">
           <lucide-icon [name]="TrashIcon" class="w-4 h-4"></lucide-icon>
         </button>

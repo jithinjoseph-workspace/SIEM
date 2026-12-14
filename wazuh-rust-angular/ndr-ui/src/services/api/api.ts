@@ -573,6 +573,11 @@ export class Api {
     return this.http.post(`${this.baseUrl}/auth/users/${id}/password`, { password });
   }
 
+  /** Turns off another user's two-step sign-in (lost phone and backup codes). */
+  resetUserMfa(id: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/auth/mfa/reset/${id}`, {});
+  }
+
   // Forgot password flow
   forgotVerifySecret(username: string, secret_code: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/auth/forgot/verify-secret`, { username, secret_code });

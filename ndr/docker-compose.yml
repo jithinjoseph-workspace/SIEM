@@ -170,6 +170,8 @@ services:
       - ${INSTALL_DIR}/config/clickhouse/init.sql:/app/config/clickhouse/init.sql:ro
     environment:
       - JWT_SECRET=${JWT_SECRET}
+      # seals the secrets of two-step sign-in (specs/provigil-mfa.md); without it nobody can turn it on
+      - AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET}
       - CLICKHOUSE_URL=${DATALAKE_URL:-http://clickhouse1:8123}
       # tables the programs create get copies on every ClickHouse server (specs/provigil-nodes.md, N4a)
       - CLICKHOUSE_CLUSTER=${CLICKHOUSE_CLUSTER:-ndr_cluster}

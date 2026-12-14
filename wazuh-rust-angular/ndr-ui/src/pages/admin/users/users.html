@@ -745,6 +745,10 @@
       <input [(ngModel)]="userForm.active" type="checkbox" />
       <span>User is active</span>
     </label>
+    <div class="form-field">
+      <span>Two-step sign-in: {{ editingUser.mfa ? 'on' : 'off' }}</span>
+      <button *ngIf="editingUser.mfa" class="secondary-action" type="button" (click)="resetMfa(editingUser)">Turn off (lost phone)</button>
+    </div>
     <div class="modal-actions">
       <button class="primary-action" type="button" [disabled]="!canSaveUserEdit" (click)="saveUserEdit()">Save User</button>
       <button class="secondary-action" type="button" (click)="closeEditUser()">Cancel</button>

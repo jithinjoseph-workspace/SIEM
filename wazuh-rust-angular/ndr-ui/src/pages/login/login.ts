@@ -18,6 +18,9 @@ export class Login {
   password = '';
   loading = false;
   error = '';
+  /** set between the password and the two-step code */
+  mfaSession = '';
+  mfaCode = '';
   showPassword = false;
   explored = false;
   private blinkTimer: ReturnType<typeof setTimeout> | null = null;
@@ -198,23 +201,14 @@ export class Login {
     this.auth.login(this.username, this.password).subscribe({
       next: (res: any) => {
         this.loading = false;
-        if ((res.status === 'ok' || res.status === 'success') && res.user) {
-          if (res.user.must_reset_password) {
-            // Backend already issued a real session — the account just still
-            // has the default installer password. Don't navigate yet: force
-            // a real password before letting them into the app.
-            this.pendingUser = res.user;
-            this.showForceReset = true;
-            this.forceResetError = '';
-            this.forceResetNewPassword = '';
-            this.forceResetConfirmPassword = '';
-          } else {
-            this.completeLogin(res.user);
-          }
-        } else {
-          // status: "error" returned with 200 OK (should not happen now, but fallback)
-          this.error = res.message || 'Login failed';
+        if (res.status === 'mfa_required') {
+          this.mfaSession = res.mfa_session;
+          this.mfaCode = '';
+          this.cdr.detectChanges();
+          document.getElementById('login-mfa-code')?.focus();
+          return;
         }
+        this.signedIn(res);
         this.cdr.detectChanges();
       },
       error: (err) => {
@@ -232,6 +226,58 @@ export class Login {
         this.cdr.detectChanges();
       }
     });
+  }
+
+  /** The second step: the authenticator app's code or a backup code. */
+  verifyMfa() {
+    if (!this.mfaCode.trim()) {
+      this.error = 'Enter the code from your authenticator app';
+      return;
+    }
+    this.loading = true;
+    this.error = '';
+    this.auth.verifyMfa(this.mfaSession, this.mfaCode).subscribe({
+      next: (res: any) => {
+        this.loading = false;
+        this.signedIn(res);
+        this.cdr.detectChanges();
+      },
+      error: (err: any) => {
+        this.loading = false;
+        this.mfaCode = '';
+        // the password step is too old
+        if (err.status === 410) this.backToPassword();
+        this.error = err.error?.message || 'Login failed. Please try again.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  backToPassword() {
+    this.mfaSession = '';
+    this.mfaCode = '';
+    this.password = '';
+    this.error = '';
+  }
+
+  private signedIn(res: any) {
+    if ((res.status === 'ok' || res.status === 'success') && res.user) {
+      if (res.user.must_reset_password) {
+        // Backend already issued a real session — the account just still
+        // has the default installer password. Don't navigate yet: force
+        // a real password before letting them into the app.
+        this.pendingUser = res.user;
+        this.showForceReset = true;
+        this.forceResetError = '';
+        this.forceResetNewPassword = '';
+        this.forceResetConfirmPassword = '';
+      } else {
+        this.completeLogin(res.user);
+      }
+    } else {
+      // status: "error" returned with 200 OK (should not happen now, but fallback)
+      this.error = res.message || 'Login failed';
+    }
   }
 
   /** Explicit, intentional skip — the account keeps the default password

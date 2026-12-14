@@ -8,7 +8,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(AuthService);
   const router = inject(Router);
 
-  const isAuthEndpoint = req.url.includes('/auth/login') || req.url.includes('/auth/logout');
+  // used without (or before) a session; else the check below would stop them in the browser
+  const isAuthEndpoint = ['/auth/login', '/auth/logout', '/auth/mfa/verify', '/auth/forgot/'].some(p => req.url.includes(p));
 
   // Block outgoing API requests immediately after logout — prevents in-flight
   // requests from hitting the wire and appearing as 401s in the Network tab.

@@ -125,6 +125,10 @@ pub async fn handle(
     let tenant = payload.tenant_id.clone().unwrap_or_default();
     let resp = sign_in(State(state.clone()), headers.clone(), Json(payload)).await.into_response();
     let status = resp.status();
+    // the password is right, the sign-in is not done: routes/mfa.rs logs how it ends
+    if status == StatusCode::ACCEPTED {
+        return resp;
+    }
     let tenant = if tenant.is_empty() {
         state.db.get_user_any_tenant(&username).await.ok().flatten().map(|u| u.tenant_id).unwrap_or_else(|| "default".into())
     } else { tenant };
@@ -267,6 +271,10 @@ async fn sign_in(
     let must_reset_password = is_seed_password_hash(&user.password_hash);
     if must_reset_password {
         tracing::warn!("Login by '{}' still uses the default seed password — flagging for reset", username);
+    }
+
+    if let Some(code_needed) = super::mfa::ask_for_code(&state, &user.id).await {
+        return code_needed;
     }
 
     // ── Clear failed attempts on success ──────────────────────────────────

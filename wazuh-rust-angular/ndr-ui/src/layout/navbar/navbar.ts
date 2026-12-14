@@ -4,7 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../services/auth/auth';
-import { LucideAngularModule, Search, Bell, User, ChevronDown, HelpCircle, Settings, LogOut } from 'lucide-angular';
+import { LucideAngularModule, Search, Bell, User, ChevronDown, HelpCircle, Settings, LogOut, ShieldCheck } from 'lucide-angular';
 import { Websocket } from '../../services/websocket/websocket';
 import { Notifications, ThreatNotification } from '../../services/notifications/notifications';
 import { Announcement, Api } from '../../services/api/api';
@@ -25,6 +25,7 @@ export class Navbar implements OnInit, OnDestroy {
   UserIcon = User;
   ChevronDownIcon = ChevronDown;
   HelpCircleIcon = HelpCircle;
+  SecurityIcon = ShieldCheck;
   SettingsIcon = Settings;
   LogOutIcon = LogOut;
 
@@ -309,6 +310,10 @@ export class Navbar implements OnInit, OnDestroy {
     } else {
       this.router.navigate(['/analyst/settings']);
     }
+  }
+
+  goToSecurity() {
+    this.router.navigate([this.auth.isAdmin() ? '/admin/security' : this.auth.isTenantAdmin() ? '/tenant-admin/security' : '/analyst/security']);
   }
 
   goToSupport() {

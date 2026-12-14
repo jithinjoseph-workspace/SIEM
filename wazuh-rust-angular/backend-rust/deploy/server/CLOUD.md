@@ -97,7 +97,12 @@ sudo certbot renew --dry-run
 
 Certbot keeps these commands and renews by itself. Then open `https://soc.example.com`: no warning.
 
-## 6. Each new client
+## 6. Two-step sign-in, then each new client
+
+First protect our own super admin: sign in, open the menu at the top right, **Two-step sign-in**, scan
+the QR code with an authenticator app and keep the backup codes in a safe place. Ask every client's
+tenant admin to do the same; it is each user's choice, the server does not force it yet.
+
 
 1. `/admin/tenants`: **create the tenant** (company name and ID), then set its licensed features.
 2. `/admin/users`: create the client's tenant admin.
@@ -123,7 +128,15 @@ The collector guide is COLLECTOR.md, the PC kit's is GUIDE.md.
 - **Restore test:** once a month start a new server from a snapshot, without giving it the public name,
   and sign in.
 - **Keep `/opt/provigil/.env` in a safe place.** Without its `AGENT_KEYS_SECRET` stored passwords and
-  keys cannot be read again.
+  keys cannot be read again, and users with two-step sign-in cannot sign in.
+- **A user lost the phone and the backup codes:** their tenant admin turns two-step sign-in off in the
+  user list (`/tenant-admin/users`); the super admin can do it for everyone (`/admin/users`, Edit).
+  When it is the only super admin, do it on the server (here for the user `admin`):
+
+  ```
+  sudo docker exec -i clickhouse1 sh -c 'clickhouse-client --user ndr --password "$CLICKHOUSE_PASSWORD"' \
+    <<< "INSERT INTO ndr.user_mfa (user_id, secret, backup) SELECT id, '', '' FROM ndr.users FINAL WHERE username = 'admin'"
+  ```
 - **E-mail:** `/admin/smtp-config`. `/admin/telemetry` shows the server's health and the licence.
 - **Moving the server:** install on the new one from a snapshot, change the A record, then run the
   installer again with `--domain`, so agents learn the new address. They follow the name.
@@ -139,12 +152,13 @@ Make a test tenant, then check each line:
 - [ ] Isolate the PC, wait 10 minutes, release it from the console: it comes back.
 - [ ] Restart the server: PC and collector come back by themselves.
 - [ ] A user of the test tenant cannot see another tenant.
+- [ ] Our super admin is asked for a code after the password.
 - [ ] From outside, only the ports of step 3 answer (`nmap -Pn soc.example.com`).
 - [ ] A snapshot was restored to a second server and you could sign in.
 
 ## 9. Known gaps
 
-- **Two-step sign-in (MFA):** the console has no page to set it up or to enter a code yet. Until then
-  limit port 443 to known office addresses.
+- **Two-step sign-in** is each user's choice; the server cannot force it yet. Limiting port 443 to
+  known office addresses stays the better protection where that is possible.
 - **One server:** when it is down, the console is down. Agents and collectors keep their data and send
   it later.

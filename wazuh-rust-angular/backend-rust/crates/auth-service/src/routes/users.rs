@@ -53,7 +53,15 @@ pub async fn list(
     };
 
     match users {
-        Ok(list) => (StatusCode::OK, Json(json!({ "status": "ok", "users": list }))).into_response(),
+        Ok(mut list) => {
+            match state.db.mfa_user_ids().await {
+                Ok(on) => for u in &mut list {
+                    u["mfa"] = json!(u["id"].as_str().is_some_and(|id| on.contains(id)));
+                },
+                Err(e) => tracing::warn!("users without their two-step sign-in state: {e}"),
+            }
+            (StatusCode::OK, Json(json!({ "status": "ok", "users": list }))).into_response()
+        }
         Err(e) => {
             tracing::error!("get_users error: {}", e);
             (StatusCode::INTERNAL_SERVER_ERROR,
@@ -480,7 +488,12 @@ pub async fn delete(
     }
 
     match state.db.delete_user(&id).await {
-        Ok(()) => (StatusCode::OK, Json(json!({ "status": "ok", "message": "User deleted" }))).into_response(),
+        Ok(()) => {
+            if let Err(e) = state.db.set_mfa(&id, None).await {
+                tracing::warn!("two-step secret of the deleted user '{username}' not removed: {e}");
+            }
+            (StatusCode::OK, Json(json!({ "status": "ok", "message": "User deleted" }))).into_response()
+        }
         Err(e) => {
             tracing::error!("delete_user error: {}", e);
             (StatusCode::INTERNAL_SERVER_ERROR,

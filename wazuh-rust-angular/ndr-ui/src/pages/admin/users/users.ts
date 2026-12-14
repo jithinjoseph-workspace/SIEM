@@ -450,6 +450,14 @@ export class Users implements OnInit {
 
   closeEditUser() { this.editingUser = null; }
 
+  resetMfa(user: any) {
+    if (!confirm(`Turn off two-step sign-in for "${user.username}"? They can then sign in with the password alone until they set it up again.`)) return;
+    this.api.resetUserMfa(user.id).subscribe({
+      next: () => { user.mfa = false; this.showMsg('Two-step sign-in turned off', 'success'); this.cdr.detectChanges(); },
+      error: (e: any) => { this.showMsg(e.error?.message || 'Failed to turn off two-step sign-in', 'error'); this.cdr.detectChanges(); },
+    });
+  }
+
   saveUserEdit() {
     if (!this.editingUser) return;
     if (this.isCurrentSuperAdmin(this.editingUser)) { this.showMsg('Current super admin cannot be edited', 'error'); return; }

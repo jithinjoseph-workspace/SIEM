@@ -19,6 +19,17 @@ pub struct UserRow {
 /// The platform's activity log: sign-ins (here) and console changes (siem-api tenancy.rs), kept 13 months.
 pub const ACTIVITY_DDL: &str = "CREATE TABLE IF NOT EXISTS activity_log (ts DateTime64(3), tenant_id LowCardinality(String), username String, role LowCardinality(String), action LowCardinality(String), method LowCardinality(String), path String, status UInt16, ip String, detail String) ENGINE = MergeTree PARTITION BY toYYYYMM(ts) ORDER BY (tenant_id, ts) TTL toDateTime(ts) + INTERVAL 400 DAY";
 
+/// Two-step sign-in, one row per user; off = an empty secret. Secret and backup codes are sealed with
+/// AGENT_KEYS_SECRET (provigil_common::secrets).
+const MFA_DDL: &str = "CREATE TABLE IF NOT EXISTS user_mfa (user_id String, secret String, backup String, updated_at DateTime64(3) DEFAULT now64(3)) ENGINE = ReplacingMergeTree(updated_at) ORDER BY user_id";
+
+/// A user's two-step sign-in: the authenticator app's secret and the unused backup codes.
+#[derive(Clone)]
+pub struct Mfa {
+    pub secret: String,
+    pub backup: Vec<String>,
+}
+
 /// EDR became a module of its own on 2026-12-10 (it was part of SIEM): once, every client with
 /// `siem` gets `edr`, and every user with the whole-SIEM permission `siem` gets `edr`, so nobody
 /// loses the agent pages. A marker row in `schema_migrations` stops it from running again (an
@@ -59,22 +70,61 @@ impl AuthDb {
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS ai_enabled UInt8 DEFAULT 1").execute().await;
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at DateTime DEFAULT now()").execute().await;
         let _ = client.query(ACTIVITY_DDL).execute().await;
+        let _ = client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await;
         edr_module_migration(&client).await;
         Ok(Self { client })
     }
 
     /// One sign-in in the activity log (siem-api writes the console's changes to the same table).
     pub async fn log_sign_in(&self, tenant_id: &str, username: &str, ok: bool, status: u16, ip: &str, detail: &str) {
+        self.log_activity(tenant_id, username, if ok { "sign-in" } else { "sign-in failed" }, "/api/auth/login", status, ip, detail).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn log_activity(&self, tenant_id: &str, username: &str, action: &str, path: &str, status: u16, ip: &str, detail: &str) {
         let r = self.client
             .query("INSERT INTO activity_log (ts, tenant_id, username, role, action, method, path, status, ip, detail) \
                     SETTINGS async_insert = 1, wait_for_async_insert = 0 \
-                    VALUES (now64(3), ?, ?, '', ?, 'POST', '/api/auth/login', ?, ?, ?)")
-            .bind(tenant_id).bind(username).bind(if ok { "sign-in" } else { "sign-in failed" })
-            .bind(status).bind(ip).bind(detail)
+                    VALUES (now64(3), ?, ?, '', ?, 'POST', ?, ?, ?, ?)")
+            .bind(tenant_id).bind(username).bind(action)
+            .bind(path).bind(status).bind(ip).bind(detail)
             .execute().await;
         if let Err(e) = r {
             tracing::warn!("activity log: {e}");
         }
+    }
+
+    /// The user's two-step sign-in, None when it is off. An error must refuse the sign-in, not skip
+    /// the code; so a missing table (the schema is often made after this service starts) is made here.
+    pub async fn get_mfa(&self, user_id: &str) -> Result<Option<Mfa>> {
+        let read = || self.client.query("SELECT secret, backup FROM user_mfa FINAL WHERE user_id = ?").bind(user_id).fetch_optional::<(String, String)>();
+        let row = match read().await {
+            Ok(r) => r,
+            Err(_) => {
+                self.client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await?;
+                read().await?
+            }
+        };
+        let Some((secret, backup)) = row.filter(|(s, _)| !s.is_empty()) else { return Ok(None) };
+        let secret = provigil_common::secrets::open(&secret);
+        if secret.is_empty() {
+            anyhow::bail!("the secret cannot be opened (AGENT_KEYS_SECRET changed or unset)");
+        }
+        let backup = provigil_common::secrets::open(&backup).split(',').filter(|c| !c.is_empty()).map(str::to_string).collect();
+        Ok(Some(Mfa { secret, backup }))
+    }
+
+    pub async fn set_mfa(&self, user_id: &str, mfa: Option<&Mfa>) -> Result<()> {
+        use provigil_common::secrets::seal;
+        let (secret, backup) = mfa.map(|m| (seal(&m.secret), seal(&m.backup.join(",")))).unwrap_or_default();
+        self.client.query("INSERT INTO user_mfa (user_id, secret, backup) VALUES (?, ?, ?)")
+            .bind(user_id).bind(secret).bind(backup).execute().await?;
+        Ok(())
+    }
+
+    /// The users with two-step sign-in on.
+    pub async fn mfa_user_ids(&self) -> Result<std::collections::HashSet<String>> {
+        Ok(self.client.query("SELECT user_id FROM user_mfa FINAL WHERE secret != ''").fetch_all::<String>().await?.into_iter().collect())
     }
 
     /// Fetch a user by username within a tenant.
@@ -825,10 +875,22 @@ impl AuthDb {
 
 /// Minimal SQL escape — single-quote sanitisation.
 fn escape(s: &str) -> String {
-    s.replace('\'', "\\'")
+    // the backslash first: `\'` would else become `\\'` and close the text (the sign-in's tenant_id is
+    // the caller's, so that was an SQL injection before any password check)
+    s.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
 fn sql_array_literal(items: &[String]) -> String {
     let inner = items.iter().map(|s| format!("'{}'", escape(s))).collect::<Vec<_>>().join(",");
     format!("[{}]", inner)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn escaped_text_stays_inside_its_quotes() {
+        assert_eq!(super::escape(r"o'neil"), r"o\'neil");
+        assert_eq!(super::escape(r"x\' UNION ALL SELECT"), r"x\\\' UNION ALL SELECT");
+        assert_eq!(super::escape(r"x\"), r"x\\");
+    }
 }

@@ -39,6 +39,7 @@ export const routes: Routes = [
       { path: 'setup',       canActivate: [authGuard], data: { permission: 'setup'                        }, loadComponent: () => import('../pages/analyst/setup/setup').then(m => m.Setup) },
       { path: 'settings',    canActivate: [authGuard], loadComponent: () => import('../pages/analyst/settings/settings').then(m => m.Settings) },
       { path: 'support',        canActivate: [authGuard], loadComponent: () => import('../pages/analyst/support/support').then(m => m.Support) },
+      { path: 'security',       canActivate: [authGuard], loadComponent: () => import('../pages/shared/two-step/two-step').then(m => m.TwoStep) },
       { path: 'honeypots',      canActivate: [authGuard], data: { permission: 'honeypots'     }, loadComponent: () => import('../pages/analyst/honeypots/honeypots').then(m => m.Honeypots) },
       { path: 'retrospective',  canActivate: [authGuard], data: { permission: 'retrospective' }, loadComponent: () => import('../pages/analyst/retrospective/retrospective').then(m => m.Retrospective) },
       /* ── ProVigil Unified SIEM Suite ── */
@@ -165,6 +166,7 @@ export const routes: Routes = [
       { path: 'trusted-domains', loadComponent: () => import('../pages/admin/trusted-domains/trusted-domains').then(m => m.TrustedDomains) },
       { path: 'smtp-config',     loadComponent: () => import('../pages/admin/smtp-config/smtp-config').then(m => m.SmtpConfig) },
       { path: 'support',         loadComponent: () => import('../pages/admin/support/support').then(m => m.Support) },
+      { path: 'security',        loadComponent: () => import('../pages/shared/two-step/two-step').then(m => m.TwoStep) },
       { path: 'siem-sources',    loadComponent: () => import('../pages/siem/sources/siem-sources').then(m => m.SiemSources) },
       { path: 'siem-manager',    loadComponent: () => import('../pages/admin/siem-manager/siem-manager').then(m => m.SiemManager) },
       { path: 'swarm',           loadComponent: () => import('../pages/admin/swarm-federation/swarm-federation').then(m => m.SwarmFederation) },
@@ -186,6 +188,7 @@ export const routes: Routes = [
       { path: 'trusted-domains',loadComponent: () => import('../pages/tenant-admin/trusted-domains/trusted-domains').then(m => m.TrustedDomains) },
       { path: 'sessions',       loadComponent: () => import('../pages/tenant-admin/sessions/sessions').then(m => m.Sessions) },
       { path: 'profile',        loadComponent: () => import('../pages/tenant-admin/profile/profile').then(m => m.Profile) },
+      { path: 'security',       loadComponent: () => import('../pages/shared/two-step/two-step').then(m => m.TwoStep) },
       { path: 'setup',          loadComponent: () => import('../pages/tenant-admin/setup/setup').then(m => m.Setup) },
       { path: 'siem-sources',   loadComponent: () => import('../pages/siem/sources/siem-sources').then(m => m.SiemSources) },
       { path: 'syslog-devices', loadComponent: () => import('../pages/tenant-admin/syslog-devices/syslog-devices').then(m => m.SyslogDevices) },

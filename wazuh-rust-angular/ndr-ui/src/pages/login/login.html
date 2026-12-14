@@ -28,8 +28,8 @@
       <!-- Card -->
       <div class="login-card">
         <div class="login-card-header">
-          <h2 class="login-card-heading">Sign in to your account</h2>
-          <p class="login-card-sub">Enter your credentials to access the security workspace</p>
+          <h2 class="login-card-heading">{{ mfaSession ? 'Enter your code' : 'Sign in to your account' }}</h2>
+          <p class="login-card-sub">{{ mfaSession ? 'Open your authenticator app and type the 6-digit code for ProVigil' : 'Enter your credentials to access the security workspace' }}</p>
         </div>
 
         <!-- Error banner -->
@@ -44,7 +44,7 @@
         </div>
 
         <!-- Login Form (Required for browser autofill) -->
-        <form (ngSubmit)="login()">
+        <form *ngIf="!mfaSession" (ngSubmit)="login()">
           <!-- Username field -->
           <div class="login-field">
             <label class="login-label" for="login-username">Username</label>
@@ -108,6 +108,20 @@
           <!-- Forgot Password Link -->
           <div class="login-forgot-link">
             <a href="javascript:void(0)" (click)="openForgotModal()">Forgot password?</a>
+          </div>
+        </form>
+
+        <!-- Second step: the two-step code -->
+        <form *ngIf="mfaSession" (ngSubmit)="verifyMfa()">
+          <div class="login-field">
+            <label class="login-label" for="login-mfa-code">Code</label>
+            <input id="login-mfa-code" name="code" [(ngModel)]="mfaCode" class="login-input" placeholder="123456"
+              autocomplete="one-time-code" maxlength="12" aria-describedby="login-mfa-help" />
+            <p id="login-mfa-help" class="login-card-sub">No phone? Type one of your backup codes. Without those, ask your administrator to reset two-step sign-in.</p>
+          </div>
+          <button type="submit" [disabled]="loading" class="login-btn" [class.login-btn--loading]="loading">{{ loading ? 'Checking...' : 'Verify' }}</button>
+          <div class="login-forgot-link">
+            <a href="javascript:void(0)" (click)="backToPassword()">Back</a>
           </div>
         </form>
 

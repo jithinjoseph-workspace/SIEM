@@ -8668,7 +8668,7 @@ pub async fn get_bundle_contents(
                         Ok(f) => f,
                         Err(_) => continue,
                     };
-                    let name = file.name().to_string();
+                    let Ok(name) = file.name().map(|n| n.to_string()) else { continue };
                     if name == "session_metadata.json" {
                         let mut text = String::new();
                         use std::io::Read;

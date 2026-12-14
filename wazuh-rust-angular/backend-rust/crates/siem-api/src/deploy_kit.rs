@@ -180,7 +180,7 @@ mod tests {
         let f = vec![("install-provigil.ps1".to_string(), crlf("a\nb\n"))];
         let z = zip(&f, &json!({ "token": "t" })).unwrap();
         let mut a = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();
-        let mut names: Vec<String> = a.file_names().map(str::to_string).collect();
+        let mut names: Vec<String> = a.file_names().map(|n| n.unwrap().to_string()).collect();
         names.sort();
         assert_eq!(names, ["ProVigilDeploy/deploy.json", "ProVigilDeploy/install-provigil.ps1"]);
         let mut s = String::new();

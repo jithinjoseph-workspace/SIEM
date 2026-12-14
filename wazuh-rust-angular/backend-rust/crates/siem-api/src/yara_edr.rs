@@ -108,8 +108,9 @@ async fn fetch() -> Result<(String, usize), String> {
         zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("zip: {e}"))?;
     let name = zip
         .file_names()
+        .filter_map(Result::ok)
         .find(|n| n.ends_with(".yar"))
-        .map(String::from)
+        .map(|n| n.to_string())
         .ok_or("no .yar file in the release")?;
     let mut core = String::new();
     std::io::Read::read_to_string(

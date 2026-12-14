@@ -496,6 +496,8 @@ services:
       # the names in the agents' certificate: this PC's address (and its DNS name, when set)
       - SIEM_LAN_IP=${HOST_IP}
       - SITE_DOMAIN=${SITE_DOMAIN:-}
+      # hosted (provigil-install.sh --domain): the public name and address, the only ones agents are told
+      - GATEWAY_PUBLIC_HOSTS=${GATEWAY_PUBLIC_HOSTS:-}
       - CLICKHOUSE_URL=${DATALAKE_URL:-http://clickhouse1:8123}
       # tables the programs create get copies on every ClickHouse server (specs/provigil-nodes.md, N4a)
       - CLICKHOUSE_CLUSTER=${CLICKHOUSE_CLUSTER:-ndr_cluster}

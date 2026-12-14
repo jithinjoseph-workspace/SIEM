@@ -15,7 +15,7 @@ a single computer.
 | Step | On-prem (server at the customer) | Cloud (ProVigil hosted, collectors at the customer) |
 |---|---|---|
 | ProVigil server | fixed IP and a DNS record, e.g. `provigil.company.local` | a public DNS name, e.g. `acme.provigil.example`; TLS passed straight to the gateway (no load balancer ending TLS) |
-| ProVigil `.env` | `SITE_DOMAIN=provigil.company.local` | `SITE_DOMAIN=` and `GATEWAY_PUBLIC_HOSTS=` the public name |
+| ProVigil `.env` | `SITE_DOMAIN=provigil.company.local` | install with `--domain <public name>` (deploy/server/CLOUD.md) |
 | Firewall | PCs and collectors to the server: 8443, 8089 | customer site out to the public name: 8443, 8089; nothing in |
 | Each collector | fixed IP and a DNS record, e.g. `wec01.company.local` | the same, at the customer |
 | PCs | point at the collector's name (Group Policy or the kit) | the same |

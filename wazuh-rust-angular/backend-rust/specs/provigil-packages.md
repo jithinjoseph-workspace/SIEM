@@ -147,6 +147,12 @@ Windows), also for its router link. Tested in the Ubuntu 24.04 install: 5 simula
 (provigil-loadtest, `grpcs://` with the CA from /api/server-info and the tenant key) enrolled,
 880 events sent and 880 stored, alerts made by the rules engine, the agents active in the console.
 
+Built 2026-12-14: `provigil-install.sh --domain NAME` for a hosted server. It sets `SITE_DOMAIN` and
+`GATEWAY_PUBLIC_HOSTS` (name and public IPv4 address, from DNS); before, the compose file did not pass
+the second one, so agents were told the cloud machine's private addresses. A reinstall keeps both.
+The address is included because an isolated PC cannot look names up; `isolation_allow`
+(`provigil_manager.rs`) keeps it reachable. Guide: deploy/server/CLOUD.md. Not yet tested: a full install in a cloud.
+
 ## 7. Decisions (owner delegated)
 
 - No per-customer build: a licence file next to the same installer, like every major vendor.

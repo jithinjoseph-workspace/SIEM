@@ -1787,19 +1787,33 @@ pub async fn restore_file(agent_id: &str, id: &str) -> Result<(), String> {
 }
 
 /// The manager addresses an isolated host keeps reaching: `SIEM_LAN_IP` (else
-/// `MANAGER_IP`) and `EDR_ISOLATION_ALLOW` (comma-separated, e.g. a NAT address).
+/// `MANAGER_IP`), a hosted server's public address (in `GATEWAY_PUBLIC_HOSTS`: agents know no
+/// other) and `EDR_ISOLATION_ALLOW` (comma-separated, e.g. a NAT address).
 pub fn isolation_allow() -> Vec<std::net::Ipv4Addr> {
     let own = std::env::var("SIEM_LAN_IP")
         .or_else(|_| std::env::var("MANAGER_IP"))
         .unwrap_or_default();
     let extra = std::env::var("EDR_ISOLATION_ALLOW").unwrap_or_default();
-    let mut v: Vec<std::net::Ipv4Addr> = own
-        .split(',')
-        .chain(extra.split(','))
-        .filter_map(|a| a.trim().parse().ok())
-        .collect();
-    v.dedup();
+    let public = std::env::var("GATEWAY_PUBLIC_HOSTS").unwrap_or_default();
+    ipv4s(&[&own, &public, &extra])
+}
+
+/// The IPv4 addresses in comma lists of names and addresses, each once.
+fn ipv4s(lists: &[&str]) -> Vec<std::net::Ipv4Addr> {
+    let mut v: Vec<std::net::Ipv4Addr> = Vec::new();
+    for a in lists.iter().flat_map(|l| l.split(',')).filter_map(|a| a.trim().parse().ok()) {
+        if !v.contains(&a) {
+            v.push(a);
+        }
+    }
     v
+}
+
+#[cfg(test)]
+#[test]
+fn an_isolated_pc_keeps_a_hosted_servers_public_address() {
+    let got: Vec<String> = ipv4s(&["10.0.0.4", "soc.example.com, 203.0.113.9", "203.0.113.9,"]).iter().map(|a| a.to_string()).collect();
+    assert_eq!(got, ["10.0.0.4", "203.0.113.9"]);
 }
 
 /// EDR: isolates the agent's host for `timeout` s (its execd lifts it then, even

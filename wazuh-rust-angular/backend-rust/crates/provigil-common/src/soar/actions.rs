@@ -60,6 +60,11 @@ pub async fn execute_action(
     let detail: String;
 
     'action: {
+    // also an approved step, whose playbook was checked before it was held
+    if let Some(lacks) = super::needs::action(&pb.action_type, &ctx.modules) {
+        detail = super::needs::refusal(&format!("Not run: {}", pb.action_type), &lacks);
+        break 'action;
+    }
     // the product (e.g. the SIEM with its ProVigil integrations) runs it its own way
     if let Some((ok, d)) = store.soar_product_action(pb, &config, ctx).await {
         status = if ok { "success" } else { "failed" }.to_string();

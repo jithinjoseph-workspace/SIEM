@@ -847,6 +847,7 @@ pub fn context(alert: &Value, tenant: &str) -> SoarContext {
         community_id: s(&alert["id"]),
         tenant_id: tenant.to_string(),
         alert: Some(alert.clone()),
+        modules: Vec::new(),
     }
 }
 
@@ -921,10 +922,12 @@ pub async fn run_playbooks(store: &Store, alerts: Vec<(Value, String)>) {
         if pbs.is_empty() {
             continue;
         }
-        let ctx = context(&alert, &tenant);
+        let mut ctx = context(&alert, &tenant);
+        ctx.modules = store.state.as_ref().map(|s| crate::licence::modules_of(s, &tenant)).unwrap_or_default();
+        // a saved playbook that needs a module the licence no longer has stays, but does not run
         for pb in pbs
             .iter()
-            .filter(|pb| ps::conditions::evaluate_condition(pb, &ctx))
+            .filter(|pb| ps::conditions::evaluate_condition(pb, &ctx) && ps::needs::of(pb, &ctx.modules).is_none())
         {
             if !allow_run(pb) {
                 continue;
@@ -989,7 +992,8 @@ pub(crate) async fn run_approved(state: &AppState, tenant: &str, playbook_id: &s
     let all = st.playbooks(tenant).await.unwrap_or_default();
     // one step of a multi-step playbook is `<playbook id>#<step>`
     let pb = all.iter().find(|p| p.id == playbook_id).cloned().or_else(|| ps::flow::find_step(&all, playbook_id)).ok_or("The playbook was deleted; nothing was run")?;
-    let ctx = context(alert, tenant);
+    let mut ctx = context(alert, tenant);
+    ctx.modules = crate::licence::modules_of(state, tenant);
     let (status, detail) = ps::actions::execute_action(&st, &pb, &ctx).await;
     if status == "success" { Ok(format!("{detail} ({reason})")) } else { Err(detail) }
 }
@@ -1150,11 +1154,19 @@ pub async fn get_integrations(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> Json<Value> {
-    let list = store(&state)
-        .integrations(&ctx.scope())
-        .await
-        .unwrap_or_default();
-    Json(json!({ "status": "ok", "integrations": list.into_iter().map(mask).collect::<Vec<_>>() }))
+    let tenant = ctx.scope();
+    let modules = crate::licence::modules_of(&state, &tenant);
+    let list = store(&state).integrations(&tenant).await.unwrap_or_default();
+    // one of a module the client no longer has is still listed, so it can be switched off or deleted
+    let list: Vec<Value> = list
+        .into_iter()
+        .map(|i| {
+            let mut i = mask(i);
+            i["needs"] = json!(ps::needs::integration(i["type"].as_str().unwrap_or(""), &modules).unwrap_or_default());
+            i
+        })
+        .collect();
+    Json(json!({ "status": "ok", "integrations": list }))
 }
 
 #[derive(Deserialize)]
@@ -1171,6 +1183,20 @@ pub struct IntegrationReq {
     enabled: Option<bool>,
 }
 
+/// `GET /api/soar/tools`: the integrations, playbook actions and conditions this client's licence
+/// does not open, each with what it lacks.
+pub async fn get_tools(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Json<Value> {
+    ok_data(ps::needs::locked(&crate::licence::modules_of(&state, &ctx.scope())))
+}
+
+/// `Err` when the client's licence does not open integrations of this kind.
+fn integration_allowed(state: &AppState, tenant: &str, kind: &str) -> Result<(), String> {
+    match ps::needs::integration(kind, &crate::licence::modules_of(state, tenant)) {
+        Some(lacks) => Err(ps::needs::refusal("This integration", &lacks)),
+        None => Ok(()),
+    }
+}
+
 /// `POST /api/soar/integrations`
 pub async fn save_integration(
     State(state): State<AppState>,
@@ -1179,6 +1205,9 @@ pub async fn save_integration(
 ) -> Json<Value> {
     if r.name.trim().is_empty() || r.kind.trim().is_empty() {
         return err("name and type required");
+    }
+    if let Err(e) = integration_allowed(&state, &ctx.scope(), &r.kind) {
+        return err(e);
     }
     let config = merge_secrets(r.config, None);
     if let Err(e) = validate_integration(&r.kind, &config).await {
@@ -1221,6 +1250,9 @@ pub async fn update_integration(
     } else {
         r.kind
     };
+    if let Err(e) = integration_allowed(&state, &tenant, &kind) {
+        return err(e);
+    }
     if let Err(e) = validate_integration(&kind, &config).await {
         return err(e);
     }
@@ -1256,6 +1288,11 @@ pub async fn toggle_integration(
     let Some(old) = st.integration(&tenant, &r.id).await else {
         return err("Integration not found");
     };
+    if r.enabled == Some(true) {
+        if let Err(e) = integration_allowed(&state, &tenant, old["type"].as_str().unwrap_or("")) {
+            return err(e);
+        }
+    }
     match st
         .put_integration(
             &tenant,
@@ -1308,6 +1345,7 @@ pub async fn test_integration(
     };
     let config = merge_secrets(r.config, old.as_ref().map(|o| &o["config"]));
     let result: Result<String, String> = async {
+        integration_allowed(&state, &ctx.scope(), &r.kind)?;
         validate_integration(&r.kind, &config).await?;
         let test_alert = json!({
             "timestamp": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3f%z").to_string(),
@@ -1342,9 +1380,9 @@ pub async fn test_integration(
     }
 }
 
-/// `GET /api/soar/native/templates`: ready-made multi-step playbooks (flow.rs).
-pub async fn get_playbook_templates() -> Json<Value> {
-    ok_data(ps::flow::templates())
+/// `GET /api/soar/native/templates`: the ready-made multi-step playbooks this client can run (flow.rs).
+pub async fn get_playbook_templates(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Json<Value> {
+    ok_data(ps::needs::templates(&crate::licence::modules_of(&state, &ctx.scope())))
 }
 
 /// `GET /api/soar/native/playbooks`
@@ -1352,8 +1390,9 @@ pub async fn get_playbooks(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> Json<Value> {
-    match store(&state).playbooks(&ctx.scope()).await {
-        Ok(p) => ok_data(p),
+    let tenant = ctx.scope();
+    match store(&state).playbooks(&tenant).await {
+        Ok(p) => ok_data(ps::needs::with_needs(p, &crate::licence::modules_of(&state, &tenant))),
         Err(e) => err(e),
     }
 }
@@ -1377,9 +1416,15 @@ pub struct PlaybookReq {
     action_config: String,
 }
 
-async fn validate_playbook(r: &PlaybookReq) -> Result<(), String> {
+async fn validate_playbook(r: &PlaybookReq, modules: &[String]) -> Result<(), String> {
     if r.name.trim().is_empty() || r.action_type.trim().is_empty() {
         return Err("name and action type required".into());
+    }
+    // a saved one can still be switched off
+    if r.enabled != Some(false) {
+        if let Some(lacks) = ps::needs::playbook(&r.action_type, &r.action_config, &r.cond_field, modules) {
+            return Err(ps::needs::refusal("This playbook", &lacks));
+        }
     }
     let cfg: Value = serde_json::from_str(if r.action_config.is_empty() {
         "{}"
@@ -1404,7 +1449,7 @@ pub async fn create_playbook(
     Extension(ctx): Extension<AuthCtx>,
     Json(r): Json<PlaybookReq>,
 ) -> Json<Value> {
-    if let Err(e) = validate_playbook(&r).await {
+    if let Err(e) = validate_playbook(&r, &crate::licence::modules_of(&state, &ctx.scope())).await {
         return err(e);
     }
     match store(&state)
@@ -1423,7 +1468,7 @@ pub async fn update_playbook(
     Path(id): Path<String>,
     Json(r): Json<PlaybookReq>,
 ) -> Json<Value> {
-    if let Err(e) = validate_playbook(&r).await {
+    if let Err(e) = validate_playbook(&r, &crate::licence::modules_of(&state, &ctx.scope())).await {
         return err(e);
     }
     match store(&state).update_playbook(&ctx.scope(), &id, &r).await {
@@ -1824,6 +1869,61 @@ mod tests {
             action_type: action.into(),
             action_config: config.to_string(),
         }
+    }
+
+    /// A client that had EDR and lost it: what it saved is kept, marked and not run, and nothing new
+    /// of EDR can be saved. Scratch tenant database, dropped at the end.
+    /// `cargo test -p siem-api soar::tests::tools_follow_the_licence -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn tools_follow_the_licence() {
+        let st = crate::analyst_tests::state().await;
+        assert!(st.db.is_connected(), "ClickHouse is not reachable (CLICKHOUSE_URL)");
+        let tenant = format!("soarlic{}", std::process::id());
+        let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
+        let licence = |features: &[&str]| {
+            let mut t = st.tenants.write().unwrap();
+            t.retain(|r| r.id != tenant);
+            t.push(serde_json::from_value(json!({ "id": tenant, "name": tenant, "features": features })).unwrap());
+        };
+        let user = AuthCtx { username: "t".into(), role: "tenant_admin".into(), tenant_id: tenant.clone(), permissions: vec![], features: vec![], requested_tenant: None };
+        let (state, who) = (|| State(st.clone()), || Extension(user.clone()));
+        let result = std::panic::AssertUnwindSafe(async {
+            licence(&["siem", "soar", "edr"]);
+            let edr = || pb_req("Vendor EDR", "rule_level", ">=", "10", "edr_isolate", json!({}), true);
+            assert_eq!(create_playbook(state(), who(), Json(edr())).await["status"], "success");
+            let case = pb_req("Open a case", "rule_level", ">=", "10", "create_case", json!({}), true);
+            assert_eq!(create_playbook(state(), who(), Json(case)).await["status"], "success");
+            let falcon = || IntegrationReq { id: String::new(), name: "Falcon".into(), kind: "crowdstrike".into(), config: json!({ "client_id": "x" }), enabled: None };
+            let int = save_integration(state(), who(), Json(falcon())).await["id"].as_str().unwrap().to_string();
+
+            licence(&["siem", "soar"]);
+            let list = get_playbooks(state(), who()).await;
+            let by = |name: &str| list["data"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap().clone();
+            assert_eq!((&by("Vendor EDR")["needs"], &by("Open a case")["needs"]), (&json!("EDR"), &json!("")));
+            run_playbooks(&store(&st), vec![(alert(), tenant.clone())]).await;
+            let runs = get_runs(state(), who()).await;
+            let ran: Vec<_> = runs["data"].as_array().unwrap().iter().map(|r| r["playbook_name"].clone()).collect();
+            assert_eq!(ran, [json!("Open a case")], "the EDR one did not run");
+            let approved = run_approved(&st, &tenant, by("Vendor EDR")["id"].as_str().unwrap(), &alert(), "").await;
+            assert!(approved.unwrap_err().contains("needs EDR"), "held before the licence changed");
+
+            assert!(create_playbook(state(), who(), Json(edr())).await["message"].as_str().unwrap().contains("needs EDR"));
+            let id = || Path(by("Vendor EDR")["id"].as_str().unwrap().to_string());
+            assert_eq!(update_playbook(state(), who(), id(), Json(edr())).await["status"], "error");
+            assert_eq!(update_playbook(state(), who(), id(), Json(PlaybookReq { enabled: Some(false), ..edr() })).await["status"], "success", "it can be switched off");
+
+            assert!(save_integration(state(), who(), Json(falcon())).await["message"].as_str().unwrap().contains("needs EDR"));
+            assert_eq!(get_integrations(state(), who()).await["integrations"][0]["needs"], "EDR");
+            let switch = |on: bool| IntegrationReq { id: int.clone(), enabled: Some(on), ..falcon() };
+            assert_eq!(toggle_integration(state(), who(), Json(switch(false))).await["status"], "ok");
+            assert_eq!(toggle_integration(state(), who(), Json(switch(true))).await["status"], "error");
+            assert_eq!(get_tools(state(), who()).await["data"]["actions"]["edr_isolate"], "EDR");
+            assert_eq!(delete_integration(state(), who(), Some(Path(int.clone())), None).await["status"], "ok");
+        });
+        let result = futures_util::FutureExt::catch_unwind(result).await;
+        st.db.root().query(&provigil_common::ddl::on_cluster(&format!("DROP DATABASE IF EXISTS `{dbname}`"))).execute().await.unwrap();
+        result.unwrap();
     }
 
     /// Against the local ClickHouse, in a scratch tenant database it drops:

@@ -1688,9 +1688,12 @@ pub async fn process_correlation_hit(state: &AppState, hit: CorrelationHit) {
 // ── Execute all SOAR automation under one score gate ─────────────────────
 // Native playbooks were previously ungated and fired for every alert regardless
 // of score, which caused duplicate notifications alongside the legacy path below.
-// All three paths now share the same soar_threshold check.
+// All three paths now share the same soar_threshold check, and need SOAR in the licence.
 #[cfg(feature = "soar")]
-if risk.score >= soar_threshold {
+let run_soar = risk.score >= soar_threshold
+    && provigil_common::modules::client_has(&get_effective_features(state, &tenant_id).await, provigil_common::modules::SOAR);
+#[cfg(feature = "soar")]
+if run_soar {
     // 1. Native playbooks — tenant-scoped, each evaluates its own condition
     crate::soar::execute_native_playbooks(state, hit.clone(), risk.clone(), enrichment.clone(), &tenant_id).await;
 
@@ -1807,7 +1810,7 @@ for pb in &playbooks {
 
 // 3. Integrations — tenant-scoped (was hardcoded to "default" tenant)
 #[cfg(feature = "soar")]
-if risk.score >= soar_threshold {
+if run_soar {
 let integrations = state.ch_storage
     .get_integrations_by_tenant(&tenant_id).await
     .unwrap_or_default();
@@ -3409,7 +3412,7 @@ pub async fn set_tenant_features(
 pub async fn get_effective_features(state: &AppState, tenant_id: &str) -> Vec<String> {
     if let Some(lic) = &state.verified_license {
         if lic.tenant_id == tenant_id {
-            return lic.features.clone();
+            return provigil_common::modules::with_split_modules(lic.features.clone(), lic.iat);
         }
     }
     state.ch_storage.get_tenant_features(tenant_id).await
@@ -4899,15 +4902,26 @@ pub async fn get_integrations(
 ) -> Json<Value> {
     let tenant_id = extract_claims(&headers).map(|c| c.tenant_id).unwrap_or_else(|| "default".to_string());
     match state.ch_storage.get_integrations_by_tenant(&tenant_id).await {
-        Ok(integrations) => Json(json!({
-            "status": "ok",
-            "integrations": integrations
-        })),
+        Ok(mut integrations) => {
+            let modules = get_effective_features(&state, &tenant_id).await;
+            for i in &mut integrations {
+                i["needs"] = json!(provigil_common::soar::needs::integration(i["type"].as_str().unwrap_or(""), &modules).unwrap_or_default());
+            }
+            Json(json!({ "status": "ok", "integrations": integrations }))
+        }
         Err(_) => Json(json!({
             "status": "ok",
             "integrations": []
         }))
     }
+}
+
+/// The refusal when the client's licence does not open integrations of this kind (soar/needs.rs).
+#[cfg(feature = "soar")]
+async fn integration_refusal(state: &AppState, tenant_id: &str, kind: &str) -> Option<Json<Value>> {
+    use provigil_common::soar::needs;
+    let lacks = needs::integration(kind, &get_effective_features(state, tenant_id).await)?;
+    Some(Json(json!({ "status": "error", "message": needs::refusal("This integration", &lacks) })))
 }
 
 // POST /api/soar/integrations
@@ -4931,6 +4945,10 @@ pub async fn save_integration(
             "status": "error",
             "message": "name and type required"
         }));
+    }
+
+    if let Some(refused) = integration_refusal(&state, &tenant_id, &int_type).await {
+        return refused;
     }
 
     // Test connection before saving
@@ -5125,12 +5143,16 @@ async fn test_integration(
 // POST /api/soar/integrations/test
 #[cfg(feature = "soar")]
 pub async fn test_integration_endpoint(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
+    axum::extract::Extension(claims): axum::extract::Extension<AuthClaims>,
     Json(payload): Json<Value>,
 ) -> Json<Value> {
     let int_type = payload["type"]
         .as_str().unwrap_or("").to_string();
     let config = payload["config"].to_string();
+    if let Some(refused) = integration_refusal(&state, &claims.tenant_id, &int_type).await {
+        return refused;
+    }
     
     let result = test_integration(&int_type, &config).await;
     Json(json!({
@@ -5152,7 +5174,14 @@ pub async fn toggle_integration(
         .as_str().unwrap_or("").to_string();
     let enabled = payload["enabled"]
         .as_bool().unwrap_or(false);
-    
+
+    if enabled {
+        let all = state.ch_storage.get_integrations_by_tenant(&tenant_id).await.unwrap_or_default();
+        let kind = all.iter().find(|i| i["id"] == json!(id)).and_then(|i| i["type"].as_str()).unwrap_or("");
+        if let Some(refused) = integration_refusal(&state, &tenant_id, kind).await {
+            return refused;
+        }
+    }
     match state.ch_storage
         .toggle_integration(&id, enabled, &tenant_id).await {
         Ok(_) => Json(json!({
@@ -5212,6 +5241,9 @@ pub async fn update_integration(
         }));
     }
 
+    if let Some(refused) = integration_refusal(&state, &tenant_id, &int_type).await {
+        return refused;
+    }
     match state.ch_storage
         .update_integration(&id, &name, &int_type, &config, &tenant_id)
         .await
@@ -8295,15 +8327,24 @@ pub async fn get_native_playbooks(
     axum::extract::Extension(claims): axum::extract::Extension<AuthClaims>,
 ) -> Json<Value> {
     match state.ch_storage.get_native_playbooks(&claims.tenant_id).await {
-        Ok(pbs) => Json(json!({"status": "success", "data": pbs})),
+        Ok(pbs) => {
+            let modules = get_effective_features(&state, &claims.tenant_id).await;
+            Json(json!({"status": "success", "data": provigil_common::soar::needs::with_needs(pbs, &modules)}))
+        }
         Err(e) => Json(json!({"status": "error", "message": e.to_string()}))
     }
 }
 
-/// A multi-step playbook's flow is checked before it is saved (provigil_common flow.rs).
+/// Checked before a playbook is saved: the client's licence opens every part of it (a saved one can
+/// still be switched off), and a multi-step flow is valid (provigil_common needs.rs, flow.rs).
 #[cfg(feature = "soar")]
-async fn check_flow(action_type: &str, action_config: &str) -> Result<(), String> {
+async fn check_playbook(modules: &[String], enabled: bool, cond_field: &str, action_type: &str, action_config: &str) -> Result<(), String> {
     use provigil_common::soar as ps;
+    if enabled {
+        if let Some(lacks) = ps::needs::playbook(action_type, action_config, cond_field, modules) {
+            return Err(ps::needs::refusal("This playbook", &lacks));
+        }
+    }
     if action_type == ps::flow::ACTION {
         for u in ps::flow::webhook_urls(&ps::flow::validate(action_config)?) {
             ps::check_url(&u).await?;
@@ -8312,10 +8353,14 @@ async fn check_flow(action_type: &str, action_config: &str) -> Result<(), String
     Ok(())
 }
 
-/// `GET /api/soar/native/templates`: ready-made multi-step playbooks.
+/// `GET /api/soar/native/templates`: the ready-made multi-step playbooks this client can run.
 #[cfg(feature = "soar")]
-pub async fn get_playbook_templates() -> Json<Value> {
-    Json(json!({"status": "success", "data": provigil_common::soar::flow::templates()}))
+pub async fn get_playbook_templates(
+    State(state): State<AppState>,
+    axum::extract::Extension(claims): axum::extract::Extension<AuthClaims>,
+) -> Json<Value> {
+    let modules = get_effective_features(&state, &claims.tenant_id).await;
+    Json(json!({"status": "success", "data": provigil_common::soar::needs::templates(&modules)}))
 }
 
 #[cfg(feature = "soar")]
@@ -8341,7 +8386,8 @@ pub async fn create_native_playbook(
         tenant_id: claims.tenant_id,
     };
 
-    if let Err(e) = check_flow(&pb.action_type, &pb.action_config).await {
+    let modules = get_effective_features(&state, &pb.tenant_id).await;
+    if let Err(e) = check_playbook(&modules, pb.enabled == 1, &pb.cond_field, &pb.action_type, &pb.action_config).await {
         return Json(json!({"status": "error", "message": e}));
     }
     match state.ch_storage.insert_native_playbook(&pb).await {
@@ -8366,7 +8412,8 @@ pub async fn update_native_playbook(
     let action_type = payload.get("action_type").and_then(|v| v.as_str()).unwrap_or("");
     let action_config = payload.get("action_config").and_then(|v| v.as_str()).unwrap_or("{}");
 
-    if let Err(e) = check_flow(action_type, action_config).await {
+    let modules = get_effective_features(&state, &claims.tenant_id).await;
+    if let Err(e) = check_playbook(&modules, enabled == 1, cond_field, action_type, action_config).await {
         return Json(json!({"status": "error", "message": e}));
     }
     match state.ch_storage.update_native_playbook(

@@ -44,7 +44,14 @@ pub fn client_has(features: &[String], module: &str) -> bool {
 /// The answer a server gives when a module is not in the client's licence (HTTP 403).
 /// `module` may name alternatives, "ndr|siem".
 pub fn refusal(module: &str) -> String {
-    let name = module
+    let name = names(module);
+    serde_json::json!({ "status": "error", "code": "MODULE_NOT_LICENSED", "module": module,
+        "message": format!("{name} is not part of this organisation's licence") }).to_string()
+}
+
+/// A module's name for people; alternatives ("ndr|siem") as "NDR or SIEM".
+pub fn names(module: &str) -> String {
+    module
         .split('|')
         .map(|m| match m {
             SIEM => "SIEM",
@@ -57,9 +64,7 @@ pub fn refusal(module: &str) -> String {
             other => other,
         })
         .collect::<Vec<_>>()
-        .join(" or ");
-    serde_json::json!({ "status": "error", "code": "MODULE_NOT_LICENSED", "module": module,
-        "message": format!("{name} is not part of this organisation's licence") }).to_string()
+        .join(" or ")
 }
 
 #[cfg(test)]

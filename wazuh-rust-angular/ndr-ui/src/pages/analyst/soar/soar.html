@@ -154,7 +154,7 @@
       </span>
     </button>
 
-    <button (click)="switchTab('identity')"
+    <button *ngIf="can('actions', 'entra_disable_user')" (click)="switchTab('identity')"
       [class]="'relative flex items-center gap-2 px-6 py-3 text-base font-bold transition-all rounded-full ' +
         (activeTab() === 'identity' ? 'bg-violet-500 text-white shadow-[0_0_20px_rgba(139,92,246,0.5)]' : 'bg-transparent text-gray-400 hover:text-white hover:bg-white/5')">
       <lucide-icon [name]="UserXIcon" class="w-5 h-5"></lucide-icon>
@@ -1119,7 +1119,7 @@
     <div class="flex flex-wrap items-center gap-2 mb-4">
       <span class="w-full text-xs text-on-surface-variant/80">Runs automatically, no setup needed: incidents from related alerts, their triage verdict, and alert e-mails (tenant settings). Playbooks act through your own integrations (Slack, PagerDuty, VirusTotal...), so they start when you save one.</span>
       <span class="text-xs text-on-surface-variant">Start from:</span>
-      <button *ngFor="let t of starters" (click)="useStarter(t)" [title]="t.desc"
+      <button *ngFor="let t of licensedStarters()" (click)="useStarter(t)" [title]="t.desc"
         class="text-[11px] px-2.5 py-1 rounded-md border border-white/10 bg-[#121212] text-on-surface-variant hover:text-white hover:border-primary/50 transition-colors">{{ t.name }}</button>
       <span *ngIf="flowTemplates.length" class="w-full h-0"></span>
       <span *ngIf="flowTemplates.length" class="text-xs text-on-surface-variant">Multi-step flows:</span>
@@ -1155,7 +1155,7 @@
           <tr *ngFor="let pb of playbooks()" class="soar-row group hover:bg-white/5 transition-colors">
             <!-- Toggle -->
             <td class="px-4 py-3.5">
-              <button (click)="togglePlaybook(pb)" [title]="pb.enabled ? 'Click to disable' : 'Click to enable'"
+              <button (click)="togglePlaybook(pb)" [disabled]="pb.needs && !pb.enabled" [title]="pb.enabled ? 'Click to disable' : 'Click to enable'"
                 [class]="'soar-switch ' + (pb.enabled ? 'bg-primary on' : 'bg-outline/20')">
                 <div class="soar-switch-thumb"></div>
               </button>
@@ -1165,7 +1165,7 @@
               <div class="flex items-center gap-2">
                 <div [class]="'w-1 h-8 rounded-full flex-shrink-0 ' + (pb.enabled ? 'bg-primary' : 'bg-outline/20')"></div>
                 <div>
-                  <div class="text-sm font-semibold text-white leading-tight">{{ pb.name }}</div>
+                  <div class="text-sm font-semibold text-white leading-tight">{{ pb.name }}<span *ngIf="pb.needs" class="ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-400/40 text-amber-300" title="Not part of the licence: it is kept, but not used">Needs {{ pb.needs }}</span></div>
                   <div class="text-xs text-on-surface-variant mt-0.5 leading-tight">{{ pb.description }}</div>
                 </div>
               </div>
@@ -1259,7 +1259,7 @@
             <td class="px-4 py-3.5">
               <div class="flex items-center gap-2">
                 <span [class]="'w-1.5 h-1.5 rounded-full flex-shrink-0 ' + (int.enabled ? 'status-dot-live bg-primary' : 'bg-outline/30')"></span>
-                <button (click)="toggleIntegration(int)" [title]="int.enabled ? 'Disable' : 'Enable'"
+                <button (click)="toggleIntegration(int)" [disabled]="int.needs && !int.enabled" [title]="int.enabled ? 'Disable' : 'Enable'"
                   [class]="'soar-switch ' + (int.enabled ? 'bg-primary on' : 'bg-outline/20')">
                   <div class="soar-switch-thumb"></div>
                 </button>
@@ -1275,7 +1275,7 @@
 
             <!-- Name -->
             <td class="px-4 py-3.5">
-              <div class="text-sm font-semibold text-white">{{ int.name }}</div>
+              <div class="text-sm font-semibold text-white">{{ int.name }}<span *ngIf="int.needs" class="ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-400/40 text-amber-300" title="Not part of the licence: it is kept, but not used">Needs {{ int.needs }}</span></div>
               <div class="text-xs text-on-surface-variant capitalize">{{ int.type }}</div>
             </td>
 
@@ -1391,7 +1391,7 @@
           <lucide-icon [name]="RefreshIcon" class="w-3.5 h-3.5" [class.animate-spin]="loadingBlocks()"></lucide-icon>
           Refresh
         </button>
-        <button (click)="openBlockModal()"
+        <button *ngIf="can('actions', 'block_ip')" (click)="openBlockModal()"
           class="flex items-center gap-1.5 text-xs font-bold text-black bg-red-500 hover:bg-red-400 rounded-lg px-3 py-2 transition-colors">
           <lucide-icon [name]="BanIcon" class="w-3.5 h-3.5"></lucide-icon>
           Block IP
@@ -1473,7 +1473,7 @@
       <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
         <select [(ngModel)]="idProvider" aria-label="Directory" class="bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm">
           <option value="entra">Entra ID (Microsoft 365)</option>
-          <option value="ad">Active Directory (on-premises)</option>
+          <option *ngIf="can('actions', 'ad_disable_user')" value="ad">Active Directory (on-premises)</option>
         </select>
         <select [(ngModel)]="idAction" aria-label="Action" class="bg-surface-container border border-outline/15 rounded-lg px-3 py-2 text-white text-sm">
           <option value="disable">Disable the account</option>
@@ -1523,7 +1523,7 @@
           <lucide-icon [name]="RefreshIcon" class="w-3.5 h-3.5" [class.animate-spin]="loadingIsolations()"></lucide-icon>
           Refresh
         </button>
-        <button (click)="openIsolateModal()"
+        <button *ngIf="can('actions', 'isolate_host')" (click)="openIsolateModal()"
           class="flex items-center gap-1.5 text-xs font-bold text-black bg-amber-400 hover:bg-amber-300 rounded-lg px-3 py-2 transition-colors">
           <lucide-icon [name]="WifiOffIcon" class="w-3.5 h-3.5"></lucide-icon>
           Isolate Device
@@ -1695,7 +1695,7 @@
           <label class="block text-[10px] text-on-surface-variant/70 mb-1 uppercase tracking-wider">Enforcement Method</label>
           <select [(ngModel)]="isolateEnforcement"
             class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm outline-none focus:border-amber-400/50 transition-colors">
-            <option *ngFor="let t of isolationEnforcementTypes" [value]="t.value">{{ t.label }}</option>
+            <option *ngFor="let t of isolateWith()" [value]="t.value">{{ t.label }}</option>
           </select>
         </div>
 
@@ -1782,9 +1782,9 @@
           <label class="block text-[10px] text-on-surface-variant/70 mb-1 uppercase tracking-wider">Enforcement</label>
           <select [(ngModel)]="blockEnforcement"
             class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm outline-none focus:border-red-400/50 transition-colors">
-            <option value="both">RST Injection + Firewall API</option>
-            <option value="rst">RST Injection Only</option>
-            <option value="firewall">Firewall API Only</option>
+            <option value="both">{{ hasNdr ? 'RST Injection + Firewall API' : 'Firewall API' }}</option>
+            <option *ngIf="hasNdr" value="rst">RST Injection Only</option>
+            <option *ngIf="hasNdr" value="firewall">Firewall API Only</option>
           </select>
         </div>
 
@@ -1956,7 +1956,7 @@
           <div *ngFor="let c of pbConds; let ci = index" class="flex gap-2 items-center">
             <select [(ngModel)]="c.field" (ngModelChange)="c.op = opsFor(c.field)[0].value" aria-label="Field"
               class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1.5 text-white text-xs outline-none">
-              <option *ngFor="let f of condFields" [value]="f.value">{{ f.label }}</option>
+              <option *ngFor="let f of condFieldsFor(c.field)" [value]="f.value">{{ f.label }}</option>
             </select>
             <select [(ngModel)]="c.op" aria-label="Operator" class="w-28 bg-surface-container border border-outline/15 rounded-lg px-2 py-1.5 text-white text-xs font-mono outline-none">
               <option *ngFor="let op of opsFor(c.field)" [value]="op.value">{{ op.label }}</option>
@@ -1976,7 +1976,7 @@
                 <span class="flow-step-num" aria-hidden="true">{{ i + 1 }}</span>
                 <select [(ngModel)]="st.action" (ngModelChange)="st.config = {}" [attr.aria-label]="'Step ' + (i + 1) + ' action'"
                   class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1.5 text-white text-xs outline-none">
-                  <option *ngFor="let a of stepActions" [value]="a.value">{{ a.label }}</option>
+                  <option *ngFor="let a of stepActionsFor(st.action)" [value]="a.value">{{ a.label }}</option>
                 </select>
                 <button type="button" (click)="moveStep(i, -1)" [disabled]="i === 0" class="text-on-surface-variant hover:text-white disabled:opacity-30 text-xs px-1" [attr.aria-label]="'Move step ' + (i + 1) + ' up'">↑</button>
                 <button type="button" (click)="moveStep(i, 1)" [disabled]="i === pbSteps.length - 1" class="text-on-surface-variant hover:text-white disabled:opacity-30 text-xs px-1" [attr.aria-label]="'Move step ' + (i + 1) + ' down'">↓</button>
@@ -1997,7 +1997,7 @@
               <div *ngFor="let c of st.when.conditions; let ci = index" class="flex gap-2 items-center pl-8">
                 <span class="text-xs text-on-surface-variant">and</span>
                 <select [(ngModel)]="c.field" (ngModelChange)="c.op = opsFor(c.field)[0].value" aria-label="Field" class="flex-1 bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs outline-none">
-                  <option *ngFor="let f of condFields" [value]="f.value">{{ f.label }}</option>
+                  <option *ngFor="let f of condFieldsFor(c.field)" [value]="f.value">{{ f.label }}</option>
                 </select>
                 <select [(ngModel)]="c.op" aria-label="Operator" class="w-24 bg-surface-container border border-outline/15 rounded-lg px-2 py-1 text-white text-xs font-mono outline-none">
                   <option *ngFor="let op of opsFor(c.field)" [value]="op.value">{{ op.label }}</option>
@@ -2036,17 +2036,17 @@
                 <optgroup label="Any alert">
                   <option value="score">Risk Score</option>
                   <option value="severity">Severity</option>
-                  <option value="threat_intel">Threat Intel</option>
+                  <option *ngIf="can('conditions', 'threat_intel', pbCondField)" value="threat_intel">Threat Intel</option>
                   <option value="sigma_tag">Tag / MITRE ID</option>
                   <option value="src_ip">Source IP</option>
                   <option value="dst_ip">Destination IP</option>
                 </optgroup>
-                <optgroup label="SIEM alert">
-                  <option value="rule_level">Rule Level (0-15)</option>
-                  <option value="rule_id">Rule ID</option>
-                  <option value="rule_group">Rule Group</option>
-                  <option value="agent_name">Agent Name</option>
-                  <option value="location">Log Location</option>
+                <optgroup *ngIf="can('conditions', 'rule_level', pbCondField)" label="SIEM or EDR alert">
+                  <option *ngIf="can('conditions', 'rule_level', pbCondField)" value="rule_level">Rule Level (0-15)</option>
+                  <option *ngIf="can('conditions', 'rule_id', pbCondField)" value="rule_id">Rule ID</option>
+                  <option *ngIf="can('conditions', 'rule_group', pbCondField)" value="rule_group">Rule Group</option>
+                  <option *ngIf="can('conditions', 'agent_name', pbCondField)" value="agent_name">Agent Name</option>
+                  <option *ngIf="can('conditions', 'location', pbCondField)" value="location">Log Location</option>
                 </optgroup>
               </select>
             </div>
@@ -2091,22 +2091,22 @@
               <option value="discord">Send Discord Notification</option>
               <option value="email">Send Email Alert</option>
               <option value="webhook">Call Custom Webhook</option>
-              <option value="block_ip">Block Source IP (RST + Firewall; SIEM: the agent + firewall / cloud)</option>
-              <option value="isolate_host">Isolate the Alert's Host (switch quarantine VLAN or cloud deny; SIEM)</option>
-              <option value="edr_isolate">Isolate the Host in the EDR (Defender, CrowdStrike, SentinelOne)</option>
-              <option value="nac_quarantine">Quarantine the Host in the NAC (Cisco ISE, ClearPass)</option>
-              <option value="switch_port_shutdown">Shut the Host's Switch Port (SNMP)</option>
+              <option *ngIf="can('actions', 'block_ip', pbActionType)" value="block_ip">Block Source IP (RST + Firewall; SIEM: the agent + firewall / cloud)</option>
+              <option *ngIf="can('actions', 'isolate_host', pbActionType)" value="isolate_host">Isolate the Alert's Host (switch quarantine VLAN or cloud deny; SIEM)</option>
+              <option *ngIf="can('actions', 'edr_isolate', pbActionType)" value="edr_isolate">Isolate the Host in the EDR (Defender, CrowdStrike, SentinelOne)</option>
+              <option *ngIf="can('actions', 'nac_quarantine', pbActionType)" value="nac_quarantine">Quarantine the Host in the NAC (Cisco ISE, ClearPass)</option>
+              <option *ngIf="can('actions', 'switch_port_shutdown', pbActionType)" value="switch_port_shutdown">Shut the Host's Switch Port (SNMP)</option>
               <option value="syslog">Forward to Syslog / SIEM</option>
               <option value="pagerduty">Trigger PagerDuty Incident</option>
               <option value="shuffle">Send to Shuffle</option>
-              <option value="virustotal">VirusTotal File Lookup (SIEM FIM alerts)</option>
-              <option value="maltiverse">Maltiverse IOC Lookup (SIEM alerts)</option>
+              <option *ngIf="can('actions', 'virustotal', pbActionType)" value="virustotal">VirusTotal File Lookup (SIEM FIM alerts)</option>
+              <option *ngIf="can('actions', 'maltiverse', pbActionType)" value="maltiverse">Maltiverse IOC Lookup (SIEM alerts)</option>
               <option value="jira">Open a Jira Issue</option>
               <option value="servicenow">Open a ServiceNow Incident</option>
-              <option value="entra_disable_user">Disable the User in Entra ID (and sign it out)</option>
-              <option value="entra_revoke_sessions">Sign the User Out Everywhere (Entra ID)</option>
-              <option value="ad_disable_user">Disable the User in Active Directory (on-premises)</option>
-              <option value="quarantine_email">Quarantine the Email (Microsoft 365)</option>
+              <option *ngIf="can('actions', 'entra_disable_user', pbActionType)" value="entra_disable_user">Disable the User in Entra ID (and sign it out)</option>
+              <option *ngIf="can('actions', 'entra_revoke_sessions', pbActionType)" value="entra_revoke_sessions">Sign the User Out Everywhere (Entra ID)</option>
+              <option *ngIf="can('actions', 'ad_disable_user', pbActionType)" value="ad_disable_user">Disable the User in Active Directory (on-premises)</option>
+              <option *ngIf="can('actions', 'quarantine_email', pbActionType)" value="quarantine_email">Quarantine the Email (Microsoft 365)</option>
             </select>
           </div>
           <div *ngIf="['entra_disable_user','entra_revoke_sessions','ad_disable_user'].includes(pbActionType)" class="space-y-2">
@@ -2159,9 +2159,9 @@
               <label class="block text-[10px] text-on-surface-variant/70 mb-1">Enforcement</label>
               <select [(ngModel)]="pbActionConfig['enforcement']"
                 class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm outline-none focus:border-primary/50 transition-colors">
-                <option value="both">RST Injection + Firewall API</option>
-                <option value="rst">RST Injection Only</option>
-                <option value="firewall">Firewall API Only</option>
+                <option value="both">{{ hasNdr && hasEdr ? 'Sensor (RST) or agent, + Firewall API' : hasNdr ? 'Sensor (RST) + Firewall API' : hasEdr ? 'Agent + Firewall API' : 'Firewall API' }}</option>
+                <option *ngIf="hasNdr || hasEdr" value="rst">{{ hasNdr && hasEdr ? 'Sensor (RST) or agent only' : hasNdr ? 'Sensor (RST) only' : 'Agent only' }}</option>
+                <option *ngIf="hasNdr || hasEdr" value="firewall">Firewall API Only</option>
               </select>
             </div>
             <div>
@@ -2183,14 +2183,15 @@
               <label for="pb-iso-method" class="block text-[10px] text-on-surface-variant/70 mb-1">Isolate with</label>
               <select id="pb-iso-method" [(ngModel)]="pbActionConfig['enforcement']"
                 class="w-full bg-surface-container border border-outline/15 rounded-lg px-3 py-2.5 text-white text-sm outline-none focus:border-primary/50 transition-colors">
-                <option value="">The first enabled switch, else cloud integration</option>
-                <option value="unifi">UniFi</option>
-                <option value="cisco">Cisco SNMP</option>
-                <option value="aruba">Aruba CX</option>
-                <option value="snmp">Generic SNMP</option>
-                <option value="aws_sg">AWS Security Group</option>
-                <option value="azure_nsg">Azure NSG</option>
-                <option value="gcp_vpc">GCP VPC</option>
+                <option value="">The first that is set up: {{ hasNdr ? 'switch, ' : '' }}cloud{{ hasEdr ? ', then the agent' : '' }}</option>
+                <option *ngIf="hasEdr" value="agent">ProVigil agent (Windows firewall)</option>
+                <option *ngIf="can('integrations', 'unifi', pbActionConfig['enforcement'])" value="unifi">UniFi</option>
+                <option *ngIf="can('integrations', 'cisco', pbActionConfig['enforcement'])" value="cisco">Cisco SNMP</option>
+                <option *ngIf="can('integrations', 'aruba', pbActionConfig['enforcement'])" value="aruba">Aruba CX</option>
+                <option *ngIf="can('integrations', 'snmp', pbActionConfig['enforcement'])" value="snmp">Generic SNMP</option>
+                <option *ngIf="can('integrations', 'aws_sg', pbActionConfig['enforcement'])" value="aws_sg">AWS Security Group</option>
+                <option *ngIf="can('integrations', 'azure_nsg', pbActionConfig['enforcement'])" value="azure_nsg">Azure NSG</option>
+                <option *ngIf="can('integrations', 'gcp_vpc', pbActionConfig['enforcement'])" value="gcp_vpc">GCP VPC</option>
               </select>
             </div>
             <div>
@@ -2256,7 +2257,7 @@
             {key:'ticketing', label:'Ticketing (ITSM)'},
             {key:'forward', label:'SIEM Forwarding & Threat Intel'}
           ]">
-            <label class="block text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant/60 mb-1.5">{{ group.label }}</label>
+            <label *ngIf="integrationsByGroup(group.key).length" class="block text-[10px] uppercase tracking-[0.12em] font-bold text-on-surface-variant/60 mb-1.5">{{ group.label }}</label>
             <div class="flex flex-wrap gap-1.5">
               <button *ngFor="let t of integrationsByGroup(group.key)"
                 (click)="intType=t.type; intConfig={}"

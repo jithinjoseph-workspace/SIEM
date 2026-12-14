@@ -119,19 +119,26 @@ pub async fn execute_native_playbooks(
     enrichment: EnrichmentData,
     tenant_id: &str,
 ) {
+    use provigil_common::modules::{client_has, SOAR};
+    let modules = crate::api::get_effective_features(state, tenant_id).await;
+    if !client_has(&modules, SOAR) {
+        return;
+    }
     let playbooks = match state.ch_storage.get_native_playbooks(tenant_id).await {
         Ok(p) => p,
         Err(_) => return,
     };
 
     // Build context once — shared by both condition evaluation and action execution.
-    let ctx = conditions::build_soar_context(&hit, &risk, &enrichment, tenant_id);
+    let mut ctx = conditions::build_soar_context(&hit, &risk, &enrichment, tenant_id);
+    ctx.modules = modules;
 
     // Decide which playbooks this hit triggers first. The incident is claimed only if one does: an
     // alert that matches no playbook must not block the next alert for the same incident.
     let mut triggered = Vec::new();
     for pb in playbooks {
-        if pb.enabled != 1 { continue; }
+        // one that needs a module the licence no longer has stays, but does not run
+        if pb.enabled != 1 || provigil_common::soar::needs::of(&pb, &ctx.modules).is_some() { continue; }
         if provigil_common::soar::conditions::evaluate_condition(&pb, &ctx) {
             triggered.push(pb);
         }

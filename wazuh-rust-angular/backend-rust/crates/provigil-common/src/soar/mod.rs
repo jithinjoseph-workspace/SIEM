@@ -4,6 +4,7 @@ pub mod contain;
 pub mod firewall;
 pub mod flow;
 pub mod itsm;
+pub mod needs;
 pub mod switch;
 
 use serde::{Deserialize, Serialize};
@@ -111,6 +112,9 @@ pub struct SoarContext {
     /// The original SIEM alert (ProVigil alert JSON); `None` for NDR hits.
     /// The `rule_*` / `agent_name` / `location` conditions read it.
     pub alert: Option<serde_json::Value>,
+    /// The client's licence modules: a tool of another module does not run (needs.rs).
+    /// Empty: not limited, as everywhere (modules.rs).
+    pub modules: Vec<String>,
 }
 
 // ── Outbound target guard ─────────────────────────────────────────────────────

@@ -46,6 +46,7 @@ pub fn build_soar_context(
         community_id: hit.community_id.clone(),
         tenant_id:    tenant_id.to_string(),
         alert:        None,
+        modules:      Vec::new(),
     }
 }
 

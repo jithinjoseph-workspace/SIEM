@@ -1621,6 +1621,7 @@ async fn main() {
             put(soar::update_playbook).delete(soar::delete_playbook),
         )
         .route("/api/soar/native/templates", get(soar::get_playbook_templates))
+        .route("/api/soar/tools", get(soar::get_tools))
         .route("/api/soar/runs", get(soar::get_runs))
         .route(
             "/api/soar/cases",

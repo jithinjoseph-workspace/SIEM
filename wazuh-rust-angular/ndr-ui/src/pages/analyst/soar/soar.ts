@@ -170,7 +170,7 @@ export class Soar implements OnInit {
 
     isolateIp        = '';
     isolateGateway   = '192.168.1.1';
-    isolateEnforcement: 'arp' | 'unifi' | 'cisco' | 'aruba' | 'snmp' | 'aws_sg' | 'azure_nsg' | 'gcp_vpc' = 'arp';
+    isolateEnforcement: 'agent' | 'arp' | 'unifi' | 'cisco' | 'aruba' | 'snmp' | 'aws_sg' | 'azure_nsg' | 'gcp_vpc' = 'arp';
     isolateVlan      = 999;
     isolateReason    = '';
 
@@ -256,6 +256,7 @@ export class Soar implements OnInit {
 
     // ── Constants ─────────────────────────────────────────────────────────────
     isolationEnforcementTypes = [
+        { value: 'agent',     label: 'ProVigil agent (Windows firewall)' },
         { value: 'arp',       label: 'ARP Spoofing (instant, agent-side)' },
         { value: 'unifi',     label: 'UniFi — Block Station (REST)' },
         { value: 'cisco',     label: 'Cisco IOS — VLAN quarantine (SNMP)' },
@@ -909,6 +910,7 @@ export class Soar implements OnInit {
         this.sensorIds = this.auth.getSensorIds();
         const user = this.auth.getUser();
         this.currentUsername = user?.username || user?.name || '';
+        this.api.getSoarTools().subscribe({ next: (r: any) => { if (r?.data) this.locked.set(r.data); }, error: reportRxjsError });
         this.loadCases();
         this.loadPlaybooks();
         this.loadIntegrations();
@@ -1165,7 +1167,7 @@ export class Soar implements OnInit {
     openIsolateModal() {
         this.isolateIp = '';
         this.isolateGateway = '';
-        this.isolateEnforcement = 'arp';
+        this.isolateEnforcement = (this.isolateWith()[0]?.value ?? 'agent') as typeof this.isolateEnforcement;
         this.isolateVlan = 999;
         this.isolateReason = '';
         this.isolateError.set('');
@@ -2114,6 +2116,21 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
         { value: 'ad_disable_user', label: 'Disable the user (Active Directory)' },
         { value: 'quarantine_email', label: 'Quarantine the e-mail (Microsoft 365)' },
     ];
+    /** What the client's licence does not open (provigil-common soar/needs.rs): tool → the module it lacks. */
+    locked = signal<Record<'integrations' | 'actions' | 'conditions', Record<string, string>>>({ integrations: {}, actions: {}, conditions: {} });
+    /** Whether to offer a tool; `current` keeps the value a saved playbook already has in its list. */
+    can(part: 'integrations' | 'actions' | 'conditions', tool: string, current?: string): boolean {
+        return !this.locked()[part][tool] || tool === current;
+    }
+    stepActionsFor(current: string) { return this.stepActions.filter(a => this.can('actions', a.value, current)); }
+    condFieldsFor(current: string) { return this.condFields.filter(f => this.can('conditions', f.value, current)); }
+    get hasNdr(): boolean { return this.auth.hasFeature('ndr'); }
+    get hasEdr(): boolean { return this.auth.hasFeature('edr'); }
+    /** Ways to isolate: our agent (EDR), our sensor (NDR), and the licensed switches and clouds. */
+    isolateWith() {
+        return this.isolationEnforcementTypes.filter(t => t.value === 'agent' ? this.hasEdr : t.value === 'arp' ? this.hasNdr : this.can('integrations', t.value));
+    }
+
     readonly stepResults = [
         { value: 'success', label: 'succeeded' }, { value: 'failed', label: 'failed' },
         { value: 'malicious', label: 'says malicious' }, { value: 'clean', label: 'says clean' },
@@ -2205,6 +2222,8 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
         { name: 'Changed file checked on VirusTotal', desc: 'File integrity alerts are looked up on VirusTotal.', field: 'rule_group', op: 'contains', value: 'syscheck', action: 'virustotal' },
     ];
 
+    licensedStarters() { return this.starters.filter(t => this.can('actions', t.action) && this.can('conditions', t.field)); }
+
     useStarter(t: { name: string; desc: string; field: string; op: string; value: string; action: string }) {
         this.initPlaybookModal();
         this.pbName = t.name;
@@ -2281,7 +2300,7 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
 
     // ── Integrations ──────────────────────────────────────────────────────────
     integrationsByGroup(group: string): any[] {
-        return this.integrationTypes.filter((t: any) => t.group === group);
+        return this.integrationTypes.filter((t: any) => t.group === group && this.can('integrations', t.type));
     }
 
     getIntAbbr(type: string): string {
@@ -2329,14 +2348,18 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
             ? this.api.updateIntegration(this.editingIntId, payload)
             : this.api.saveIntegration(payload);
         request$.subscribe({
-            next: () => { this.savingInt.set(false); this.showNewIntegration.set(false); this.editingIntId = null; this.intConfig = {}; this.intName = ''; this.loadIntegrations(); },
+            next: (r: any) => {
+                this.savingInt.set(false);
+                // refused (a module the licence lacks, a wrong address): keep the form and say why
+                if (r?.status === 'error') { this.testResult.set(`❌ ${r.message}`); return; }
+                this.showNewIntegration.set(false); this.editingIntId = null; this.intConfig = {}; this.intName = ''; this.loadIntegrations(); },
             error: () => this.savingInt.set(false),
         });
     }
 
     toggleIntegration(int: any) {
         int.enabled = !int.enabled;
-        this.api.toggleIntegration({ id: int.id, enabled: int.enabled }).subscribe();
+        this.api.toggleIntegration({ id: int.id, enabled: int.enabled }).subscribe(() => this.loadIntegrations());
     }
 
     deleteIntegration(int: any) {

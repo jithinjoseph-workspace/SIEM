@@ -1,6 +1,6 @@
 # Modules, combinations, roles and blocking
 
-Status: steps 1 to 3 of the build order are built (2026-12-14), the rest is plan.
+Status: steps 1 to 4 of the build order are built (2026-12-14), the rest is plan.
 
 Goal: a client sees and can do only what its licence has, in the console and on the server. Every
 module can be sold alone or in any combination.
@@ -143,8 +143,8 @@ Each step is tested and usable alone.
 | 1. Close the holes | Wrong points 1, 2, 3, 8: licence and permission checks on the server, on requests and in background work. Built | `tenancy.rs`, `soar.rs`, `response.rs`, `taxii.rs`, `swarm.rs`, `ticket_sync.rs`, NDR `api/mod.rs` |
 | 2. UEBA module | `ueba` in `modules.rs`; existing clients with SIEM or NDR get it once, as EDR did (`edr_module_migration`); licences issued before keep it; licence form; log intake for UEBA. Built | `modules.rs`, auth-service `db.rs`, `ueba.rs`, `log_intake.rs`, `syslog.rs`, `tenancy.rs`, tenants page |
 | 3. One page list | One file in the console names every page with its module, permission and menu place; menu, route check and user form read it; six menus. Built | `pages.ts`, `pages.spec.ts`, `app.routes.ts`, `sidebar.ts`, `auth.ts`, `auth-guard.ts`, `navbar.ts`, `tenant-permissions.ts`, both layouts |
-| 4. SOAR by module | Integrations, actions and conditions name their module; the page hides the others and the server refuses them, also in playbooks saved before | `provigil-common/src/soar`, `soar.rs`, `soar.ts` |
-| 5. NDR response | Sensor buttons go to the NDR engine; approval for NDR playbooks; a block on an agent counts only when the agent confirms it | NDR `soar/mod.rs`, `api.ts`, `soar.ts`, `alerts.ts` |
+| 4. SOAR by module | Integrations, actions and conditions name their module; the page hides the others and the server refuses them, also in playbooks saved before. Built | `soar/needs.rs`, `soar.rs`, `response.rs`, `soar_identity.rs`, NDR `soar/mod.rs` and `api/mod.rs`, `soar.ts`, `integrations.ts` |
+| 5. NDR response | Sensor buttons go to the NDR engine; approval for NDR playbooks; "isolate the host" for network detections (today only for log and PC alerts); a block on an agent counts only when the agent confirms it | NDR `soar/mod.rs`, `api.ts`, `soar.ts`, `alerts.ts` |
 | 6. Roles | Full / Work / View, refused on the server too; new defaults; super admin form | `tenancy.rs`, auth-service, both users pages |
 | 7. Empty list means nothing | Fill the list of every client first | `modules.rs`, migration |
 
@@ -201,3 +201,22 @@ the page permission (step 6).
 - Azure Flow Logs has its own client admin page under NDR, and stays on Log Sources.
 - Moved: Evidence to NDR Detection, Security Posture to SIEM Investigate, Threat Predictions to SIEM Log
   Detection.
+
+## Step 4, what was built
+
+- `soar/needs.rs` is the one table: each integration, playbook action and condition with its module, as in
+  "SOAR contents per module". Both servers and the console read it; a test compares it with that table.
+- The console asks the server which tools the client lacks (`GET /api/soar/tools`) and does not offer them:
+  integrations, actions, conditions, starter playbooks, ready-made flows, ways to block and isolate, the
+  Users & Mail tab. The Integrations page follows the same modules.
+- The server refuses them: saving, testing or switching on an integration; saving a playbook; blocking,
+  isolating or disabling a user by hand; an approved step.
+- A saved playbook that needs a missing module shows "Needs EDR" and does not run at all, also when only one
+  step or condition needs it: a block must not run without the check put before it. It can be switched off
+  or deleted. Integrations are the same, so stored passwords can be removed.
+- Lifting a block, releasing a PC, restoring an e-mail and enabling a user again always work.
+- Isolating is for NDR and EDR. SIEM with SOAR blocks at the firewall and cloud but does not isolate.
+- Disabling an Active Directory user also needs EDR, because our agent on the domain controller does it.
+- The NDR engine checks SOAR for every playbook and notification. One of its two paths did not.
+
+Not built, still plan: the conditions "ports" (NDR) and "user risk" (UEBA).

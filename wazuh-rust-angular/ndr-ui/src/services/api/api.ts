@@ -862,6 +862,10 @@ export class Api {
   }
 
   // --- Native SOAR ---
+  /** The SOAR tools the client's licence does not open, each with the module it lacks. */
+  getSoarTools(): Observable<any> {
+    return this.http.get(`${this.baseUrl}/soar/tools`);
+  }
   getNativePlaybooks(): Observable<any> {
     return this.http.get(`${this.baseUrl}/soar/native/playbooks`);
   }

@@ -6,6 +6,7 @@ import { Websocket } from '../websocket/websocket';
 import { ConfigService } from '../config/config.service';
 
 import { reportRxjsError } from '../error-reporter/error-reporter';
+import { Page, PAGES, pageLicensed, pagesAt } from '../../app/pages';
 
 /** The EDR pages' permissions (siem-api tenancy.rs EDR_PERMISSIONS): `siem-` names kept from when
  *  EDR was part of SIEM; granted by the 'edr' suite, not by 'siem'. SIEM has collectors
@@ -251,46 +252,28 @@ export class AuthService implements OnDestroy {
     return this.analystHomeRoute();
   }
 
-  /** Where an analyst starts: the unified CMS Overview when NDR, SIEM, or EDR is licensed,
-   *  else the first SIEM/EDR page they may open. */
+  /** Where an analyst starts: the Overview when NDR, SIEM or EDR is licensed, else the first menu
+   *  page of a product they may open. */
   analystHomeRoute(): string {
-    const canNdr  = this.hasFeature('ndr')  && this.hasPermission('dashboard');
-    const canSiem = this.hasFeature('siem') && this.hasPermission('siem-dashboard');
-    const canEdr  = this.hasFeature('edr');
-    if (canNdr || canSiem || canEdr) return '/analyst/dashboard';
-    return this.siemHomeRoute();
+    if (this.canOpen('/analyst/dashboard')) return '/analyst/dashboard';
+    return PAGES.find(p => p.menu?.[0] && this.mayOpen(p))?.route ?? '/analyst/settings';
   }
 
-  /** First SIEM or EDR page the analyst may open (in sidebar order). */
-  siemHomeRoute(): string {
-    const C = '/analyst/siem-classic/console';
-    const pages: [string, string][] = [
-      ['siem-dashboard', C + '/overview'],
-      ['siem-alerts', C + '/alerts'],
-      ['ueba', '/analyst/siem-identity'],
-      ['siem-logs', C + '/telemetry'],
-      ['siem-collectors', '/analyst/siem-collectors'],
-      ['siem-agents', '/analyst/agents'],
-      ['siem-vulnerabilities', '/analyst/vulnerabilities'],
-      ['siem-mitre', '/analyst/mitre'],
-      ['siem-compliance', C + '/compliance'],
-      ['siem-fim', C + '/fim'],
-      ['siem-rules', C + '/rules'],
-      ['siem-active-response', '/analyst/active-response'],
-      ['siem-logtest', '/analyst/logtest'],
-      ['siem-parsers', C + '/parsers'],
-      ['siem-console', C],
-    ];
-    const hit = pages.find(([perm]) => this.licensedFor(perm) && this.hasPermission(perm));
-    return hit ? hit[1] : '/analyst/settings';
+  /** Whether the client's licence and the user's permissions open this address (app/pages.ts). */
+  canOpen(url: string): boolean {
+    const pages = pagesAt(url);
+    return !pages.length || pages.some(p => this.mayOpen(p));
   }
 
-  /** Whether the client's licence has the product a page belongs to (EDR pages: EDR, other
-   *  `siem-` pages: SIEM, `ueba`: UEBA). A page shared by products ('siem-agents|assets'): either. */
-  licensedFor(permission: string): boolean {
-    return permission.split('|').some(p => EDR_PERMISSIONS.includes(p) ? this.hasFeature('edr')
-      : p === 'ueba' ? this.hasFeature('ueba')
-      : !p.startsWith('siem') || this.hasFeature('siem'));
+  mayOpen(page: Page): boolean {
+    if (!pageLicensed(page, m => m === 'ai' ? this.isTenantAiEnabled() : this.hasFeature(m))) return false;
+    // the Overview shows the parts of each product the user has
+    if (page.route === '/analyst/dashboard') {
+      return (this.hasFeature('ndr') && this.hasPermission('dashboard'))
+        || (this.hasFeature('siem') && this.hasPermission('siem-dashboard'))
+        || this.hasFeature('edr');
+    }
+    return !page.permission || this.hasPermission(page.permission);
   }
 
   normalizePermissions(value: unknown): string[] {

@@ -378,8 +378,7 @@ export class SiemConsole implements OnInit, OnDestroy {
   noResponse = computed(() => {
     const a = this.selectedAlert();
     if (a?.agent.id.startsWith('fwd-')) return `The logs of ${a.agent.name} come through a collector. No ProVigil agent runs on it, so nothing can be stopped, quarantined or blocked from here: do it on the computer itself.`;
-    const page = 'siem-active-response';
-    return this.auth.licensedFor(page) && this.auth.hasPermission(page) ? '' : 'Actions on a computer need the EDR licence and the Active Response permission.';
+    return this.auth.canOpen('/analyst/active-response') ? '' : 'Actions on a computer need the EDR licence and the Active Response permission.';
   });
 
   /** The full case page; `propose` opens one of its dialogs filled in. */
@@ -524,7 +523,7 @@ export class SiemConsole implements OnInit, OnDestroy {
 
   /** A host on the globe: its page in the Agent Fleet (EDR), else the collectors. */
   onGlobeInspect(agentId: string) {
-    if (this.auth.hasPermission('siem-agents') && this.auth.licensedFor('siem-agents')) this.router.navigate(['/analyst/agents'], { queryParams: { agent: agentId } });
+    if (this.auth.canOpen('/analyst/agents')) this.router.navigate(['/analyst/agents'], { queryParams: { agent: agentId } });
     else this.router.navigate(['/analyst/siem-collectors']);
   }
 

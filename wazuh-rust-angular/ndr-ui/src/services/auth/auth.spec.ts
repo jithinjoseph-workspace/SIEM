@@ -26,18 +26,17 @@ describe('AuthService', () => {
     for (const p of ['siem-collectors', 'siem-alerts', 'siem-logs']) expect(service.hasPermission(p), p).toBe(false);
     // given by name, but the client has no EDR licence
     as(['siem-agents', 'siem-collectors'], ['siem']);
-    expect(service.licensedFor('siem-agents')).toBe(false);
-    expect(service.licensedFor('siem-collectors')).toBe(true);
-    expect(service.siemHomeRoute()).toBe('/analyst/siem-collectors');
+    expect(service.canOpen('/analyst/agents')).toBe(false);
+    expect(service.canOpen('/analyst/siem-collectors')).toBe(true);
+    expect(service.getDefaultRoute()).toBe('/analyst/siem-collectors');
     // UEBA is its own module: not in the SIEM suite, and needs its licence
     as(['siem'], ['siem', 'ueba']);
     expect(service.hasPermission('ueba')).toBe(false);
-    as(['ueba'], ['ndr']);
-    expect(service.licensedFor('ueba')).toBe(false);
+    as(['ueba'], ['soar']);
+    expect(service.canOpen('/analyst/siem-identity')).toBe(false);
+    expect(service.getDefaultRoute(), 'nothing to open').toBe('/analyst/settings');
     as(['ueba'], ['ueba']);
-    expect(service.licensedFor('ueba')).toBe(true);
+    expect(service.canOpen('/analyst/siem-identity?user=x')).toBe(true);
     expect(service.getDefaultRoute(), 'UEBA alone opens its own page').toBe('/analyst/siem-identity');
-    as(['assets'], ['ndr']);
-    expect(service.licensedFor('siem-agents|assets'), 'shared with NDR').toBe(true);
   });
 });

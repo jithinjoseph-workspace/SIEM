@@ -1,6 +1,6 @@
 # Modules, combinations, roles and blocking
 
-Status: steps 1 and 2 of the build order are built (2026-12-14), the rest is plan.
+Status: steps 1 to 3 of the build order are built (2026-12-14), the rest is plan.
 
 Goal: a client sees and can do only what its licence has, in the console and on the server. Every
 module can be sold alone or in any combination.
@@ -126,10 +126,10 @@ Points 1, 2 and 8 are fixed in step 1, and the licence part of 3.
 4. **NDR's sensor block and isolate buttons do not work** from the console (see the table above).
 5. **NDR playbooks have no approval step**; the SIEM's have one.
 6. **The SOAR page shows all 30 integrations and every action** to every client.
-7. **SOAR and TIP have no menu of their own**; EDR + SOAR shows no SOAR.
+7. **SOAR and TIP have no menu of their own**; EDR + SOAR shows no SOAR. Fixed in step 3.
 8. **Threat feed API** answers without `threat_intel`; **UEBA API** answers with any of NDR, SIEM, EDR
    and needs no page permission. Fixed in steps 1 and 2.
-9. **Console routes** check the licence for SIEM and EDR pages only; client admin pages are only hidden.
+9. **Console routes** check the licence for SIEM and EDR pages only; client admin pages are only hidden. Fixed in step 3.
 10. **An empty module list means everything.** It must mean nothing, once every client has a list.
 11. **View only does not exist**: a user has a page or not.
 12. **The super admin's new-user form** gives NDR pages only.
@@ -142,7 +142,7 @@ Each step is tested and usable alone.
 |---|---|---|
 | 1. Close the holes | Wrong points 1, 2, 3, 8: licence and permission checks on the server, on requests and in background work. Built | `tenancy.rs`, `soar.rs`, `response.rs`, `taxii.rs`, `swarm.rs`, `ticket_sync.rs`, NDR `api/mod.rs` |
 | 2. UEBA module | `ueba` in `modules.rs`; existing clients with SIEM or NDR get it once, as EDR did (`edr_module_migration`); licences issued before keep it; licence form; log intake for UEBA. Built | `modules.rs`, auth-service `db.rs`, `ueba.rs`, `log_intake.rs`, `syslog.rs`, `tenancy.rs`, tenants page |
-| 3. One page list | One file in the console names every page with its module, permission and menu place; menu, route check and user form read it; six menus | `app.routes.ts`, `sidebar.ts`, `auth.ts`, `tenant-permissions.ts`, both layouts |
+| 3. One page list | One file in the console names every page with its module, permission and menu place; menu, route check and user form read it; six menus. Built | `pages.ts`, `pages.spec.ts`, `app.routes.ts`, `sidebar.ts`, `auth.ts`, `auth-guard.ts`, `navbar.ts`, `tenant-permissions.ts`, both layouts |
 | 4. SOAR by module | Integrations, actions and conditions name their module; the page hides the others and the server refuses them, also in playbooks saved before | `provigil-common/src/soar`, `soar.rs`, `soar.ts` |
 | 5. NDR response | Sensor buttons go to the NDR engine; approval for NDR playbooks; a block on an agent counts only when the agent confirms it | NDR `soar/mod.rs`, `api.ts`, `soar.ts`, `alerts.ts` |
 | 6. Roles | Full / Work / View, refused on the server too; new defaults; super admin form | `tenancy.rs`, auth-service, both users pages |
@@ -181,8 +181,23 @@ the page permission (step 6).
 - Taking in logs (ingest keys, syslog, Microsoft 365, connectors, history import) needs SIEM or UEBA, on
   requests and in background work. Syslog lines of a client without either are dropped. NDR or EDR alone
   no longer gets the log source pages.
-- Azure flow logs are network flows, so NDR keeps their address. Their form is on the Log Sources page,
-  which NDR alone does not see: step 3 gives NDR a place for it.
+- Azure flow logs are network flows, so NDR keeps their address (page: step 3).
 - The gateway needs no change: an EDR agent already sends the Security channel, which holds the sign-ins.
   Collectors stay a SIEM part; UEBA without SIEM takes sign-in logs without an agent.
 - Menu: UEBA has its own heading.
+
+## Step 3, what was built
+
+- `pages.ts` names every page of the analyst and client admin consoles with its module, permission and
+  menu place. The two menus, the route check, the search bar and the user form read it. `pages.spec.ts`
+  fails when a route is not in it, and when a module alone opens another module's page.
+- Six product headings: NDR, SIEM, EDR, SOAR, Threat Intelligence, UEBA. A heading shows when the client
+  has more than one product. Overview, Executive & Access, Integrations and XDR stay above them.
+- Typing an address no longer opens a page outside the licence, for client admins too.
+- Threat Intel (the look-up page) also needs NDR, because the NDR engine answers it. Threat Feeds and
+  Threat Swarm work with Threat Intelligence alone, with the `intel` or the SIEM alerts permission.
+- AI Guardrails opens with SIEM or SOAR (the approval policy). Retention opens with SIEM or UEBA; its
+  addresses asked for SIEM only.
+- Azure Flow Logs has its own client admin page under NDR, and stays on Log Sources.
+- Moved: Evidence to NDR Detection, Security Posture to SIEM Investigate, Threat Predictions to SIEM Log
+  Detection.

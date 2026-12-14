@@ -6,12 +6,11 @@ import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import {
   LucideAngularModule,
-  Users, Globe, Activity, User, Settings, HelpCircle,
-  Building2, ArrowUpCircle, RefreshCw, Loader, ShieldCheck, X, Radio, Gauge,
-  ChevronDown, Cpu, Sliders, Share2, Scale, Server, Ban, LayoutDashboard,
+  Activity, User, Building2, ArrowUpCircle, RefreshCw, Loader, ShieldCheck, X, Radio, Cpu, Sliders, Server,
 } from 'lucide-angular';
 import { Api } from '../../services/api/api';
 import { AuthService } from '../../services/auth/auth';
+import { menuGroups, PAGES } from '../../app/pages';
 import { TenantStatusService } from '../../services/tenant-status/tenant-status';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -30,39 +29,13 @@ import { reportRxjsError } from '../../services/error-reporter/error-reporter';
   ],
 })
 export class TenantAdminLayout implements OnInit {
-  UsersIcon           = Users;
-  LayoutDashboardIcon = LayoutDashboard;
-  GlobeIcon         = Globe;
-  ActivityIcon      = Activity;
-  UserIcon          = User;
-  SettingsIcon      = Settings;
-  HelpCircleIcon    = HelpCircle;
   BuildingIcon      = Building2;
-  RadioIcon         = Radio;
-  ChevronIcon       = ChevronDown;
-  CpuIcon           = Cpu;
-  SlidersIcon       = Sliders;
 
-  groups: Record<string, boolean> = {
-    identity: true,
-    defense:  true,
-    ops:      true,
+  groups: ReturnType<typeof menuGroups> = [];
+  readonly sectionIcons: Record<string, any> = {
+    'IDENTITY & ACCESS': User, 'NDR': Cpu, 'LOG SOURCES': Radio, 'EDR': Server, 'DATA & AI': Sliders, 'OPERATIONS': Activity,
   };
 
-  toggleGroup(name: string) {
-    this.groups[name] = !this.groups[name];
-  }
-
-  hasSiem = false;
-  hasNdr = false;
-  hasEdr = false;
-  hasSiemInsights = false;
-  hasThreatSwarm = false;
-  GaugeIcon = Gauge;
-  ShareIcon = Share2;
-  ScaleIcon = Scale;
-  BanIcon = Ban;
-  ServerIcon = Server;
   ArrowUpCircleIcon = ArrowUpCircle;
   RefreshCwIcon     = RefreshCw;
   LoaderIcon        = Loader;
@@ -105,15 +78,7 @@ export class TenantAdminLayout implements OnInit {
       return;
     }
 
-    // log sources, syslog devices and retention: UEBA takes in sign-in logs (WEC, Winlogbeat,
-    // Microsoft 365) without SIEM too (siem-api log_intake.rs takes_logs)
-    this.hasSiem = this.auth.hasFeature('siem') || this.auth.hasFeature('ueba');
-    this.hasNdr = this.auth.hasFeature('ndr');
-    this.hasEdr = this.auth.hasFeature('edr');
-    // the tenant's own analysts (SIEM triage workload & AI use): shown with the SIEM feature
-    this.hasSiemInsights = this.auth.hasFeature('siem');
-    // siem-api serves /api/v1/swarm/* only to tenants licensed for threat_intel (tenancy.rs required_module)
-    this.hasThreatSwarm = this.hasSiemInsights && this.auth.hasFeature('threat_intel');
+    this.groups = menuGroups(PAGES.filter(p => p.route.startsWith('/tenant-admin') && this.auth.mayOpen(p)));
     // Idempotent — no-ops if the navbar (or a prior mount of this layout)
     // already started it. Shared for the whole session, not torn down in
     // ngOnDestroy below, since the navbar depends on it too.

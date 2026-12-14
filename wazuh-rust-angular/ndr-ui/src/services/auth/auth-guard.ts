@@ -4,8 +4,15 @@ import { Router } from '@angular/router';
 import { AuthService } from './auth';
 import { catchError, map, of } from 'rxjs';
 
-/** The page is given to the user and its product (SIEM, EDR) is in the client's licence. */
-const allowed = (auth: AuthService, permission: string) => auth.hasPermission(permission) && auth.licensedFor(permission);
+/** The console the route belongs to (admin, client admin or analyst), then the page itself: its module is in the
+ *  client's licence and the user has its permission (app/pages.ts). */
+function allowed(auth: AuthService, route: ActivatedRouteSnapshot, url: string): boolean {
+  const role = route.data?.['role'];
+  if (role === 'admin' && !auth.isAdmin()) return false;
+  if (role === 'analyst' && auth.isAdmin()) return false;
+  if (url.startsWith('/tenant-admin') && !auth.isAdmin() && !auth.isTenantAdmin()) return false;
+  return auth.canOpen(url);
+}
 
 export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: RouterStateSnapshot) => {
   const auth = inject(AuthService);
@@ -25,17 +32,7 @@ export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: R
   // Skip the /api/auth/me round-trip when we just set fresh user data (e.g. right
   // after login). The login response already returned up-to-date user/permissions.
   if (auth.isUserDataFresh()) {
-    const requiredRole       = route.data?.['role'];
-    const requiredPermission = route.data?.['permission'];
-    if (requiredRole === 'admin' && !auth.isAdmin()) {
-      router.navigate([auth.getDefaultRoute()]);
-      return false;
-    }
-    if (requiredRole === 'analyst' && auth.isAdmin()) {
-      router.navigate([auth.getDefaultRoute()]);
-      return false;
-    }
-    if (requiredPermission && requiredPermission !== 'ai-report' && !allowed(auth, requiredPermission)) {
+    if (!allowed(auth, route, state.url)) {
       router.navigate([auth.getDefaultRoute()]);
       return false;
     }
@@ -49,33 +46,10 @@ export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: R
         return false;
       }
 
-      const requiredRole = route.data?.['role'];
-      const requiredPermission = route.data?.['permission'];
-      if (!requiredRole) {
-        if (requiredPermission && !allowed(auth, requiredPermission)) {
-          router.navigate([auth.getDefaultRoute()]);
-          return false;
-        }
-        return true;
-      }
-
-      const isAdmin = auth.isAdmin();
-      if (requiredRole === 'admin' && !isAdmin) {
+      if (!allowed(auth, route, state.url)) {
         router.navigate([auth.getDefaultRoute()]);
         return false;
       }
-
-      if (requiredRole === 'analyst' && isAdmin) {
-        router.navigate([auth.getDefaultRoute()]);
-        return false;
-      }
-
-      // Automatically grant ai-report to any analyst, bypassing legacy missing DB permissions
-      if (requiredPermission && requiredPermission !== 'ai-report' && !allowed(auth, requiredPermission)) {
-        router.navigate([auth.getDefaultRoute()]);
-        return false;
-      }
-
       return true;
     }),
     catchError((err) => {

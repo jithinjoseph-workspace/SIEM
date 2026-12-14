@@ -635,8 +635,13 @@ fn required_module(path: &str) -> Option<&'static str> {
     if under("/api/siem/connectors/azure-flows") {
         return Some("ndr|siem|ueba");
     }
-    const LOG_INTAKE: [&str; 6] = [
+    // the approval policy for automatic actions is SOAR's too
+    if under("/api/v1/siem/decisions") {
+        return Some("siem|soar");
+    }
+    const LOG_INTAKE: [&str; 8] = [
         "/api/v1/siem/history-import", "/api/siem/connectors", "/api/siem/ingest-keys", "/api/siem/sources", "/api/sources", "/api/v1/syslog",
+        "/api/siem/retention", "/api/siem/archive",
     ];
     if LOG_INTAKE.iter().any(|x| under(x)) {
         return Some(LOG_MODULES);
@@ -684,7 +689,7 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
     if starts("/api/v1/executive") || starts("/api/v1/audit") {
         Some("executive")
     // pages an NDR client uses too take the NDR permission as well
-    } else if starts("/api/v1/siem/intel") || starts("/api/threat-intel") || starts("/api/v1/threat-intel") {
+    } else if starts("/api/v1/swarm/matches") || starts("/api/v1/siem/intel") || starts("/api/threat-intel") || starts("/api/v1/threat-intel") {
         Some("siem-alerts|intel")
     } else if starts("/api/v1/ueba") || starts("/api/v1/ad") {
         Some("ueba")
@@ -733,7 +738,6 @@ fn required_permission(method: &Method, path: &str) -> Option<&'static str> {
         || starts("/api/v1/siem/ai-activity")
         || starts("/api/v1/siem/suppressions")
         || starts("/api/v1/siem/memory")
-        || starts("/api/v1/swarm/matches")
         || starts("/api/v1/siem/decisions")
         || starts("/api/v1/siem/investigate")
         || starts("/api/v1/siem/copilot")
@@ -927,9 +931,11 @@ mod tests {
             assert_eq!(required_permission(&Method::GET, p), Some("ueba"), "{p}");
         }
         // UEBA without SIEM still takes in sign-in logs
-        for p in ["/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices"] {
+        for p in ["/api/siem/connectors/microsoft", "/api/siem/ingest-keys", "/api/v1/syslog/devices", "/api/siem/retention", "/api/siem/archive/restores"] {
             assert_eq!(required_module(p), Some(LOG_MODULES), "{p}");
         }
+        assert_eq!(required_module("/api/v1/siem/decisions/policy"), Some("siem|soar"), "SOAR's approval policy");
+        assert_eq!(required_permission(&Method::GET, "/api/v1/swarm/matches"), Some("siem-alerts|intel"));
         assert_eq!(required_module("/api/siem/connectors/azure-flows"), Some("ndr|siem|ueba"), "network flows");
         assert_eq!(required_module("/api/v1/vulnerabilities/summary"), Some("edr"), "agent vulnerabilities are EDR");
         assert_eq!(required_module("/api/v1/xdr/incidents"), Some("siem|edr"));

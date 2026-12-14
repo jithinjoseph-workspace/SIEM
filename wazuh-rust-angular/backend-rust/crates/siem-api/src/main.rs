@@ -1019,6 +1019,7 @@ async fn main() {
         .route("/api/server-info", get(get_server_info_handler))
         .route("/api/v1/stats", get(get_stats))
         .route("/api/v1/alerts", get(get_alerts))
+        .route("/api/v1/alerts/:id", get(get_alert))
         .route("/api/v1/agents", get(get_agents))
         .route("/api/v1/agents/:id", delete(delete_agent_handler))
         .route("/api/v1/agents/:id/keepalive", post(api_agent_keepalive_handler))
@@ -2161,6 +2162,7 @@ async fn get_stats(
         low_alerts,
         active_agents,
         total_agents,
+        total_rules: state.engine.list_rules().len(),
     })
 }
 
@@ -2168,39 +2170,117 @@ async fn get_stats(
 struct AlertsQuery {
     limit: Option<usize>,
     min_level: Option<u8>,
+    max_level: Option<u8>,
+    /// a text to search every stored alert for
+    q: Option<String>,
+    /// "list": only what a list shows ([`list_row`]), without the alerts an exception hides
+    view: Option<String>,
+    /// a list with the hidden ones too
+    #[serde(default)]
+    hidden: bool,
+}
+
+/// An alert as a list shows it, about a fifth of the whole: the log's start, the decoded fields
+/// a page acts on and the process. `partial` tells the page that GET /api/v1/alerts/:id has the rest.
+fn list_row(a: &Alert) -> serde_json::Value {
+    let mut data = serde_json::Map::new();
+    if let Some(i) = a.data.get("incident") {
+        data.insert("incident".into(), i.clone());
+    }
+    if let Some(win) = a.data.get("win") {
+        let pick = |part: &str, keys: &[&str]| -> serde_json::Map<String, serde_json::Value> {
+            keys.iter().filter_map(|k| win[part].get(*k).map(|v| (k.to_string(), v.clone()))).collect()
+        };
+        data.insert("win".into(), serde_json::json!({
+            "system": pick("system", &["eventID", "computer"]),
+            "eventdata": pick("eventdata", &["processGuid", "processId", "image", "sourceProcessGuid", "sourceProcessId", "sourceImage", "newProcessName"]),
+        }));
+    }
+    let d = &a.decoded;
+    serde_json::json!({
+        "id": a.id, "timestamp": a.timestamp, "rule": a.rule, "agent": a.agent, "location": a.location,
+        "full_log": a.full_log.chars().take(300).collect::<String>(),
+        "decoded": { "decoder_name": d.decoder_name, "src_ip": d.src_ip, "dst_ip": d.dst_ip, "user": d.user, "program_name": d.program_name, "file_path": d.file_path },
+        "data": data, "partial": true,
+    })
+}
+
+/// The search of [`db::DatabaseService::fetch_alerts`] over an alert in memory (ClickHouse down).
+fn alert_has_text(a: &Alert, q: &str) -> bool {
+    let q = q.to_lowercase();
+    let m = a.rule.mitre.as_ref();
+    let d = &a.decoded;
+    [
+        Some(a.full_log.as_str()), Some(&a.rule.description), m.map(|m| m.id.as_str()), m.map(|m| m.tactic.as_str()), m.map(|m| m.technique.as_str()),
+        Some(&a.agent.name), Some(&a.agent.ip), d.src_ip.as_deref(), d.dst_ip.as_deref(), d.user.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|t| t.to_lowercase().contains(&q))
+        || a.rule.id.to_string().contains(&q)
 }
 
 async fn get_alerts(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
     Query(params): Query<AlertsQuery>,
-) -> Json<Vec<Alert>> {
-    let limit = params.limit.unwrap_or(100);
-    let min_level = params.min_level.unwrap_or(0);
+) -> axum::response::Response {
+    let limit = params.limit.unwrap_or(100).min(5000);
+    let levels = params.min_level.unwrap_or(0)..=params.max_level.unwrap_or(u8::MAX);
+    let q = params.q.as_deref().unwrap_or("").trim();
     let scope = ctx.scope();
 
-    // Persisted alerts come from the tenant's own ClickHouse database.
-    if state.db.is_connected() {
-        if let Some(ch_rows) = state.db.fetch_alerts(&scope, limit, min_level).await {
-            if !ch_rows.is_empty() {
-                let mut alerts: Vec<Alert> = ch_rows
-                    .into_iter()
-                    .map(|r| tenancy::tag_alert(r.to_alert(), &scope))
-                    .collect();
-                incidents::attach(&state, &scope, &mut alerts).await;
-                return Json(alerts);
-            }
-        }
-    }
+    let list = params.view.as_deref() == Some("list");
+    let hide = if list && !params.hidden { suppressions::active(&state, &scope).await } else { Vec::new() };
+    // shortcut: exceptions are applied after reading, from 5 times the rows: where they hide most of
+    // the newest alerts the list is shorter than `limit`; put them in the query if that is seen
+    let read = if hide.is_empty() { limit } else { (limit * 5).min(5000) };
 
-    let mut filtered: Vec<Alert> = scoped_alerts(&state, &ctx)
-        .into_iter()
-        .filter(|a| a.rule.level >= min_level)
-        .collect();
-    filtered.reverse(); // Most recent first
-    filtered.truncate(limit);
-    incidents::attach(&state, &scope, &mut filtered).await;
-    Json(filtered)
+    // Persisted alerts come from the tenant's own ClickHouse database.
+    let mut alerts: Vec<Alert> = match state.db.fetch_alerts(&scope, read, levels.clone(), q).await {
+        // a search that finds nothing is an answer; an empty table can be one not written yet
+        Some(rows) if !rows.is_empty() || !q.is_empty() => rows.into_iter().map(|r| tenancy::tag_alert(r.to_alert(), &scope)).collect(),
+        _ => scoped_alerts(&state, &ctx)
+            .into_iter()
+            .rev() // Most recent first
+            .filter(|a| levels.contains(&a.rule.level) && (q.is_empty() || alert_has_text(a, q)))
+            .take(limit)
+            .collect(),
+    };
+    if !hide.is_empty() {
+        alerts.retain(|a| !suppressions::hides(&hide, a));
+        alerts.truncate(limit);
+    }
+    incidents::attach(&state, &scope, &mut alerts).await;
+    if list {
+        return Json(alerts.iter().map(list_row).collect::<Vec<_>>()).into_response();
+    }
+    Json(alerts).into_response()
+}
+
+#[derive(Deserialize)]
+struct AlertAt {
+    /// the alert's time, ms
+    at: u64,
+}
+
+/// One whole alert of the caller's tenant, for the page that opens it from a list.
+async fn get_alert(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(id): Path<uuid::Uuid>,
+    Query(q): Query<AlertAt>,
+) -> Result<Json<Alert>, StatusCode> {
+    let scope = ctx.scope();
+    let alert = match state.db.fetch_alert(&scope, &id.to_string(), q.at).await {
+        Some(r) => tenancy::tag_alert(r.to_alert(), &scope),
+        // raised a moment ago, not written yet
+        None => scoped_alerts(&state, &ctx).into_iter().find(|a| a.id == id).ok_or(StatusCode::NOT_FOUND)?,
+    };
+    let mut one = [alert];
+    incidents::attach(&state, &scope, &mut one).await;
+    let [alert] = one;
+    Ok(Json(alert))
 }
 
 async fn get_agents(
@@ -3419,12 +3499,14 @@ async fn ws_alerts_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
+    Query(params): Query<AlertsQuery>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_socket(socket, state, ctx))
+    let list = params.view.as_deref() == Some("list");
+    ws.on_upgrade(move |socket| handle_ws_socket(socket, state, ctx, list))
 }
 
-/// Live alerts of the caller's tenant only.
-async fn handle_ws_socket(mut socket: WebSocket, state: AppState, ctx: AuthCtx) {
+/// Live alerts of the caller's tenant only; `list`: as [`list_row`]s.
+async fn handle_ws_socket(mut socket: WebSocket, state: AppState, ctx: AuthCtx, list: bool) {
     let mut rx = state.broadcast_tx.subscribe();
     let is_super = ctx.is_super() && ctx.requested_tenant.is_none();
     let scope = ctx.scope();
@@ -3439,7 +3521,8 @@ async fn handle_ws_socket(mut socket: WebSocket, state: AppState, ctx: AuthCtx) 
         if !is_super && tenant != scope {
             continue;
         }
-        if let Ok(json_str) = serde_json::to_string(&alert) {
+        let json = if list { serde_json::to_string(&list_row(&alert)) } else { serde_json::to_string(&alert) };
+        if let Ok(json_str) = json {
             if socket.send(Message::Text(json_str)).await.is_err() {
                 break;
             }
@@ -4105,6 +4188,9 @@ pub struct MitreMapping {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AiAnalysisResponse {
+    /// One of ai_assist.rs `VERDICTS`: a proposal, a person closes the case.
+    pub verdict: String,
+    pub verdict_reason: String,
     pub classification: String,
     pub confidence_score: u8,
     pub severity: String,
@@ -7845,3 +7931,51 @@ mod agent_key_tests {
     }
 }
 
+
+#[cfg(test)]
+mod alert_list_tests {
+    use super::*;
+
+    fn alert() -> Alert {
+        serde_json::from_value(serde_json::json!({
+            "id": "bd0ae0dd-c965-4bb2-8a9c-d3679bef1dd1", "timestamp": "2026-12-14T10:24:30.563Z", "location": "EventChannel",
+            "rule": { "id": 92153, "level": 10, "description": "Vault library loaded", "groups": ["attack.t1555"], "mitre": null },
+            "agent": { "id": "8088", "name": "win-node", "ip": "10.0.0.7" }, "full_log": format!("{}é needle", "é".repeat(400)),
+            "decoded": { "decoder_name": "d", "src_ip": "203.0.113.9", "extra": { "big": "x" } },
+            "data": { "win": { "system": { "eventID": "7", "message": "long text" }, "eventdata": { "processGuid": "{G}", "image": "C:\\a.exe", "commandLine": "long" } }, "incident": { "id": "c1" } },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_list_row_keeps_what_a_list_shows_and_says_it_is_short() {
+        let r = list_row(&alert());
+        assert_eq!(r["partial"], true);
+        assert_eq!(r["full_log"].as_str().unwrap().chars().count(), 300, "cut between characters");
+        assert_eq!(r["data"]["win"], serde_json::json!({ "system": { "eventID": "7" }, "eventdata": { "processGuid": "{G}", "image": "C:\\a.exe" } }));
+        assert_eq!((&r["data"]["incident"]["id"], &r["decoded"]["src_ip"]), (&"c1".into(), &"203.0.113.9".into()));
+        assert!(r["decoded"].get("extra").is_none());
+    }
+
+    #[test]
+    fn an_exception_hides_its_program_only_and_never_a_critical_alert() {
+        let field = siem_suppression::FieldMatch { path: "data.win.eventdata.image".into(), contains: "C:\\a.exe".into() };
+        let r = siem_suppression::Request { rule_id: Some(92153), agent_id: Some("8088".into()), field: Some(field), permanent: true, ..Default::default() };
+        let list = [siem_suppression::Suppression::new("s".into(), r, "manual", 100, "me", 0).unwrap()];
+        let mut a = alert();
+        assert!(suppressions::hides(&list, &a));
+        a.rule.level = 12;
+        assert!(!suppressions::hides(&list, &a));
+        a.rule.level = 10;
+        a.data.get_mut("win").unwrap()["eventdata"]["image"] = "C:\\b.exe".into();
+        assert!(!suppressions::hides(&list, &a));
+    }
+
+    #[test]
+    fn the_search_covers_the_log_the_rule_the_agent_and_the_addresses() {
+        for q in ["NEEDLE", "vault", "92153", "win-node", "10.0.0.7", "203.0.113"] {
+            assert!(alert_has_text(&alert(), q), "{q}");
+        }
+        assert!(!alert_has_text(&alert(), "other"));
+    }
+}

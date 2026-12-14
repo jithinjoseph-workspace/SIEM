@@ -53,8 +53,12 @@ export class SiemService {
     return this.statsService.getStats();
   }
 
-  getAlerts(limit: number = 50, minLevel: number = 0): Observable<Alert[]> {
-    return this.alertsService.getAlerts(limit, minLevel);
+  getAlerts(limit: number = 50, minLevel: number = 0, maxLevel: number = 255, q: string = '', hidden: boolean = false): Observable<Alert[]> {
+    return this.alertsService.getAlerts(limit, minLevel, maxLevel, q, hidden);
+  }
+
+  getAlert(a: Alert): Observable<Alert> {
+    return this.alertsService.getAlert(a);
   }
 
   getRawEvents(limit: number = 200, source?: string, q?: string, restore?: string): Observable<RawEvent[]> {

@@ -69,6 +69,7 @@
             "proxyConfig": "proxy.conf.json",
             "allowedHosts": [
               "elm-automaker-shortness.ngrok-free.dev",
+              ".trycloudflare.com",
               "localhost"
             ]
           },

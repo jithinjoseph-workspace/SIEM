@@ -1,5 +1,5 @@
 import { Alert, ProcessNode } from '../../core/models/siem.models';
-import { buildCausality, MAX_CHILDREN } from './causality-graph';
+import { buildCausality } from './causality-graph';
 
 const SHA = 'A'.repeat(64);
 let next = 0;
@@ -39,7 +39,8 @@ describe('buildCausality', () => {
   });
   it('holds the rest back behind "+N more", those with alerts first', () => {
     const children = 6 + 1;
-    expect(node(`+${children - MAX_CHILDREN} more`)).toBeTruthy();
+    const alerted = 2; // child6.exe and vaultcli.dll
+    expect(node(`+${children - alerted} more`)).toBeTruthy();
     expect(node('child5.exe')).toBeUndefined();
     expect(buildCausality(open, tree, [], new Set(['{F}'])).nodes.filter((n) => n.label.startsWith('child')).length).toBe(6);
   });
@@ -51,5 +52,29 @@ describe('buildCausality', () => {
   });
   it('shows the endpoint when the alert has no process', () => {
     expect(buildCausality(alert('4625', {}, 5), null, []).nodes.map((n) => n.kind)).toEqual(['endpoint', 'artifact']);
+  });
+  it('makes one node of many files from one rule, with all their alerts', () => {
+    const files = [1, 2, 3, 4].map((i) => alert('11', { processGuid: '{F}', targetFilename: `C:\\\\t\\\\s${i}.js` }, 6));
+    const many = buildCausality(open, tree.slice(0, 2), files);
+    expect(many.nodes.map((n) => n.label)).toEqual(['cmd.exe', 'python.exe', '4 files']);
+    expect(many.nodes[2].alerts.length).toBe(4);
+    expect(many.nodes[2].path).toContain('C:\\t\\s3.js');
+  });
+  it('counts the alerts of nodes that are not drawn, and opens and closes them', () => {
+    const hidden = [1, 2, 3, 4, 5, 6].map((i) => alert('1', { processGuid: `{C${i}}` }, 5));
+    const closed = buildCausality(open, tree, hidden);
+    expect(closed.alerts.length).toBe(7);
+    expect(buildCausality(open, tree, hidden, new Set(['{F}'])).nodes.at(-1)!.label).toBe('show less');
+  });
+  it('moves every dot at the same speed', () => {
+    const [a, b] = [...g.edges].sort((x, y) => x.seconds - y.seconds).filter((_, i, l) => i === 0 || i === l.length - 1);
+    expect(b.seconds).toBeGreaterThan(a.seconds);
+  });
+  it('draws the parent and the process of a computer without Sysmon (event 4688)', () => {
+    const made = alert('4688', { newProcessName: 'C:\\\\Windows\\\\sdbinst.exe', newProcessId: '0x77a8', parentProcessName: 'C:\\\\Windows\\\\svchost.exe', processId: '0x10', subjectDomainName: 'LAB', subjectUserName: 'mani' }, 8);
+    const c = buildCausality(made, null, []);
+    expect(c.nodes.map((n) => [n.label, n.pid])).toEqual([['svchost.exe', 16], ['sdbinst.exe', 0x77a8]]);
+    expect(c.nodes[1]).toMatchObject({ isFocal: true, user: 'LAB\\mani' });
+    expect(c.edges.length).toBe(1);
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, Subject, BehaviorSubject, catchError, of } from 'rxjs';
+import { Observable, Subject, BehaviorSubject } from 'rxjs';
 import { Alert } from '../../models/siem.models';
 
 @Injectable({
@@ -10,8 +10,8 @@ export class SiemAlertsService {
   private http = inject(HttpClient);
   private apiUrl = '';
   private wsUrl = typeof window !== 'undefined'
-    ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/alerts`
-    : '/ws/alerts';
+    ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/alerts?view=list`
+    : '/ws/alerts?view=list';
 
   private alertStream$ = new Subject<Alert>();
   private wsConnected$ = new BehaviorSubject<boolean>(false);
@@ -21,10 +21,14 @@ export class SiemAlertsService {
     this.initWebSocket();
   }
 
-  getAlerts(limit: number = 50, minLevel: number = 0): Observable<Alert[]> {
-    return this.http.get<Alert[]>(`${this.apiUrl}/api/v1/alerts?limit=${limit}&min_level=${minLevel}`).pipe(
-      catchError(() => of([]))
-    );
+  /** The newest alerts in their short form (`partial`); `q` searches every stored alert. */
+  getAlerts(limit: number = 50, minLevel: number = 0, maxLevel: number = 255, q: string = '', hidden: boolean = false): Observable<Alert[]> {
+    return this.http.get<Alert[]>(`${this.apiUrl}/api/v1/alerts`, { params: { view: 'list', limit, min_level: minLevel, max_level: maxLevel, q, hidden } });
+  }
+
+  /** The whole alert of a short one. */
+  getAlert(a: Alert): Observable<Alert> {
+    return this.http.get<Alert>(`${this.apiUrl}/api/v1/alerts/${encodeURIComponent(a.id)}`, { params: { at: Date.parse(a.timestamp) } });
   }
 
   getAlertStream(): Observable<Alert> {

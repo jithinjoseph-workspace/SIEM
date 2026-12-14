@@ -43,6 +43,8 @@ export interface Alert {
   location: string;
   /** the event's decoded data (Windows: `win.system`, `win.eventdata`) */
   data?: Record<string, any>;
+  /** a list's short form: GET /api/v1/alerts/:id has the whole alert */
+  partial?: boolean;
 }
 
 /** One process of an alert's process tree (GET /api/v1/agents/:id/process-tree). */
@@ -92,6 +94,7 @@ export interface SiemStats {
   low_alerts: number;
   active_agents: number;
   total_agents: number;
+  total_rules?: number;
 }
 
 export interface RawEvent {
@@ -123,6 +126,9 @@ export interface AiAnalysisRequest {
 }
 
 export interface AiAnalysisResponse {
+  /** The AI's proposal, one of the case dispositions; missing from an older server. */
+  verdict?: 'True Positive' | 'False Positive' | 'Benign' | 'Undetermined';
+  verdict_reason?: string;
   classification: string;
   confidence_score: number;
   severity: string;

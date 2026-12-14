@@ -15,7 +15,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Agent, AiAnalysisResponse, Alert, ProcessNode } from '../../core/models/siem.models';
-import { alertGuid, buildCausality, CausalityGraph, CausalityGraphNode, eventData, baseName, IconKind, mitreText } from './causality-graph';
+import { buildCausality, CausalityGraph, CausalityGraphNode, baseName, eventData, IconKind, mitreText, processPath, touchedName } from './causality-graph';
+
+export type Verdict = 'True Positive' | 'False Positive' | 'Benign';
+/** The full case page; `propose`: one of its dialogs, filled in for a person to check and send. */
+export type CaseLink = { id: string; propose?: { dialog: 'resolve' | 'disposition'; disposition: Verdict; text: string } };
 
 export type ActiveResponseAction =
   | 'block_ip'
@@ -50,6 +54,12 @@ const ICONS: Record<IconKind | 'user' | 'clock' | 'hash' | 'tree' | 'alert' | 's
   copy: 'M9 9h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
 };
 
+const MIN_SCALE = 0.7;
+const MAX_SCALE = 1.3;
+const SPLIT_KEY = 'siem-alert-split';
+const DEFAULT_SPLIT = 50;
+const clampSplit = (percent: number) => Math.round(Math.min(80, Math.max(20, percent)));
+
 @Component({
   selector: 'app-alert-causality-modal',
   standalone: true,
@@ -62,12 +72,16 @@ export class AlertCausalityModalComponent {
   alert = input.required<Alert>();
   processTree = input<ProcessNode[] | null>(null);
   processTreeState = input<'idle' | 'loading' | 'error' | 'not-found'>('idle');
+  /** The whole alert is read when it is opened; until then `alert` is the list's short form. */
+  detailsState = input<'idle' | 'loading' | 'error'>('idle');
   /** The alerts on the tree's processes (server), besides those of `allAlerts` (the page's list). */
   chainAlerts = input<Alert[]>([]);
   allAlerts = input<Alert[]>([]);
   /** The alert's endpoint in the agent list; null when it is not there (removed, or not loaded yet). */
   agent = input<Agent | null>(null);
   activeResponseStatus = input<string | null>(null);
+  /** Why nothing can be done on the endpoint from here ('' = actions are offered). */
+  noResponse = input<string>('');
   isAnalyzingAi = input<boolean>(false);
   currentAiAnalysis = input<AiAnalysisResponse | null>(null);
   aiAnalysisError = input<string | null>(null);
@@ -89,6 +103,12 @@ export class AlertCausalityModalComponent {
     extra?: Record<string, unknown>;
   }>();
   runAiAnalysis = output<Alert>();
+  /** The full case; `resolve`: its dialog, filled in with the decision. */
+  openCase = output<CaseLink>();
+  newCase = output<Alert>();
+  saveNote = output<{ id: string; text: string }>();
+  /** A decision that this alert is no threat: hide the same alerts from now on, then open its case. */
+  addException = output<{ alert: Alert; field?: { path: string; contains: string }; reason: string; then?: CaseLink }>();
   aiModelChange = output<string>();
   copyCmd = output<{ cmd: string; index: number }>();
 
@@ -100,8 +120,11 @@ export class AlertCausalityModalComponent {
 
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /** Until the whole alert and its process tree are read the popup would show half of it. */
+  loading = computed(() => this.detailsState() === 'loading' || this.processTreeState() === 'loading');
   readonly icons = ICONS;
   readonly mitreOf = mitreText;
+  readonly touched = touchedName;
   readonly byId = (_: number, x: { id: string }) => x.id;
   readonly byKey = (_: number, n: CausalityGraphNode) => n.key;
   alertScope = signal<'chain' | 'endpoint'>('chain');
@@ -109,10 +132,18 @@ export class AlertCausalityModalComponent {
   private graphScroll = viewChild<ElementRef<HTMLElement>>('graphScroll');
 
   constructor() {
+    effect((done) => {
+      const box = this.graphScroll()?.nativeElement;
+      if (!box || typeof ResizeObserver === 'undefined') return;
+      const seen = new ResizeObserver(() => this.measure());
+      seen.observe(box);
+      done(() => seen.disconnect());
+    });
     let shown = '';
     effect(() => {
       const id = this.alert().id;
       this.processTree();
+      this.loading();
       untracked(() => {
         if (id !== shown) {
           shown = id;
@@ -121,12 +152,56 @@ export class AlertCausalityModalComponent {
           this.activeTab.set('telemetry');
           this.alertScope.set('chain');
           this.actionsMenuOpen.set(false);
+          this.decision.set(null);
+          this.reason.set('');
+          this.dontRepeat.set(true);
         }
       });
       // after the new graph is drawn
-      setTimeout(() => this.scrollToFocal('auto'));
+      setTimeout(() => { this.measure(); this.scrollToFocal('auto'); });
     });
   }
+
+  /** The room for the graph; it follows the screen's size and the divider. Outer sizes: a scroll
+   *  bar that comes and goes must not change them. */
+  private room = signal({ width: Infinity, height: Infinity });
+  private measure() {
+    const box = this.graphScroll()?.nativeElement;
+    if (box?.offsetWidth) this.room.set({ width: box.offsetWidth - 2, height: box.offsetHeight - 2 });
+  }
+
+  /** The graph's share of the popup's height, in %; the divider under it changes it. */
+  split = signal(clampSplit(Number(localStorage.getItem(SPLIT_KEY)) || DEFAULT_SPLIT));
+  setSplit(percent: number) {
+    this.split.set(clampSplit(percent));
+    localStorage.setItem(SPLIT_KEY, String(this.split()));
+  }
+  resetSplit() { this.setSplit(DEFAULT_SPLIT); }
+
+  dragSplit(e: PointerEvent, canvas: HTMLElement, shell: HTMLElement) {
+    const bar = e.currentTarget as HTMLElement;
+    if (e.type === 'pointerdown') {
+      e.preventDefault(); // no text selection while dragging
+      bar.setPointerCapture(e.pointerId);
+    } else if (bar.hasPointerCapture(e.pointerId)) {
+      this.setSplit(((e.clientY - canvas.getBoundingClientRect().top) / shell.clientHeight) * 100);
+    }
+  }
+
+  keySplit(e: KeyboardEvent) {
+    const by = e.key === 'ArrowUp' ? -4 : e.key === 'ArrowDown' ? 4 : 0;
+    if (!by) return;
+    e.preventDefault();
+    this.setSplit(this.split() + by);
+  }
+
+  /** The graph is sized to its room: smaller as far as its text can be read (then it scrolls),
+   *  and a little larger on a big screen. */
+  scale = computed(() => {
+    const { width, height } = this.causalityGraph();
+    const room = this.room();
+    return Math.max(MIN_SCALE, Math.min(MAX_SCALE, room.width / width, room.height / height));
+  });
 
   @HostListener('document:keydown.escape')
   onEscape() {
@@ -144,6 +219,64 @@ export class AlertCausalityModalComponent {
     }
     return null;
   });
+
+  /** The AI's answer in words, for the case: which alert it judged, the verdict and why. */
+  private analysisText(ai: AiAnalysisResponse): string {
+    const a = this.alert();
+    return [
+      `AI analysis of one alert: rule ${a.rule.id} "${a.rule.description}" on ${a.agent.name}, ${new Date(a.timestamp).toLocaleString()}.`,
+      `Verdict: ${ai.verdict ?? 'none'} (${ai.confidence_score}% sure, ${ai.model_used}).`,
+      ai.verdict_reason, ai.summary,
+    ].filter(Boolean).join('\n');
+  }
+
+  // ── the person's decision ──
+  readonly verdicts: { key: Verdict; label: string; hint: string }[] = [
+    { key: 'True Positive', label: 'True positive', hint: 'A real threat' },
+    { key: 'False Positive', label: 'False positive', hint: 'The rule matched something else' },
+    { key: 'Benign', label: 'Normal activity', hint: 'What the rule looks for, but expected here' },
+  ];
+  decision = signal<Verdict | null>(null);
+  reason = signal('');
+  dontRepeat = signal(true);
+
+  decide(v: Verdict, reason = this.reason()) {
+    this.decision.set(v);
+    this.reason.set(reason);
+  }
+  decideAs(ai: AiAnalysisResponse) {
+    if (ai.verdict && ai.verdict !== 'Undetermined') this.decide(ai.verdict, this.analysisText(ai));
+  }
+
+  /** What "do not show it again" would hide: this rule, on this computer, for this program (for good),
+   *  or without a program for 7 days. null: level 12 and up is never hidden (the server's rule). */
+  exception = computed(() => {
+    const a = this.alert();
+    if (a.rule.level >= 12) return null;
+    const ed = eventData(a);
+    const key = ['image', 'sourceImage', 'newProcessName'].find((k) => ed[k] && String(ed[k]).length <= 200);
+    return { program: key ? baseName(String(ed[key])) : '', field: key ? { path: `data.win.eventdata.${key}`, contains: String(ed[key]) } : undefined };
+  });
+
+  saveDecision() {
+    const v = this.decision(), text = this.reason().trim();
+    if (!v || !text) return;
+    const inc = this.incidentInfo();
+    // a real threat stays open to be worked on; the others are closed
+    const then: CaseLink | undefined = inc ? { id: inc.id, propose: { dialog: v === 'True Positive' ? 'disposition' : 'resolve', disposition: v, text } } : undefined;
+    const x = this.exception();
+    if (v !== 'True Positive' && x && this.dontRepeat()) this.addException.emit({ alert: this.alert(), field: x.field, reason: `${v}: ${text}`.slice(0, 400), then });
+    else if (then) this.openCase.emit(then);
+    else if (v === 'True Positive') this.newCase.emit(this.alert());
+    this.decision.set(null);
+  }
+  /** Without a case, an exception is the only thing a "no threat" decision can save. */
+  canSave = computed(() => !!this.decision() && !!this.reason().trim()
+    && (this.decision() === 'True Positive' || !!this.incidentInfo() || (!!this.exception() && this.dontRepeat())));
+
+  noteToCase(ai: AiAnalysisResponse, caseId: string) {
+    this.saveNote.emit({ id: caseId, text: this.analysisText(ai) });
+  }
 
   /** The PC the event comes from: the agent's name, and the computer's own when it differs (an agent
    *  can have another name, and a collector sends other computers' events). */
@@ -171,8 +304,7 @@ export class AlertCausalityModalComponent {
 
   /** Every alert on the chain: on its processes and on what they touched. */
   private onChain = computed<Alert[]>(() => {
-    const all = new Map(this.causalityGraph().nodes.flatMap((n) => n.alerts).map((a) => [a.id, a]));
-    return [...all.values()].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    return [...this.causalityGraph().alerts].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
   });
   private onEndpoint = computed<Alert[]>(() => this.allAlerts().filter((a) => a.agent.id === this.alert().agent.id));
   chainCount = computed(() => this.onChain().length);
@@ -186,9 +318,15 @@ export class AlertCausalityModalComponent {
 
   /** The process an alert is about, for the table. */
   processOf(a: Alert): string {
-    const ed = eventData(a);
-    return alertGuid(a) ? baseName(String(ed['image'] || ed['sourceImage'] || '')) : '';
+    return baseName(processPath(a));
   }
+
+  /** The log; one that is JSON on a single line (Windows events) is laid out to be read. */
+  formattedLog = computed(() => {
+    const log = this.alert().full_log ?? '';
+    if (this.activeTab() !== 'json' || !log.startsWith('{')) return log;
+    try { return JSON.stringify(JSON.parse(log), null, 2); } catch { return log; }
+  });
 
   formattedJson = computed(() => {
     // Only stringify when the JSON tab is actually open to avoid upfront cost
@@ -198,7 +336,8 @@ export class AlertCausalityModalComponent {
 
   selectNode(n: CausalityGraphNode) {
     if (n.kind === 'more') {
-      this.expanded.update((e) => new Set(e).add(n.key.replace(/\|more$/, '')));
+      const key = n.key.replace(/\|more$/, '');
+      this.expanded.update((e) => new Set(e.has(key) ? [...e].filter((k) => k !== key) : [...e, key]));
       return;
     }
     this.selectedNodeKey.set(n.key);
@@ -213,7 +352,7 @@ export class AlertCausalityModalComponent {
   private scrollToFocal(behavior: ScrollBehavior) {
     const box = this.graphScroll()?.nativeElement;
     const focal = this.causalityGraph().nodes.find((n) => n.isFocal);
-    if (box?.scrollTo && focal) box.scrollTo({ left: focal.x - box.clientWidth / 2, top: focal.y - box.clientHeight / 2, behavior });
+    if (box?.scrollTo && focal) box.scrollTo({ left: focal.x * this.scale() - box.clientWidth / 2, top: focal.y * this.scale() - box.clientHeight / 2, behavior });
   }
 
   triggerAction(

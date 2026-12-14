@@ -46,7 +46,7 @@
     <button class="nav-item" [class.active]="activeTab() === 'rules'" (click)="switchTab('rules')">
       <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
       Detection Rules
-      <span class="nav-pill pill-subtle">{{ rules().length }}</span>
+      <span class="nav-pill pill-subtle">{{ stats().total_rules ?? rules().length }}</span>
     </button>
   </nav>
 
@@ -110,7 +110,7 @@
               <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             </span>
           </div>
-          <div class="kpi-value mono text-cyan">{{ rules().length | number }}</div>
+          <div class="kpi-value mono text-cyan">{{ stats().total_rules ?? rules().length | number }}</div>
           <div class="kpi-footer text-muted">ProVigil rules loaded (plus Sigma)</div>
         </div>
       </div>
@@ -234,27 +234,28 @@
       <div class="page-head">
         <div class="min-w-0">
           <h1 class="page-head-title"><span class="page-head-icon page-head-icon-rose"><svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Alerts</h1>
-          <p class="page-head-sub">{{ filteredAlerts().length | number }} alerts shown, newest first{{ minLevel() ? ' (level ' + minLevel() + ' and up; lower ones are hidden)' : '' }}. Click a row for the full alert.</p>
+          <p class="page-head-sub">{{ filteredAlerts().length | number }} alerts shown, newest first{{ searchQuery().trim() && filteredAlerts().length >= listed ? ' (the newest ' + listed + ' that match)' : '' }}{{ minLevel() ? ' (level ' + minLevel() + ' and up; lower ones are hidden)' : '' }}. Click a row for the full alert.</p>
         </div>
       </div>
       <div class="toolbar">
         <div class="search-box">
           <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="text" [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" placeholder="Search alerts by rule, IP, agent, MITRE, or raw payload..."/>
+          <input type="text" [ngModel]="searchQuery()" (ngModelChange)="searchAlerts($event)" placeholder="Search all stored alerts by rule, IP, agent, MITRE, or raw payload..."/>
         </div>
 
         <div class="filter-group">
           <span class="text-muted text-xs">FILTER SEVERITY:</span>
-          <button class="filter-btn" [class.active]="selectedSeverity() === 'all'" (click)="selectedSeverity.set('all')">ALL</button>
-          <button class="filter-btn btn-crit" [class.active]="selectedSeverity() === 'critical'" (click)="selectedSeverity.set('critical')">CRITICAL</button>
-          <button class="filter-btn btn-hi" [class.active]="selectedSeverity() === 'high'" (click)="selectedSeverity.set('high')">HIGH</button>
-          <button class="filter-btn btn-med" [class.active]="selectedSeverity() === 'medium'" (click)="selectedSeverity.set('medium')">MEDIUM</button>
-          <button class="filter-btn btn-lo" [class.active]="selectedSeverity() === 'low'" (click)="selectedSeverity.set('low')">LOW</button>
+          <button class="filter-btn" [class.active]="selectedSeverity() === 'all'" (click)="setSeverity('all')">ALL</button>
+          <button class="filter-btn btn-crit" [class.active]="selectedSeverity() === 'critical'" (click)="setSeverity('critical')">CRITICAL</button>
+          <button class="filter-btn btn-hi" [class.active]="selectedSeverity() === 'high'" (click)="setSeverity('high')">HIGH</button>
+          <button class="filter-btn btn-med" [class.active]="selectedSeverity() === 'medium'" (click)="setSeverity('medium')">MEDIUM</button>
+          <button class="filter-btn btn-lo" [class.active]="selectedSeverity() === 'low'" (click)="setSeverity('low')">LOW</button>
         </div>
 
         <div class="filter-group">
           <span class="text-muted text-xs">SHOW:</span>
           <button *ngFor="let c of levelChoices" class="filter-btn" [class.active]="minLevel() === c.min" [attr.aria-pressed]="minLevel() === c.min" (click)="setMinLevel(c.min)">{{ c.label }}</button>
+          <button class="filter-btn" [class.active]="withHidden()" [attr.aria-pressed]="withHidden()" (click)="toggleHidden()" title="Also the alerts an exception hides">+ HIDDEN</button>
         </div>
       </div>
 
@@ -273,7 +274,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let a of filteredAlerts()" (click)="openAlertDetails(a)" class="clickable-row">
+              <tr *ngFor="let a of filteredAlerts(); trackBy: byId" (click)="openAlertDetails(a)" class="clickable-row">
                 <td class="mono text-xs nowrap">
                   <div class="text-muted">{{ a.timestamp | date:'HH:mm:ss' }}</div>
                   <div class="text-dim">{{ a.timestamp | date:'yyyy-MM-dd' }}</div>
@@ -311,7 +312,7 @@
               </tr>
               <tr *ngIf="filteredAlerts().length === 0">
                 <td colspan="7" class="text-center py-8 text-muted">
-                  No alerts match the selected search criteria or severity filter.
+                  {{ alertsLoading() ? 'Reading alerts…' : alertsFailed() ? 'The alerts could not be read. Trying again in a minute.' : 'No alerts match the selected search criteria or severity filter.' }}
                 </td>
               </tr>
             </tbody>
@@ -453,6 +454,7 @@
         [alert]="alert"
         [processTree]="processTree()"
         [processTreeState]="processTreeState()"
+        [detailsState]="detailsState()"
         [chainAlerts]="processAlerts()"
         [agent]="alertAgent()"
         [allAlerts]="alerts()"
@@ -466,11 +468,18 @@
         (close)="closeAlertDetails()"
         (selectAlert)="openAlertDetails($event)"
         (activeResponse)="executeActiveResponse($event.action, $event.target, $event.agentId, $event.extra || {})"
+        [noResponse]="noResponse()"
+        (openCase)="openCase($event)"
+        (newCase)="openCaseForAlert($event)"
+        (saveNote)="saveCaseNote($event)"
+        (addException)="addException($event)"
         (runAiAnalysis)="triggerAiAnalyzeForAlert($event)"
         (aiModelChange)="selectedAiModel.set($event)"
         (copyCmd)="copyCommand($event.cmd, $event.index)"
       />
     }
+  } @loading (after 100ms) {
+    <div class="popup-loading" role="status"><span class="popup-spinner"></span> Opening the alert…</div>
   }
 
   <!-- Raw Telemetry Event Details Modal -->

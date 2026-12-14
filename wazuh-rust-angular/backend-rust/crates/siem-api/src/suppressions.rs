@@ -54,7 +54,11 @@ pub async fn is_suppressed(state: &AppState, tenant: &str, a: &siem_core::Alert)
     if !state.db.is_connected() {
         return false;
     }
-    let list = active(state, tenant).await;
+    hides(&active(state, tenant).await, a)
+}
+
+/// Whether one of these suppressions hides the alert.
+pub fn hides(list: &[Suppression], a: &siem_core::Alert) -> bool {
     if list.is_empty() {
         return false;
     }
@@ -62,7 +66,7 @@ pub async fn is_suppressed(state: &AppState, tenant: &str, a: &siem_core::Alert)
     // the whole alert only when a field condition needs it
     let whole = list.iter().any(|s| s.field.is_some()).then(|| serde_json::to_value(a).unwrap_or_default());
     let key = AlertKey { rule_id: a.rule.id, level: a.rule.level as u32, agent_id: &a.agent.id, src_ip: &src, alert: whole.as_ref() };
-    siem_suppression::find(&list, &key, now()).is_some()
+    siem_suppression::find(list, &key, now()).is_some()
 }
 
 /// Saves a new one (from triage or an analyst).

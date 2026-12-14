@@ -34,7 +34,8 @@ export interface CausalityGraphNode {
 export interface CausalityEdge {
   id: string;
   d: string;
-  dot: { x: number; y: number };
+  /** how long a dot takes along it: the same speed on every line, short or long */
+  seconds: number;
   isThreat: boolean;
 }
 
@@ -44,17 +45,28 @@ export interface CausalityGraph {
   width: number;
   height: number;
   totals: { kind: string; count: number; alerted: boolean }[];
+  /** every alert of the chain, also those of nodes behind "+N more" */
+  alerts: Alert[];
 }
 
-const COL = 190;
-const ROW = 122;
-const RADIUS = 28;
-/** Children drawn per node; the rest wait behind "+N more". */
-export const MAX_CHILDREN = 4;
+const COL = 172;
+const ROW = 106;
+const RADIUS = 22;
+const LEFT = 85;
+const TOP = 50;
+const DOT_SPEED = 60; // px a second
+/** Children drawn per node, those on an alert first, and only one when none of the rest is on one;
+ *  the others wait behind "+N more". */
+const MAX_CHILDREN = 3;
+/** This many things of one kind found by one rule are one node ("12 files"). */
+const GROUP_FROM = 3;
 
 /** The event data's kinds (process_tree.rs `kind`) as shown. */
 const KIND_NAMES: Record<string, string> = { image_load: 'module', remote_thread: 'thread', process_access: 'access', tampering: 'tamper' };
 const kindName = (k: string) => KIND_NAMES[k] ?? k;
+const MANY: Record<string, string> = {
+  file: 'files', registry: 'registry values', network: 'connections', dns: 'DNS names', pipe: 'pipes', image_load: 'modules', remote_thread: 'threads', process_access: 'processes opened',
+};
 
 /** Event data of a Windows alert, and its backslashes as Windows writes them. */
 export const eventData = (a: Alert): Record<string, any> => a.data?.['win']?.['eventdata'] ?? {};
@@ -100,12 +112,38 @@ function artifactOf(a: Alert): { kind: string; path: string; icon: IconKind } | 
   }
 }
 
+/** The name of what an alert's process touched, '' when it names nothing. */
+export const touchedName = (a: Alert): string => {
+  const t = artifactOf(a);
+  return t ? artifactLabel(t) : '';
+};
+const artifactLabel = (t: { kind: string; path: string }) => (t.kind === 'registry' ? t.path.split('\\').slice(-2).join('\\') : baseName(t.path));
+
+/** Windows' own "a process was created" event, for computers without Sysmon: other names for the same facts. */
+const isCreated = (a: Alert) => String(a.data?.['win']?.['system']?.['eventID'] ?? '') === '4688';
+
+/** The program an alert is about. */
+export function processPath(a: Alert): string {
+  const ed = eventData(a);
+  return plain(ed['image'] || ed['sourceImage'] || (isCreated(a) ? ed['newProcessName'] : ''));
+}
+
 /** The process and its parent as the alert's own event names them: shown until the tree is read,
  *  and when it cannot be. */
 export function treeFromAlert(a: Alert): ProcessNode[] {
   const ed = eventData(a);
-  const image = plain(ed['image'] || ed['sourceImage']);
+  const image = processPath(a);
   if (!image) return [];
+  if (isCreated(a) && !ed['image']) {
+    const parent = plain(ed['parentProcessName']);
+    const node = { hashes: '', ended: null };
+    const own: ProcessNode = {
+      ...node, guid: 'alert-process', pid: Number(ed['newProcessId']) || null, image, command_line: plain(ed['commandLine']),
+      user: [ed['subjectDomainName'], ed['subjectUserName']].filter((s) => s && s !== '-').join('\\'), started: Date.parse(a.timestamp), role: 'focal', depth: parent ? 1 : 0, known: true,
+    };
+    // the event's processId is the creator's
+    return parent ? [{ ...node, guid: 'alert-parent', pid: Number(ed['processId']) || null, image: parent, command_line: '', user: '', started: null, role: 'ancestor', depth: 0, known: false }, own] : [own];
+  }
   const guid = alertGuid(a) || 'alert-process';
   const parent = plain(ed['parentImage']);
   const own: ProcessNode = {
@@ -178,7 +216,7 @@ export function buildCausality(alert: Alert, tree: ProcessNode[] | null, related
     const label = baseName(n.image) || (n.pid ? `PID ${n.pid}` : 'unknown process');
 
     // one node per thing touched
-    const artifacts = new Map<string, { path: string; icon: IconKind; kind: string; alerts: Alert[] }>();
+    const artifacts = new Map<string, { path: string; icon: IconKind; kind: string; alerts: Alert[]; label?: string }>();
     for (const a of mine) {
       const t = artifactOf(a);
       if (!t) continue;
@@ -216,13 +254,25 @@ export function buildCausality(alert: Alert, tree: ProcessNode[] | null, related
       cmd: n.command_line,
       activitySamples: n.activity?.samples ?? [],
     };
+    // many of one kind from one rule (a build writing scripts) would only repeat each other
+    const byRule = new Map<string, string[]>();
+    for (const [k, t] of artifacts) {
+      const g = `${t.kind}|rule ${t.alerts[0].rule.id}`;
+      byRule.set(g, [...(byRule.get(g) ?? []), k]);
+    }
+    for (const [g, keys] of byRule) {
+      if (keys.length < GROUP_FROM) continue;
+      const all = keys.map((k) => artifacts.get(k)!);
+      keys.forEach((k) => artifacts.delete(k));
+      artifacts.set(g, { ...all[0], label: `${all.length} ${MANY[all[0].kind] ?? all[0].kind}`, path: all.map((t) => t.path).join('\n'), alerts: high(all.flatMap((t) => t.alerts)) });
+    }
     const children = [...artifacts.entries()].map(([k, t]): Item => ({
       children: [],
       node: {
         ...node,
         key: `${node.key}|${k}`,
         kind: 'artifact',
-        label: t.kind === 'registry' ? t.path.split('\\').slice(-2).join('\\') : baseName(t.path),
+        label: t.label ?? artifactLabel(t),
         sublabel: ruleLine(t.alerts[0]),
         isFocal: false,
         isRoot: false,
@@ -232,7 +282,7 @@ export function buildCausality(alert: Alert, tree: ProcessNode[] | null, related
         iconKind: t.icon,
         path: t.path,
         runningTime: dateText(Date.parse(t.alerts[0].timestamp)),
-        sha256: t.kind === 'image_load' ? sha256Of(String(eventData(t.alerts[0])['hashes'] ?? '')) : '',
+        sha256: t.kind === 'image_load' && !t.label ? sha256Of(String(eventData(t.alerts[0])['hashes'] ?? '')) : '',
         pidText: `${kindName(t.kind)} of ${label}${n.pid ? ` (PID ${n.pid})` : ''}`,
         pid: null,
         tags: `${kindName(t.kind)}`,
@@ -260,13 +310,13 @@ export function buildCausality(alert: Alert, tree: ProcessNode[] | null, related
   const other = order.filter((k) => !shown.includes(k));
   const totals = shown.map((k) => ({ kind: k, count: counts.get(k) ?? 0, alerted: alertedKinds.has(k) }));
   totals.push({ kind: 'other', count: other.reduce((s, k) => s + (counts.get(k) ?? 0), 0), alerted: other.some((k) => alertedKinds.has(k)) });
-  return { ...place(roots, alert, expanded), totals };
+  return { ...place(roots, alert, expanded), totals, alerts: [...byGuid.values()].flat() };
 }
 
 const ruleLine = (a: Alert) => [`Rule #${a.rule.id}`, mitreText(a).split(' · ')[0]].filter(Boolean).join(' · ');
 
 /** Places the nodes: a column per step, a row per branch, parents in the middle of their children. */
-function place(roots: Item[], alert: Alert, expanded: ReadonlySet<string>): Omit<CausalityGraph, 'totals'> {
+function place(roots: Item[], alert: Alert, expanded: ReadonlySet<string>): Omit<CausalityGraph, 'totals' | 'alerts'> {
   const nodes: CausalityGraphNode[] = [];
   const edges: CausalityEdge[] = [];
   let row = 0;
@@ -283,17 +333,20 @@ function place(roots: Item[], alert: Alert, expanded: ReadonlySet<string>): Omit
   const put = (item: Item, col: number): CausalityGraphNode => {
     const n = item.node;
     depth = Math.max(depth, col);
-    n.x = 90 + col * COL;
+    n.x = LEFT + col * COL;
     nodes.push(n);
     let kids = [...item.children].sort((a, b) => weight.get(b)! - weight.get(a)!);
-    const hidden = kids.length - MAX_CHILDREN;
+    const alerted = kids.filter((k) => weight.get(k)! > 0).length;
+    const drawn = Math.min(MAX_CHILDREN, Math.max(1, alerted));
+    const hidden = kids.length - drawn;
     // "+1 more" would take the place of the one it hides
-    if (hidden > 1 && !expanded.has(n.key)) {
-      kids = kids.slice(0, MAX_CHILDREN);
-      kids.push({ children: [], node: { ...n, key: `${n.key}|more`, kind: 'more', label: `+${hidden} more`, sublabel: 'click to show', isFocal: false, isRoot: false, eventCount: 0, alerts: [], severityTag: null, severityKind: 'none', iconKind: 'more' } });
+    if (hidden > 1) {
+      const open = expanded.has(n.key);
+      if (!open) kids = kids.slice(0, drawn);
+      kids.push({ children: [], node: { ...n, key: `${n.key}|more`, kind: 'more', label: open ? 'show less' : `+${hidden} more`, sublabel: open ? '' : 'click to show', user: '', isFocal: false, isRoot: false, eventCount: 0, alerts: [], severityTag: null, severityKind: 'none', iconKind: 'more' } });
     }
     if (!kids.length) {
-      n.y = 70 + row++ * ROW;
+      n.y = TOP + row++ * ROW;
       return n;
     }
     const placed = kids.map((k) => put(k, col + 1));
@@ -302,10 +355,10 @@ function place(roots: Item[], alert: Alert, expanded: ReadonlySet<string>): Omit
     return n;
   };
   roots.forEach((r) => put(r, 0));
-  return { nodes, edges, width: 180 + depth * COL, height: Math.max(1, row) * ROW + 20 };
+  return { nodes, edges, width: 2 * LEFT + depth * COL, height: Math.max(1, row) * ROW + 9 };
 }
 
-/** A line with rounded corners; the red one drawn last, over the others (by the template's order). */
+/** A line with rounded corners. */
 function edge(from: CausalityGraphNode, to: CausalityGraphNode, isThreat: boolean): CausalityEdge {
   const [x1, x2, y1, y2] = [from.x + RADIUS, to.x - RADIUS, from.y, to.y];
   const mid = Math.round(x1 + (x2 - x1) * 0.45);
@@ -314,7 +367,7 @@ function edge(from: CausalityGraphNode, to: CausalityGraphNode, isThreat: boolea
   const d = Math.abs(y1 - y2) < 2
     ? `M ${x1} ${y1} L ${x2} ${y2}`
     : `M ${x1} ${y1} H ${mid - r} Q ${mid} ${y1} ${mid} ${y1 + s * r} V ${y2 - s * r} Q ${mid} ${y2} ${mid + r} ${y2} H ${x2}`;
-  return { id: `${from.key}>${to.key}`, d, dot: { x: mid, y: y1 }, isThreat };
+  return { id: `${from.key}>${to.key}`, d, seconds: Math.round(((x2 - x1 + Math.abs(y2 - y1)) / DOT_SPEED) * 10) / 10, isThreat };
 }
 
 /** An alert without a process (a log line, a changed file or registry value): the endpoint and what it names. */
@@ -325,12 +378,12 @@ function endpointGraph(a: Alert): CausalityGraph {
     user: a.decoded?.user || '', eventCount: 0, sha256: a.data?.['syscheck']?.['sha256_after'] ?? '', pid: null, tags: '', activitySamples: [], runningTime: dateText(Date.parse(a.timestamp)),
   };
   const root: CausalityGraphNode = {
-    ...base, key: 'endpoint', kind: 'endpoint', label: a.agent.name, sublabel: a.agent.ip, x: 90, y: 70, isFocal: false, isRoot: true, alerts: [], severityTag: null, severityKind: 'none',
+    ...base, key: 'endpoint', kind: 'endpoint', label: a.agent.name, sublabel: a.agent.ip, x: LEFT, y: TOP, isFocal: false, isRoot: true, alerts: [], severityTag: null, severityKind: 'none',
     iconKind: 'endpoint', path: a.location, pidText: `Agent ${a.agent.id}`, mitre: '', cmd: '', sha256: '',
   };
   const focal: CausalityGraphNode = {
-    ...base, key: 'alert', kind: 'artifact', label: path ? baseName(path) : a.decoded?.program_name || (eventId ? `Event ${eventId}` : 'Log event'), sublabel: ruleLine(a), x: 90 + 2 * COL, y: 70, isFocal: true, isRoot: false,
+    ...base, key: 'alert', kind: 'artifact', label: path ? baseName(path) : a.decoded?.program_name || (eventId ? `Event ${eventId}` : 'Log event'), sublabel: ruleLine(a), x: LEFT + 2 * COL, y: TOP, isFocal: true, isRoot: false,
     alerts: [a], ...tagOf([a], true), iconKind: path ? 'file' : 'shield', path: path || a.location, pidText: 'No process in this event', mitre: mitreText(a), cmd: a.full_log,
   };
-  return { nodes: [root, focal], edges: [edge(root, focal, true)], width: 180 + 2 * COL, height: ROW + 20, totals: [] };
+  return { nodes: [root, focal], edges: [edge(root, focal, true)], width: 2 * LEFT + 2 * COL, height: ROW + 9, totals: [], alerts: [a] };
 }

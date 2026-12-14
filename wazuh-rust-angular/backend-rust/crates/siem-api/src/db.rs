@@ -1779,33 +1779,73 @@ impl ClickHouseDb {
         }
     }
 
+    /// The newest alerts of these levels, of every stored one; `q`: a text in the log, the rule,
+    /// its MITRE technique, the agent or an IP ("" = all).
     pub async fn fetch_alerts(
         &self,
         tenant_id: &str,
         limit: usize,
-        min_level: u8,
+        levels: std::ops::RangeInclusive<u8>,
+        q: &str,
     ) -> Option<Vec<ClickHouseAlertRow>> {
         if !self.is_connected() {
             return None;
         }
 
+        const TEXT: [&str; 11] = [
+            "full_log", "rule_description", "toString(rule_id)", "mitre_id", "mitre_tactic", "mitre_technique", "agent_name", "agent_ip", "src_ip", "dst_ip", "user",
+        ];
+        let search = if q.is_empty() { String::new() } else { format!(" AND ({})", TEXT.map(|c| format!("positionCaseInsensitiveUTF8({c}, ?) > 0")).join(" OR ")) };
         let query = format!(
-            "SELECT ?fields FROM siem_alerts WHERE rule_level >= {} ORDER BY timestamp DESC LIMIT {}",
-            min_level, limit
+            "SELECT ?fields FROM siem_alerts WHERE rule_level BETWEEN {} AND {}{search} ORDER BY timestamp DESC LIMIT {limit}",
+            levels.start(), levels.end()
         );
+        let mut query = self.tenant_client(tenant_id).query(&query);
+        if !q.is_empty() {
+            for _ in TEXT {
+                query = query.bind(q);
+            }
+        }
 
-        match self
-            .tenant_client(tenant_id)
-            .query(&query)
-            .fetch_all::<ClickHouseAlertRow>()
-            .await
-        {
+        match query.fetch_all::<ClickHouseAlertRow>().await {
             Ok(rows) => Some(rows),
             Err(e) => {
                 warn!("Failed to query alerts from ClickHouse: {}", e);
                 None
             }
         }
+    }
+
+    /// How often a rule fired for one program (`image`, as the alert has it; "" = any) on one agent
+    /// in the last 7 days, and on how many days.
+    pub async fn alert_repeats(&self, tenant_id: &str, rule_id: u32, agent_id: &str, image: &str) -> Option<(u64, u64)> {
+        if !self.is_connected() {
+            return None;
+        }
+        let since = chrono::Utc::now().timestamp_millis().max(0) as u64 - 7 * 86_400_000;
+        self.tenant_client(tenant_id)
+            .query("SELECT count(), uniqExact(intDiv(timestamp, 86400000)) FROM siem_alerts WHERE timestamp >= ? AND rule_id = ? AND agent_id = ? AND (? = '' OR JSONExtractString(alert_json, 'data', 'win', 'eventdata', 'image') = ?)")
+            .bind(since).bind(rule_id).bind(agent_id).bind(image).bind(image)
+            .fetch_one::<(u64, u64)>()
+            .await
+            .map_err(|e| warn!("Failed to count earlier alerts: {e}"))
+            .ok()
+    }
+
+    /// One alert; `at`, its time (ms), keeps the search to one day's data (ids have no index).
+    pub async fn fetch_alert(&self, tenant_id: &str, id: &str, at: u64) -> Option<ClickHouseAlertRow> {
+        if !self.is_connected() {
+            return None;
+        }
+        self.tenant_client(tenant_id)
+            .query("SELECT ?fields FROM siem_alerts WHERE id = ? AND timestamp BETWEEN ? AND ? LIMIT 1")
+            .bind(id).bind(at.saturating_sub(1000)).bind(at.saturating_add(1000))
+            .fetch_optional::<ClickHouseAlertRow>()
+            .await
+            .unwrap_or_else(|e| {
+                warn!("Failed to read alert {id} from ClickHouse: {e}");
+                None
+            })
     }
 
     pub async fn fetch_events(

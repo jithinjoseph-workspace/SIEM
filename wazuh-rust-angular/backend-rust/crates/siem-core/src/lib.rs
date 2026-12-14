@@ -177,6 +177,7 @@ pub struct SiemStats {
     pub low_alerts: u64,
     pub active_agents: usize,
     pub total_agents: usize,
+    pub total_rules: usize,
 }
 
 #[cfg(test)]

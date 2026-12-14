@@ -445,8 +445,7 @@ export class UsersSection implements OnInit, OnDestroy {
       }
     }
     if (!this._tenantFeatures().length) {
-      const jwtFeats = this.auth.getTenantFeatures();
-      this._tenantFeatures.set(jwtFeats.length ? jwtFeats : ['ndr']);
+      this._tenantFeatures.set(this.auth.getTenantFeatures());
     }
     this.route?.queryParams.subscribe(params => {
       if (params['tab'] === 'sensors') {

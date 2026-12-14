@@ -918,7 +918,7 @@ pub async fn run_playbooks(store: &Store, alerts: Vec<(Value, String)>) {
             continue;
         }
         let mut ctx = context(&alert, &tenant);
-        ctx.modules = store.state.as_ref().map(|s| crate::licence::modules_of(s, &tenant)).unwrap_or_default();
+        ctx.modules = store.state.as_ref().map_or_else(provigil_common::modules::all, |s| crate::licence::modules_of(s, &tenant));
         // a saved playbook that needs a module the licence no longer has stays, but does not run
         for pb in pbs
             .iter()

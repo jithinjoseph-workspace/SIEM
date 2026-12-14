@@ -567,7 +567,7 @@ async fn main() {
             let ch  = ch_storage_arc.clone();
             let tid = lic.tenant_id.clone();
             let tname = lic.tenant_name.clone();
-            let feats = lic.features.clone();
+            let feats = provigil_common::modules::with_split_modules(lic.features.clone(), lic.iat);
             tokio::spawn(async move {
                 ch.ensure_license_tenant(&tid, &tname, &feats).await;
             });

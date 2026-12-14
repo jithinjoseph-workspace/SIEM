@@ -115,7 +115,7 @@ pub struct SoarContext {
     /// The `rule_*` / `agent_name` / `location` conditions read it.
     pub alert: Option<serde_json::Value>,
     /// The client's licence modules: a tool of another module does not run (needs.rs).
-    /// Empty: not limited, as everywhere (modules.rs).
+    /// Empty: none, as everywhere (modules.rs).
     pub modules: Vec<String>,
 }
 

@@ -113,7 +113,7 @@ async fn analyst_ai_end_to_end() {
     let tenant = format!("aitest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let c = ctx(&tenant);
@@ -432,7 +432,7 @@ async fn analyst_insights_end_to_end() {
     let tenant = format!("instest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let analyst = AuthCtx {
@@ -938,7 +938,7 @@ async fn org_memory_end_to_end() {
         st.db.provision_tenant_db(&t2).await.unwrap(),
     );
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let c = AuthCtx {
@@ -1167,7 +1167,7 @@ async fn swarm_end_to_end() {
     for n in &names {
         dbs.push(st.db.provision_tenant_db(n).await.unwrap());
         st.tenants.write().unwrap().push(
-            serde_json::from_value(json!({ "id": n, "name": n, "ai_enabled": false })).unwrap(),
+            serde_json::from_value(json!({ "id": n, "features": provigil_common::modules::ALL, "name": n, "ai_enabled": false })).unwrap(),
         );
     }
     let (plat, acme, globex, initech, umbrella) =
@@ -1446,7 +1446,7 @@ async fn decisions_end_to_end() {
     let tenant = format!("dectest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let analyst = AuthCtx {
@@ -2073,7 +2073,7 @@ async fn intel_and_investigation_end_to_end() {
     let tenant = format!("invtest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let analyst = AuthCtx {
@@ -2284,7 +2284,7 @@ async fn network_response_end_to_end() {
     let tenant = format!("resptest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let body = |r: axum::response::Response| async move {
@@ -2647,7 +2647,7 @@ async fn network_detections_and_agent_confirmation() {
     let tenant = format!("ndrgate{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let r = std::panic::AssertUnwindSafe(async {

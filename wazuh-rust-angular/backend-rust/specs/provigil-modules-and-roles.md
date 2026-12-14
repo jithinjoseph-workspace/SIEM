@@ -1,6 +1,7 @@
 # Modules, combinations, roles and blocking
 
-Status: steps 1 to 6 of the build order are built (2026-12-14), the rest is plan.
+Status: all seven steps of the build order are built (2026-12-14). Not built: the conditions "ports" and
+"user risk" (end of step 4).
 
 Goal: a client sees and can do only what its licence has, in the console and on the server. Every
 module can be sold alone or in any combination.
@@ -130,7 +131,7 @@ Points 1, 2 and 8 are fixed in step 1, and the licence part of 3; the rest of 3,
 8. **Threat feed API** answers without `threat_intel`; **UEBA API** answers with any of NDR, SIEM, EDR
    and needs no page permission. Fixed in steps 1 and 2.
 9. **Console routes** check the licence for SIEM and EDR pages only; client admin pages are only hidden. Fixed in step 3.
-10. **An empty module list means everything.** It must mean nothing, once every client has a list.
+10. **An empty module list means everything.** It must mean nothing, once every client has a list. Fixed in step 7.
 11. **View only does not exist**: a user has a page or not. Fixed in step 6.
 12. **The super admin's new-user form** gives NDR pages only. Fixed in step 6.
 
@@ -146,7 +147,7 @@ Each step is tested and usable alone.
 | 4. SOAR by module | Integrations, actions and conditions name their module; the page hides the others and the server refuses them, also in playbooks saved before. Built | `soar/needs.rs`, `soar.rs`, `response.rs`, `soar_identity.rs`, NDR `soar/mod.rs` and `api/mod.rs`, `soar.ts`, `integrations.ts` |
 | 5. NDR response | Sensor buttons go to the NDR engine; approval for NDR playbooks; "isolate the host" for network detections (today only for log and PC alerts); a block on an agent counts only when the agent confirms it. Built | `soar/handoff.rs`, `ndr_link.rs`, `agent_confirm.rs`, `response.rs`, `decisions.rs`, NDR `soar/respond.rs` and `api/mod.rs`, `api.ts`, `soar.ts`, `alerts.ts` |
 | 6. Roles | Full / Work / View, refused on the server too; new defaults; super admin form. Built | `access.rs`, `page_rules.rs` (siem-api and NDR engine), `tenancy.rs`, auth-service `users.rs`, both users pages |
-| 7. Empty list means nothing | Fill the list of every client first | `modules.rs`, migration |
+| 7. Empty list means nothing | Fill the list of every client first. Built | `modules.rs`, auth-service `db.rs`, `licence.rs`, gateway `cache.rs`, `auth.ts` |
 
 Tests: every module alone, the combinations above and all six together, checked against every page and
 API (a generated table, so a new page without a module fails the test). One real run per module: a
@@ -279,3 +280,24 @@ Limits:
 - Live response needs Full on Agent Fleet. An analyst with Work on Active Response can act from the agent page.
 - An open SIEM live stream stays open until it disconnects, also when the user lost access meanwhile.
 - Deleting an NDR rule removes the rule file that all clients share. Older fault, not changed here.
+
+## Step 7, what was built
+
+- **An empty module list means nothing**, on every server, in the agent gateway and in the console. Only the
+  super admin is not limited. A client without modules can sign in and sees no product page.
+- **Nobody loses a page by it.** At the first start of the sign-in service, clients without a list get every
+  module, once. A list that an admin empties later stays empty. A new install has nothing to fill.
+- **Old licences** without a module list (issued before 2026-12-15 00:00 UTC) still cover every module. New
+  ones cannot be issued without a module.
+- **A client the servers cannot find, or whose modules cannot be read at sign-in, gets nothing.** Before, it
+  got NDR (and AI).
+- **One exception:** while a server has not read any client yet (the database answers late at a start), logs
+  and agent data are taken for every client, so nothing is lost. Signed-in users are still held to their list.
+- The console no longer guesses the modules from the product that is installed.
+
+Limits:
+
+- A user already signed in keeps the modules of the sign-in until it is renewed (an hour at most by default).
+- A new client made in the console starts with SIEM and NDR; the super admin sets the others.
+- In an upgrade with an unfilled client, the gateway drops that client's agent data until the sign-in service
+  has started once. Start the sign-in service first.

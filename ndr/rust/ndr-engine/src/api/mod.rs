@@ -3259,6 +3259,9 @@ pub async fn generate_license(
     if state.license_private_key.is_empty() {
         return Json(json!({ "error": "LICENSE_PRIVATE_KEY not configured on this server" })).into_response();
     }
+    if body.features.iter().all(|f| f.trim().is_empty()) {
+        return Json(json!({ "error": provigil_common::modules::NO_MODULES })).into_response();
+    }
     match crate::license::generate_license(
         &body.tenant_id,
         &body.tenant_name,

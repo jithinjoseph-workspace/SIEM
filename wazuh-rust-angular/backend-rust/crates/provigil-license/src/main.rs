@@ -80,6 +80,9 @@ fn main() {
                 max_agents: num(&o, "pcs"),
                 max_eps: num(&o, "eps"),
             };
+            if c.features.is_empty() {
+                fail("--features names no module: such a licence opens nothing");
+            }
             println!("{}", issue(&c, &key).unwrap_or_else(|e| fail(&e)));
         }
         "show" => {

@@ -1,7 +1,7 @@
 //! The product modules a client may use (its licence, or its settings where no licence is
 //! installed), as the sign-in token carries them in `features`. One rule for every server:
-//! super admins may use everything, and a client whose list is empty (never set up) is not
-//! limited, so no client loses a module because nobody filled the list in.
+//! super admins may use everything, and a client has what its list names; an empty list is
+//! nothing. (Until 2026-12-15 empty meant everything: the sign-in service then filled those in.)
 
 pub const SIEM: &str = "siem";
 pub const NDR: &str = "ndr";
@@ -18,10 +18,22 @@ pub const EDR_SINCE: u64 = 1_796_860_800;
 pub const UEBA: &str = "ueba";
 /// When UEBA became a module of its own (2026-12-15 00:00 UTC, Unix seconds).
 pub const UEBA_SINCE: u64 = 1_797_292_800;
+pub const ALL: [&str; 7] = [NDR, SIEM, EDR, SOAR, THREAT_INTEL, UEBA, AI];
+/// The list of a client without limits.
+pub fn all() -> Vec<String> {
+    ALL.map(str::to_string).to_vec()
+}
+
+/// Why a licence without modules is not issued.
+pub const NO_MODULES: &str = "Choose at least one module for this client first: a licence without modules opens nothing";
 
 /// A licence's modules as they are today: one issued before EDR (UEBA) was a module of its own
-/// also covers it when it names the module it was part of.
+/// also covers it when it names the module it was part of. One without a list, from before an empty
+/// list meant nothing (the same day as UEBA), covers every module.
 pub fn with_split_modules(mut features: Vec<String>, issued_at: u64) -> Vec<String> {
+    if features.is_empty() && issued_at < UEBA_SINCE {
+        return all();
+    }
     for (module, since, part_of) in [(EDR, EDR_SINCE, &[SIEM][..]), (UEBA, UEBA_SINCE, &[SIEM, NDR])] {
         let has = |m: &str| features.iter().any(|f| f.trim() == m);
         if issued_at < since && !has(module) && part_of.iter().any(|m| has(m)) {
@@ -33,12 +45,12 @@ pub fn with_split_modules(mut features: Vec<String>, issued_at: u64) -> Vec<Stri
 
 /// Whether a caller with this role and these features may use `module`.
 pub fn allows(role: &str, features: &[String], module: &str) -> bool {
-    role == "super_admin" || features.is_empty() || features.iter().any(|f| f.trim() == module)
+    role == "super_admin" || client_has(features, module)
 }
 
 /// Whether a client with these features (no role: background work for the client) has `module`.
 pub fn client_has(features: &[String], module: &str) -> bool {
-    features.is_empty() || features.iter().any(|f| f.trim() == module)
+    features.iter().any(|f| f.trim() == module)
 }
 
 /// The answer a server gives when a module is not in the client's licence (HTTP 403).
@@ -81,7 +93,8 @@ mod tests {
         assert!(!allows("analyst", &f(&["siem", "soar"]), NDR));
         assert!(!allows("tenant_admin", &f(&["ndr"]), SIEM));
         assert!(allows("super_admin", &f(&["ndr"]), SIEM), "super admins use everything");
-        assert!(allows("analyst", &[], NDR), "an empty list (never set up) does not limit");
+        assert!(ALL.iter().all(|m| !allows("tenant_admin", &[], m) && !client_has(&[], m)), "an empty list is nothing");
+        assert!(allows("super_admin", &[], NDR));
         assert!(allows("analyst", &f(&[" ndr "]), NDR), "spaces from a comma list are ignored");
         assert!(client_has(&f(&["siem", "ai"]), AI) && !client_has(&f(&["siem"]), AI));
         assert!(refusal(NDR).contains("MODULE_NOT_LICENSED") && refusal(NDR).contains("NDR is not part"));
@@ -97,6 +110,7 @@ mod tests {
         assert_eq!(now(&["siem", "ndr"], UEBA_SINCE), f(&["siem", "ndr"]), "a new licence says UEBA itself");
         assert_eq!(now(&["edr", "soar"], 1), f(&["edr", "soar"]), "never part of these");
         assert_eq!(now(&["siem", "edr", "ueba"], 1), f(&["siem", "edr", "ueba"]), "no duplicate");
-        assert_eq!(now(&[], 1), f(&[]), "an empty list stays empty (not limited)");
+        assert_eq!(now(&[], UEBA_SINCE - 1), all(), "no list meant every module then");
+        assert_eq!(now(&[], UEBA_SINCE), f(&[]), "and means nothing since");
     }
 }

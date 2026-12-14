@@ -35,27 +35,46 @@ pub struct Mfa {
 /// loses its pages. A marker row in `schema_migrations` stops it from running again (an admin may
 /// later take the module away).
 async fn split_module(client: &Client, module: &str, clients_with: &[&str], users_with: &[&str]) {
-    #[derive(Deserialize, clickhouse::Row)]
-    struct Cnt { n: u64 }
-    let _ = client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name String, at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree ORDER BY name").execute().await;
-    let marker = format!("{module}-module");
-    let done = client.query("SELECT count() AS n FROM schema_migrations WHERE name = ?").bind(&marker).fetch_one::<Cnt>().await;
-    if !matches!(done, Ok(Cnt { n: 0 })) {
-        return;
-    }
     let list = |col: &str| format!("arrayMap(x -> trimBoth(x), splitByChar(',', coalesce({col}, '')))");
     let add = |table: &str, col: &str, with: &[&str]| format!(
         "ALTER TABLE {table} UPDATE {col} = concat({col}, ',{module}') WHERE hasAny({l}, ['{}']) AND NOT has({l}, '{module}') SETTINGS mutations_sync = 1",
         with.join("','"),
         l = list(col)
     );
-    for q in [add("tenants", "features", clients_with), add("users", "permissions", users_with)] {
-        if let Err(e) = client.query(&q).execute().await {
+    run_once(client, &format!("{module}-module"), &[add("tenants", "features", clients_with), add("users", "permissions", users_with)]).await;
+}
+
+/// An empty module list meant every module until 2026-12-15 and means none since: once, clients
+/// without a list get every module, so nobody loses a page. A list emptied later stays empty.
+async fn fill_empty_lists(client: &Client) {
+    // a new install has no client yet, so nothing to fill; asking again at its next start would
+    // give everything to a client an admin emptied meanwhile
+    let clients = client.query("SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'tenants'").fetch_one::<u64>().await;
+    let fill = format!(
+        "ALTER TABLE tenants UPDATE features = '{}' WHERE empty(replaceRegexpAll(coalesce(features, ''), '[, ]', '')) SETTINGS mutations_sync = 1",
+        provigil_common::modules::ALL.join(",")
+    );
+    match clients {
+        Ok(0) => run_once(client, "module-lists-filled", &[]).await,
+        Ok(_) => run_once(client, "module-lists-filled", &[fill]).await,
+        Err(e) => tracing::warn!("module-lists-filled migration not done (tried again at the next start): {e}"),
+    }
+}
+
+/// Runs a migration's statements unless its marker says it ran.
+async fn run_once(client: &Client, marker: &str, statements: &[String]) {
+    let _ = client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name String, at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree ORDER BY name").execute().await;
+    let done = client.query("SELECT count() FROM schema_migrations WHERE name = ?").bind(marker).fetch_one::<u64>().await;
+    if !matches!(done, Ok(0)) {
+        return;
+    }
+    for q in statements {
+        if let Err(e) = client.query(q).execute().await {
             return tracing::warn!("{marker} migration not done (tried again at the next start): {e}");
         }
     }
-    match client.query("INSERT INTO schema_migrations (name) VALUES (?)").bind(&marker).execute().await {
-        Ok(_) => tracing::info!("{marker} migration: clients with {clients_with:?} now also have {module}"),
+    match client.query("INSERT INTO schema_migrations (name) VALUES (?)").bind(marker).execute().await {
+        Ok(_) => tracing::info!("{marker} migration done"),
         Err(e) => tracing::warn!("{marker} migration: marker not written: {e}"),
     }
 }
@@ -75,6 +94,7 @@ impl AuthDb {
         let _ = client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await;
         split_module(&client, "edr", &["siem"], &["siem"]).await; // 2026-12-10
         split_module(&client, "ueba", &["siem", "ndr"], &["siem", "siem-alerts", "alerts"]).await; // 2026-12-15
+        fill_empty_lists(&client).await; // 2026-12-15
         Ok(Self { client })
     }
 
@@ -207,7 +227,7 @@ impl AuthDb {
         #[derive(Deserialize, clickhouse::Row)]
         struct Row { features: String }
         let q = format!(
-            "SELECT coalesce(features, 'ndr') AS features
+            "SELECT coalesce(features, '') AS features
              FROM tenants FINAL WHERE id = '{}' LIMIT 1",
             escape(tenant_id)
         );
@@ -221,7 +241,7 @@ impl AuthDb {
                 .collect();
             return Ok(feats);
         }
-        Ok(vec!["ndr".into()])
+        Ok(vec![])
     }
 
     /// AI-analysis feature toggle for a tenant.
@@ -503,7 +523,7 @@ impl AuthDb {
             features: String, created_at: String,
         }
         let q = "SELECT id, name, active, ai_enabled, \
-                        coalesce(features,'ndr') AS features, \
+                        coalesce(features,'') AS features, \
                         toString(created_at) AS created_at \
                  FROM tenants FINAL ORDER BY created_at DESC";
         let mut cur = self.client.query(q).fetch::<Row>()?;
@@ -527,7 +547,7 @@ impl AuthDb {
             features: String, created_at: String,
         }
         let q = "SELECT id, name, active, ai_enabled, \
-                        coalesce(features,'ndr') AS features, \
+                        coalesce(features,'') AS features, \
                         toString(created_at) AS created_at \
                  FROM tenants FINAL WHERE id = ? ORDER BY created_at DESC";
         let mut cur = self.client.query(q).bind(tenant_id).fetch::<Row>()?;
@@ -923,7 +943,24 @@ mod split_module_tests {
         run(db.clone(), "ALTER TABLE tenants UPDATE features = 'ndr' WHERE id = 'a' SETTINGS mutations_sync = 1".into()).await;
         split_module(&db, "ueba", &["siem", "ndr"], &["siem"]).await;
         let after = read("SELECT coalesce(features, '') FROM tenants WHERE id = 'a'").await;
+        // clients without a list get every module, once; one emptied later stays empty
+        fill_empty_lists(&db).await;
+        let filled = read("SELECT coalesce(features, '') FROM tenants ORDER BY id").await;
+        run(db.clone(), "ALTER TABLE tenants UPDATE features = '' WHERE id = 'd' SETTINGS mutations_sync = 1".into()).await;
+        fill_empty_lists(&db).await;
+        let emptied = read("SELECT coalesce(features, '') FROM tenants WHERE id = 'd'").await;
+        // a new install: the first start comes before the tables
+        run(db.clone(), "DROP TABLE tenants".into()).await;
+        run(db.clone(), "TRUNCATE TABLE schema_migrations".into()).await;
+        fill_empty_lists(&db).await;
+        run(db.clone(), "CREATE TABLE tenants (id String, features String) ENGINE = MergeTree ORDER BY id".into()).await;
+        run(db.clone(), "INSERT INTO tenants VALUES ('n', '')".into()).await;
+        fill_empty_lists(&db).await;
+        let new_install = read("SELECT features FROM tenants").await;
         run(root, format!("DROP DATABASE {name}")).await;
+        let all = provigil_common::modules::ALL.join(",");
+        assert_eq!(filled, ["ndr", "edr,soar", "siem,ueba", &all, &all]);
+        assert_eq!((emptied, new_install), (vec![String::new()], vec![String::new()]));
         assert_eq!(tenants, ["ndr, ai,ueba", "edr,soar", "siem,ueba", "", "null"]);
         assert_eq!(users, ["dashboard,alerts,ueba", "siem-agents", "siem,ueba", ""]);
         assert_eq!(after, ["ndr"]);

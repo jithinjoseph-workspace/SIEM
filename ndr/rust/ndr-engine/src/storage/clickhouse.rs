@@ -972,7 +972,7 @@ pub async fn get_tenant_features(&self, tenant_id: &str) -> Vec<String> {
         .unwrap_or_default()
         .first()
         .map(|v| v.split(',').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect())
-        .unwrap_or_else(|| vec!["ndr".to_string(), "ai".to_string()])
+        .unwrap_or_default()
 }
 
 pub async fn set_tenant_features(&self, tenant_id: &str, features: &[String]) -> anyhow::Result<()> {

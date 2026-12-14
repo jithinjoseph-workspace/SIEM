@@ -78,17 +78,23 @@ pub fn features_for(tenant: &str) -> Option<Vec<String>> {
 }
 
 /// Whether `tenant` has `module`, for work no signed-in user asked for (playbooks, polls) and for
-/// tools another module's page reaches. A tenant not read yet is not limited, as at sign-in.
+/// tools another module's page reaches.
 pub fn client_has(state: &crate::AppState, tenant: &str, module: &str) -> bool {
     provigil_common::modules::client_has(&modules_of(state, tenant), module)
 }
 
-/// The modules of `tenant`; empty (not limited) for a tenant not read yet.
+/// The modules of `tenant`. Every one while the clients were never read: logs must not be dropped
+/// because the database answers late.
 pub fn modules_of(state: &crate::AppState, tenant: &str) -> Vec<String> {
     let t = crate::tenancy::normalize_tenant(tenant);
-    features_for(&t)
-        .or_else(|| state.tenants.read().unwrap().iter().find(|r| crate::tenancy::normalize_tenant(&r.id) == t).map(|r| r.features.clone()))
-        .unwrap_or_default()
+    if let Some(f) = features_for(&t) {
+        return f;
+    }
+    let tenants = state.tenants.read().unwrap();
+    if tenants.is_empty() {
+        return provigil_common::modules::all();
+    }
+    tenants.iter().find(|r| crate::tenancy::normalize_tenant(&r.id) == t).map(|r| r.features.clone()).unwrap_or_default()
 }
 
 /// Whether the server may act on this agent's PC on its own (engine, Intent, Deception).

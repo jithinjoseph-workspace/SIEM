@@ -38,7 +38,10 @@ impl AppState {
                 return lic.features.clone();
             }
         }
-        self.db.get_tenant_features(tenant_id).await.unwrap_or_else(|_| vec!["ndr".into()])
+        self.db.get_tenant_features(tenant_id).await.unwrap_or_else(|e| {
+            tracing::error!("modules of client '{tenant_id}' not read, none given: {e}");
+            vec![]
+        })
     }
 }
 
@@ -339,13 +342,11 @@ async fn provision_licence_admin(db: &db::AuthDb, lic: &license::LicenseClaims) 
             Err(_) => tokio::time::sleep(std::time::Duration::from_secs(5)).await,
         }
     }
-    if !lic.features.is_empty() {
-        for _ in 0..30 {
-            if db.set_tenant_features(&tenant, &lic.features).await.is_ok() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    for _ in 0..30 {
+        if db.set_tenant_features(&tenant, &lic.features).await.is_ok() {
+            break;
         }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     }
     if exists {
         return;

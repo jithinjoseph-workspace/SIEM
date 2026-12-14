@@ -15,6 +15,14 @@ describe('AuthService', () => {
     expect(service).toBeTruthy();
   });
 
+  it('opens nothing for a client without modules', () => {
+    for (const features of [[], undefined]) {
+      vi.spyOn(service, 'getUser').mockReturnValue({ role: 'tenant_admin', permissions: ['all'], features } as any);
+      for (const m of ['ndr', 'siem', 'edr', 'soar', 'threat_intel', 'ueba', 'ai']) expect(service.hasFeature(m), m).toBe(false);
+      expect(service.getTenantFeatures()).toEqual([]);
+    }
+  });
+
   it('keeps SIEM and EDR pages apart', () => {
     const as = (permissions: string[], features: string[]) =>
       vi.spyOn(service, 'getUser').mockReturnValue({ role: 'analyst', permissions, features } as any);

@@ -105,7 +105,7 @@ struct Inner {
     /// Hex SHA-256 of a deployment token -> its tenant and state.
     deploy_tokens: HashMap<String, DeployToken>,
     inactive: HashSet<String>,
-    /// Tenant -> its licensed modules (`ndr.tenants.features`; empty: not limited).
+    /// Tenant -> its licensed modules (`ndr.tenants.features`).
     modules: HashMap<String, Vec<String>>,
     /// Tenant -> its endpoint policy rules (siem-api `endpoint_policy.rs`).
     policies: HashMap<String, Vec<Rule>>,
@@ -240,10 +240,14 @@ impl Cache {
     }
 
     /// The endpoint policy rules for an agent of `tenant` in these groups (comma list), of this OS.
-    /// Whether the client has SIEM and EDR (an unknown client or an empty list: not limited).
+    /// Whether the client has SIEM and EDR. Both while the clients were never read: an agent must not
+    /// lose data or switch parts off because the database answers late.
     pub fn modules_of(&self, tenant: &str) -> (bool, bool) {
         use provigil_common::modules::{client_has, EDR, SIEM};
         let c = self.inner.read().unwrap();
+        if c.modules.is_empty() {
+            return (true, true);
+        }
         let f = c.modules.get(&normalize(tenant)).map(Vec::as_slice).unwrap_or_default();
         (client_has(f, SIEM), client_has(f, EDR))
     }
@@ -353,6 +357,16 @@ fn hex_hash(k: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_has_the_modules_of_its_list() {
+        let c = Cache::default();
+        assert_eq!(c.modules_of("acme"), (true, true), "never read: nothing is dropped");
+        c.inner.write().unwrap().modules = [("acme".to_string(), vec!["siem".to_string()]), ("none".to_string(), vec![])].into();
+        assert_eq!(c.modules_of("acme"), (true, false));
+        assert_eq!(c.modules_of("none"), (false, false), "an empty list is nothing");
+        assert_eq!(c.modules_of("removed"), (false, false));
+    }
 
     fn cache() -> Cache {
         let c = Cache::default();

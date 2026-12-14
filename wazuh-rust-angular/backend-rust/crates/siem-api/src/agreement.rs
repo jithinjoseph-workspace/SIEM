@@ -75,8 +75,8 @@ static ACCEPTED: LazyLock<RwLock<HashMap<String, Acceptance>>> = LazyLock::new(D
 
 fn order(state: &AppState, tenant: &str) -> Order {
     let t = state.tenants.read().unwrap().iter().find(|t| t.id == tenant).cloned();
-    let (name, own) = t.map(|t| (t.name, t.features)).unwrap_or_default();
-    let features = crate::licence::features_for(tenant).unwrap_or(own);
+    let name = t.map(|t| t.name).unwrap_or_default();
+    let features = crate::licence::modules_of(state, tenant);
     let lic = crate::licence::claims_for(tenant);
     let customer = lic.as_ref().map(|c| c.tenant_name.trim().to_string()).filter(|n| !n.is_empty()).or(Some(name).filter(|n| !n.trim().is_empty())).unwrap_or_else(|| tenant.to_string());
     Order {

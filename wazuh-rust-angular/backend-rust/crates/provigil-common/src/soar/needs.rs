@@ -168,7 +168,7 @@ mod tests {
         assert_eq!(open("ueba"), row("", "entra_disable_user entra_revoke_sessions", ""));
         let every = m(&["ndr", "siem", "edr", "threat_intel", "ueba", "soar"]);
         assert_eq!(locked(&every), json!({ "integrations": {}, "actions": {}, "conditions": {} }));
-        assert_eq!(locked(&[]), locked(&every), "a client never set up is not limited");
+        assert_eq!(locked(&[]), locked(&m(&["soar"])), "an empty list opens no module's tools");
     }
 
     #[test]

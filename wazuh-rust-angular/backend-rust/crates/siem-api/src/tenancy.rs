@@ -551,8 +551,8 @@ pub async fn auth_middleware(
         crate::activity::record(&state, &ctx, req.method(), &path, 403, req.headers());
         return (StatusCode::FORBIDDEN, [(axum::http::header::CONTENT_TYPE, "application/json")], body).into_response();
     }
-    // Licence: the module an API belongs to (super admins, and clients whose list was never
-    // set, may use every module; the platform's own APIs belong to none)
+    // Licence: the module an API belongs to (super admins may use every
+    // module; the platform's own APIs belong to none)
     if let Some(module) = required_module(&path) {
         // "ndr|siem": either module
         if !module.split('|').any(|m| provigil_common::modules::allows(&ctx.role, &ctx.features, m)) {

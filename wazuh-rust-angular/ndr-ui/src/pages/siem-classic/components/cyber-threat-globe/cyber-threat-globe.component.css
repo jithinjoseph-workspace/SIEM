@@ -138,9 +138,9 @@
 }
 
 .hud-btn:hover {
-  background: #14141D;
-  border-color: rgba(168, 85, 247, 0.65);
-  color: #E7DFF0;
+  background: #16161D;
+  border-color: rgba(212, 212, 216, 0.42);
+  color: #FFFFFF;
 }
 
 .hud-btn.active {

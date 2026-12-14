@@ -2,13 +2,8 @@
 .dashboard-shell {
   min-height: 100%;
   padding: 24px;
-  background-color: #040407;
-  background-image:
-    radial-gradient(circle at 82% 10%, rgba(124, 58, 237, 0.10) 0%, transparent 40%),
-    radial-gradient(circle at 12% 88%, rgba(139, 92, 246, 0.06) 0%, transparent 36%),
-    linear-gradient(to right, rgba(168, 85, 247, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(168, 85, 247, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+  background-color: #050507;
+  background-image: none;
 }
 
 @keyframes bg-pulse {
@@ -114,18 +109,18 @@
   font-family: var(--font-sans);
   letter-spacing: 0.01em;
   cursor: pointer;
-  color: #E7DFF0;
-  background: #0C0C11;
-  border: 1px solid rgba(161, 161, 170, 0.22);
+  color: #F4F4F5;
+  background: #1C1C24;
+  border: 1px solid rgba(161, 161, 170, 0.28);
   transition: color 120ms ease-out, border-color 120ms ease-out, background 120ms ease-out, box-shadow 120ms ease-out;
 }
 
 .export-trigger:hover,
 .export-menu:hover .export-trigger {
-  color: #E7DFF0;
-  border-color: rgba(210, 187, 255, 0.5);
-  background: #252033;
-  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.22);
+  color: #FFFFFF;
+  border-color: rgba(212, 212, 216, 0.48);
+  background: #272732;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
 }
 
 .export-trigger-icon {
@@ -139,7 +134,7 @@
   width: 10px;
   height: 6px;
   flex-shrink: 0;
-  color: #B8AFC7;
+  color: #A1A1AA;
   margin-left: 2px;
   transition: transform 200ms ease, opacity 150ms ease;
 }
@@ -160,21 +155,21 @@
   font-weight: 600;
   font-family: var(--font-sans);
   cursor: pointer;
-  border: 1px solid rgba(124, 58, 237, 0.5);
-  background: rgba(124, 58, 237, 0.16);
-  color: #D2BBFF;
+  border: 1px solid rgba(210, 187, 255, 0.35);
+  background: linear-gradient(90deg, #7C3AED, #AF09C7);
+  color: #F3EBFF;
   letter-spacing: 0.01em;
   position: relative;
   overflow: hidden;
   transition: transform 160ms ease, background 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
-  box-shadow: 0 0 14px rgba(124, 58, 237, 0.18), inset 0 1px 0 rgba(210, 187, 255, 0.15);
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 .ai-report-action::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(110deg, transparent 30%, rgba(210, 187, 255, 0.14) 50%, transparent 70%);
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.16) 50%, transparent 70%);
   background-size: 200% 100%;
   animation: ai-btn-shimmer 3s ease-in-out infinite;
 }
@@ -185,16 +180,17 @@
 }
 
 .ai-report-action lucide-icon {
-  filter: drop-shadow(0 0 5px rgba(210, 187, 255, 0.6));
+  filter: none;
   flex-shrink: 0;
+  color: #FFFFFF;
 }
 
 .ai-report-action:hover {
   transform: translateY(-1px);
-  background: rgba(124, 58, 237, 0.28);
-  border-color: rgba(210, 187, 255, 0.75);
-  box-shadow: 0 0 22px rgba(124, 58, 237, 0.35), inset 0 1px 0 rgba(210, 187, 255, 0.22);
-  color: #F3EBFF;
+  background: linear-gradient(90deg, #8B5CF6, #C026D3);
+  border-color: rgba(210, 187, 255, 0.6);
+  box-shadow: 0 6px 20px rgba(124, 58, 237, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
 }
 
 .export-dropdown {
@@ -393,14 +389,13 @@
   transform: translateZ(0);
 }
 
-/* Panels get a subtle violet top-glow on hover */
+/* Panels get a clean neutral elevation on hover */
 .panel:hover {
-  border-color: rgba(168, 85, 247, 0.65);
+  border-color: rgba(212, 212, 216, 0.42);
   box-shadow:
     0 18px 40px -10px rgba(0, 0, 0, 0.85),
-    0 0 26px -6px rgba(124, 58, 237, 0.32),
-    inset 0 1px 0 rgba(210, 187, 255, 0.18);
-  transition: box-shadow 240ms ease, border-color 240ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: box-shadow 200ms ease, border-color 200ms ease;
 }
 
 .metric-card {
@@ -443,8 +438,8 @@
 
 .clickable-panel:hover,
 .clickable-panel:focus-visible {
-  border-color: rgba(210, 187, 255, 0.45);
-  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.45);
+  border-color: rgba(212, 212, 216, 0.42);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.65);
   outline: none;
 }
 
@@ -906,8 +901,8 @@
 }
 
 .ip-row:hover {
-  background: #13121C;
-  border-color: rgba(168, 85, 247, 0.55);
+  background: #14141A;
+  border-color: rgba(212, 212, 216, 0.4);
   transform: translateY(-2px) translateZ(0);
 }
 
@@ -1712,19 +1707,18 @@
 
 /* ── Hover: panel top-glow ────────────────────────────────────── */
 .panel:hover {
-  border-color: rgba(168, 85, 247, 0.65);
+  border-color: rgba(212, 212, 216, 0.42);
   box-shadow:
     0 18px 40px -10px rgba(0, 0, 0, 0.85),
-    0 0 26px -6px rgba(124, 58, 237, 0.32),
-    inset 0 1px 0 rgba(210, 187, 255, 0.18);
-  transition: box-shadow 240ms ease, border-color 240ms ease;
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: box-shadow 200ms ease, border-color 200ms ease;
 }
 
 /* ── Hover: clickable panel ───────────────────────────────────── */
 .clickable-panel:hover,
 .clickable-panel:focus-visible {
-  border-color: rgba(210, 187, 255, 0.45);
-  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.45);
+  border-color: rgba(212, 212, 216, 0.42);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.65);
   outline: none;
 }
 
@@ -2481,20 +2475,20 @@
   padding: 0 14px;
   border-radius: 8px;
   border: 1px solid rgba(161, 161, 170, 0.22);
-  background: #0C0C11;
-  color: #E7DFF0;
+  background: #0F0F14;
+  color: #D4D4D8;
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 120ms ease-out, background 120ms ease-out, transform 150ms ease;
+  transition: border-color 120ms ease-out, background 120ms ease-out, color 120ms ease-out, transform 150ms ease;
 }
 
 .cms-settings-trigger:hover,
 .cms-settings-trigger.active {
-  border-color: rgba(210, 187, 255, 0.6);
-  background: #252033;
-  color: #D2BBFF;
+  border-color: rgba(212, 212, 216, 0.42);
+  background: #1A1A22;
+  color: #FFFFFF;
   transform: translateY(-1px);
 }
 
@@ -2955,14 +2949,14 @@
 
 .flow-card-violet {
   background: linear-gradient(180deg, #0E0E14 0%, #07070A 100%);
-  border: 1px solid rgba(168, 85, 247, 0.65);
+  border: 1px solid rgba(161, 161, 170, 0.24);
   box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #A855F7;
 }
 
 .flow-card-violet:hover {
-  background: linear-gradient(180deg, rgba(124, 58, 237, 0.18) 0%, #09090D 52%);
-  border-color: rgba(192, 132, 252, 0.95);
-  box-shadow: 0 0 32px -4px rgba(139, 92, 246, 0.6), 0 18px 36px -8px rgba(0, 0, 0, 0.85), inset 0 3px 0 #C084FC;
+  background: linear-gradient(180deg, #13131A 0%, #08080C 100%);
+  border-color: rgba(212, 212, 216, 0.45);
+  box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.9), inset 0 3px 0 #C084FC;
   transform: translateY(-3px) translateZ(0);
 }
 

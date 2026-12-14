@@ -96,8 +96,8 @@ export class Navbar implements OnInit, OnDestroy {
   }
 
   get canViewTutorial() {
-    // The guided tour walks through the NDR pages: only for clients with NDR
-    return this.auth.hasFeature('ndr');
+    // Only analyst users see the guided tour in the navbar
+    return this.currentUser?.role === 'analyst';
   }
 
   constructor(

@@ -3,7 +3,7 @@
   width: 100%;
   height: 100%;
   min-height: 100%;
-  background-color: #040407;
+  background-color: #050507;
   position: relative;
 }
 
@@ -15,14 +15,12 @@
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
-  background-color: #040407;
-  background-image:
-    radial-gradient(circle at 82% 10%, rgba(124, 58, 237, 0.10) 0%, transparent 40%),
-    radial-gradient(circle at 12% 88%, rgba(139, 92, 246, 0.06) 0%, transparent 36%);
+  background-color: #050507;
+  background-image: none;
   font-family: var(--font-sans, "Ubuntu", sans-serif);
   color: #E7DFF0;
   scrollbar-width: thin;
-  scrollbar-color: #322B42 #09070E;
+  scrollbar-color: #27272A #050507;
   transition: margin-left 0.2s ease, width 0.2s ease;
 }
 
@@ -65,31 +63,23 @@
   z-index: 150;
 }
 
-/* ── Analyst Sidebar Enhancements (PROVigil AI Stitch Theme) ── */
+/* ── Analyst Sidebar Enhancements (Black-Shade Premium Theme) ── */
 .analyst-layout app-sidebar .sidebar-shell {
-  background: #09070E !important;
-  border-right: 1px solid #322B42 !important;
+  background: linear-gradient(180deg, #0A0A0E 0%, #050507 100%) !important;
+  border-right: 1px solid rgba(161, 161, 170, 0.16) !important;
 }
 
-.analyst-layout app-sidebar .sidebar-shell::before {
-  background-image:
-    linear-gradient(rgba(140, 131, 156, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(140, 131, 156, 0.04) 1px, transparent 1px) !important;
-}
-
+.analyst-layout app-sidebar .sidebar-shell::before,
 .analyst-layout app-sidebar .sidebar-shell::after {
-  background: radial-gradient(ellipse,
-      rgba(124, 58, 237, 0.14) 0%,
-      rgba(124, 58, 237, 0.04) 55%,
-      transparent 75%) !important;
+  display: none !important;
 }
 
 .analyst-layout app-sidebar .nav-list::-webkit-scrollbar-thumb {
-  background: rgba(124, 58, 237, 0.35) !important;
+  background: #27272A !important;
 }
 
 .analyst-layout app-sidebar .nav-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(210, 187, 255, 0.55) !important;
+  background: #3F3F46 !important;
 }
 
 .analyst-layout app-sidebar .nav-product {
@@ -107,8 +97,8 @@
 }
 
 .analyst-layout app-sidebar .nav-section:hover {
-  background: #1C1828 !important;
-  border-color: #322B42 !important;
+  background: #14141A !important;
+  border-color: rgba(161, 161, 170, 0.2) !important;
 }
 
 .analyst-layout app-sidebar .nav-section span {
@@ -165,9 +155,9 @@
 
 /* Hover state */
 .analyst-layout app-sidebar .nav-link:hover:not(.active) {
-  background: #1C1828 !important;
-  color: #E7DFF0 !important;
-  border-color: rgba(140, 131, 156, 0.25) !important;
+  background: #14141A !important;
+  color: #FFFFFF !important;
+  border-color: rgba(161, 161, 170, 0.22) !important;
   border-radius: 8px !important;
 }
 
@@ -211,106 +201,132 @@ body.has-analyst-sidebar {
 /* ── Analyst Layout - Brand Block & Topbar Overrides ── */
 
 .analyst-layout app-sidebar .brand-block {
-  background: #09070E !important;
-  border-bottom: 1px solid #322B42 !important;
+  background: #08080C !important;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.14) !important;
   box-shadow: none !important;
   position: relative;
   overflow: hidden;
 }
 
-.analyst-layout app-sidebar .brand-block::before {
-  content: '';
-  position: absolute;
-  top: -50px;
-  left: -50%;
-  width: 200%;
-  height: 200px;
-  background: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.16), transparent 70%) !important;
-  pointer-events: none;
-  z-index: 0;
-  animation: pulseGlow 4s ease-in-out infinite alternate !important;
-}
-
+.analyst-layout app-sidebar .brand-block::before,
 .analyst-layout app-sidebar .brand-block::after {
-  background: linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.75), rgba(217, 70, 239, 0.65), transparent) !important;
+  display: none !important;
 }
 
 .analyst-layout app-sidebar .brand-wordmark {
-  background: #15121F !important;
-  border: 1px solid #322B42 !important;
-  border-radius: 12px !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 6px 8px !important;
 }
 
 .analyst-layout app-sidebar .brand-wordmark:hover {
-  border-color: rgba(210, 187, 255, 0.45) !important;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), 0 0 18px rgba(124, 58, 237, 0.22) !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.analyst-layout app-sidebar .brand-platform-logo {
+  filter: none !important;
+}
+
+.analyst-layout app-sidebar .brand-wordmark:hover .brand-platform-logo {
+  filter: none !important;
 }
 
 .analyst-layout app-sidebar .brand-badge {
-  border: 1px solid rgba(124, 58, 237, 0.45) !important;
+  border: 1px solid rgba(161, 161, 170, 0.28) !important;
+  box-shadow: none !important;
 }
 
 
 body.has-analyst-sidebar app-navbar .topbar {
-  background: rgba(9, 7, 14, 0.94) !important;
+  background: rgba(8, 8, 12, 0.96) !important;
   height: 68px !important;
-  border-bottom: 1px solid #322B42 !important;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.16) !important;
   border-image: none !important;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(124, 58, 237, 0.2) !important;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.55) !important;
   transition: all 0.3s ease !important;
 }
 
 body.has-analyst-sidebar app-navbar .search-wrap input {
-  background: #15121F !important;
-  border-color: #322B42 !important;
+  background: #0D0D12 !important;
+  border-color: rgba(161, 161, 170, 0.22) !important;
   color: #E7DFF0 !important;
   font-family: var(--font-sans) !important;
 }
 
 body.has-analyst-sidebar app-navbar .search-wrap input::placeholder {
-  color: #B8AFC7 !important;
+  color: #8C839C !important;
   font-family: var(--font-sans) !important;
 }
 
 body.has-analyst-sidebar app-navbar .search-wrap input:focus {
-  border-color: #D2BBFF !important;
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.2) !important;
-  background: #1C1828 !important;
+  border-color: rgba(212, 212, 216, 0.45) !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06) !important;
+  background: #14141A !important;
 }
 
 body.has-analyst-sidebar app-navbar .search-wrap:focus-within .search-icon {
   color: #D2BBFF !important;
 }
 
-body.has-analyst-sidebar app-navbar .icon-button,
-body.has-analyst-sidebar app-navbar .profile-button,
-body.has-analyst-sidebar app-navbar .tutorial-btn {
-  background: #15121F !important;
-  border: 1px solid #322B42 !important;
-  color: #B8AFC7 !important;
+body.has-analyst-sidebar app-navbar .icon-button {
+  background: #141419 !important;
+  border: 1px solid rgba(161, 161, 170, 0.22) !important;
+  color: #E4E4E7 !important;
   border-radius: 8px !important;
   box-shadow: none !important;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease !important;
 }
 
-body.has-analyst-sidebar app-navbar .icon-button:hover,
-body.has-analyst-sidebar app-navbar .profile-button:hover,
+body.has-analyst-sidebar app-navbar .icon-button:hover {
+  background: #1E1E26 !important;
+  border-color: rgba(212, 212, 216, 0.42) !important;
+  color: #FFFFFF !important;
+}
+
+body.has-analyst-sidebar app-navbar .tutorial-btn {
+  background: linear-gradient(90deg, #7C3AED, #AF09C7) !important;
+  border: 1px solid rgba(210, 187, 255, 0.35) !important;
+  color: #F3EBFF !important;
+  border-radius: 8px !important;
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35) !important;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease !important;
+}
+
 body.has-analyst-sidebar app-navbar .tutorial-btn:hover {
-  background: #252033 !important;
-  border-color: rgba(210, 187, 255, 0.5) !important;
-  color: #D2BBFF !important;
+  background: linear-gradient(90deg, #8B5CF6, #C026D3) !important;
+  border-color: rgba(210, 187, 255, 0.6) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.45) !important;
 }
 
 body.has-analyst-sidebar app-navbar .tutorial-btn span {
-  color: #D2BBFF !important;
+  color: #FFFFFF !important;
+}
+
+body.has-analyst-sidebar app-navbar .profile-button {
+  background: #141419 !important;
+  border: 1px solid rgba(161, 161, 170, 0.22) !important;
+  color: #E4E4E7 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  transition: background 140ms ease, border-color 140ms ease !important;
+}
+
+body.has-analyst-sidebar app-navbar .profile-button:hover {
+  background: #1E1E26 !important;
+  border-color: rgba(212, 212, 216, 0.42) !important;
+  color: #FFFFFF !important;
 }
 
 body.has-analyst-sidebar app-navbar .system-card {
-  border-right: 1px solid #322B42 !important;
+  border-right: 1px solid rgba(161, 161, 170, 0.18) !important;
 }
 
 body.has-analyst-sidebar app-navbar .system-card span {
-  color: #B8AFC7 !important;
+  color: #A1A1AA !important;
   font-family: var(--font-mono) !important;
 }
 
@@ -325,10 +341,10 @@ body.has-analyst-sidebar app-navbar .system-card strong.degraded {
 }
 
 body.has-analyst-sidebar app-navbar .avatar {
-  background: rgba(124, 58, 237, 0.2) !important;
+  background: linear-gradient(135deg, #7C3AED, #AF09C7) !important;
   border: 1px solid rgba(210, 187, 255, 0.35) !important;
-  color: #D2BBFF !important;
-  box-shadow: none !important;
+  color: #F3EBFF !important;
+  box-shadow: 0 2px 10px rgba(124, 58, 237, 0.32) !important;
   border-radius: 6px !important;
 }
 
@@ -370,11 +386,13 @@ body.has-analyst-sidebar app-navbar .dropdown-header {
 }
 
 body.has-analyst-sidebar app-navbar .dropdown-avatar {
-  background: #271E3E !important;
-  border: 1px solid #5B468A !important;
-  color: #D2BBFF !important;
+  background: linear-gradient(135deg, #7C3AED, #AF09C7) !important;
+  border: 1px solid rgba(210, 187, 255, 0.35) !important;
+  color: #F3EBFF !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border-radius: 10px !important;
-  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.25) !important;
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35) !important;
 }
 
 body.has-analyst-sidebar app-navbar .dropdown-header strong {
@@ -562,18 +580,13 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 
 /* ── Analyst-Wide Theme Uniformity (NDR, SIEM, EDR & All Analyst Pages) ── */
 
-/* 1. Uniform Black Main Background with Subtle Purple Glow */
+/* 1. Uniform Pure Black Main Background */
 .analyst-layout .analyst-content [class*="-page"]:not(.ar-page):not(.ar-doc),
 .analyst-layout .analyst-content [class*="-shell"]:not(.ar-page):not(.ar-doc),
 .analyst-layout .analyst-content .siem-console,
 .analyst-layout .analyst-content .edr-shell {
-  background-color: #040407 !important;
-  background-image:
-    radial-gradient(circle at 82% 10%, rgba(124, 58, 237, 0.10) 0%, transparent 40%),
-    radial-gradient(circle at 12% 88%, rgba(139, 92, 246, 0.06) 0%, transparent 36%),
-    linear-gradient(to right, rgba(168, 85, 247, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(168, 85, 247, 0.035) 1px, transparent 1px) !important;
-  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px !important;
+  background-color: #050507 !important;
+  background-image: none !important;
 }
 
 /* 2. Uniform White Main Page Titles, Font & Font Size Across All Analyst Pages (Matching Overview) */
@@ -631,6 +644,13 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 .analyst-layout .analyst-content .panel:not(.kpi-card):hover,
 .analyst-layout .analyst-content .stat-card:hover,
 .analyst-layout .analyst-content .sup-kpi-card:hover,
-.analyst-layout .analyst-content .summary-card:hover {
-  border-color: rgba(168, 85, 247, 0.68) !important;
+.analyst-layout .analyst-content .summary-card:hover,
+.analyst-layout .analyst-content .card:not(.globe-container):hover,
+.analyst-layout .analyst-content .intel-panel:hover,
+.analyst-layout .analyst-content .tower-card:hover,
+.analyst-layout .analyst-content .tm-panel:hover,
+.analyst-layout .analyst-content .ar-card:hover,
+.analyst-layout .analyst-content .glass-panel:hover {
+  border-color: rgba(212, 212, 216, 0.42) !important;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }

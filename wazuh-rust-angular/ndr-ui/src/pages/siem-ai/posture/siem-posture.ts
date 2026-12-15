@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import {
@@ -78,7 +79,7 @@ interface HistoryDay {
 @Component({
   selector: 'app-siem-posture',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule, RouterLink],
+  imports: [NeedsLevel, CommonModule, LucideAngularModule, RouterLink],
   templateUrl: './siem-posture.html',
   styleUrl: './siem-posture.css',
 })

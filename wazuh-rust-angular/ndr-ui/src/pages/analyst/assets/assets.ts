@@ -1,4 +1,5 @@
 import { Component, OnInit, AfterViewInit, ChangeDetectorRef, ViewChild, ElementRef } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -35,7 +36,7 @@ let echarts: any;
 @Component({
   selector: 'app-assets',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, DeviceDrawer],
+  imports: [NeedsLevel, CommonModule, FormsModule, LucideAngularModule, DeviceDrawer],
   templateUrl: './assets.html',
   styleUrl: './assets.css',
 })

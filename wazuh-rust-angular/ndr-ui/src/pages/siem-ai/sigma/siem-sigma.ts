@@ -1,10 +1,12 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { LucideAngularModule, FileSearch, RefreshCw } from 'lucide-angular';
 import { SiemService } from '../../../services/siem/siem.service';
 import { AuthService } from '../../../services/auth/auth';
+import { SyncStatus } from '../../../components/sync-status/sync-status';
 
 /**
  * Sigma Detection: the SigmaHQ community rules (provigil-common's engine) the SIEM
@@ -14,7 +16,7 @@ import { AuthService } from '../../../services/auth/auth';
 @Component({
   selector: 'app-siem-sigma',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, RouterModule, LucideAngularModule, SyncStatus],
   templateUrl: './siem-sigma.html',
 })
 export class SiemSigma implements OnInit {
@@ -53,7 +55,7 @@ export class SiemSigma implements OnInit {
     this.siem.syncSigma().subscribe({
       next: r => {
         this.syncing.set(false);
-        if (r.status === 'ok') { this.message.set(`${r.saved} new rule(s) from SigmaHQ; ${r.loaded} loaded.`); this.load(); }
+        if (r.status === 'ok') { this.message.set(`${r.saved} new and ${r.updated} changed rule(s) from SigmaHQ; ${r.loaded} loaded.`); this.load(); }
         else this.error.set(r.message);
       },
       error: () => { this.syncing.set(false); this.error.set('The sync failed.'); },

@@ -10,37 +10,39 @@ import { AuthService } from '../../../services/auth/auth';
  * for customer-built connectors (siem-api connectors.rs: GET|PUT /api/siem/connectors/custom,
  * POST /api/siem/connectors/custom/test, POST /api/siem/connectors/custom/:id/run).
  */
-interface Item { name: string; what: string; category: string; link: string; query?: Record<string, string> }
+interface Item { name: string; what: string; category: string; link: string; query?: Record<string, string>;
+  /** The module it belongs to; "ndr|siem" = one of them. None: every client. */
+  needs?: string }
 
 const SOAR = '/analyst/soar', INT = { tab: 'integrations' };
 const SOURCES = '/tenant-admin/siem-sources';
 /** The permission each analyst setup page's route asks for (app.routes.ts). */
 const PAGE_PERMISSION: Record<string, string> = {
-  '/analyst/agents': 'siem-agents', '/analyst/setup': 'setup', '/analyst/siem-identity': 'siem-alerts|alerts',
-  '/analyst/siem-coverage': 'siem-agents|assets', '/analyst/siem-threat-intel': 'siem-alerts|intel', [SOAR]: 'soar',
+  '/analyst/agents': 'siem-agents', '/analyst/setup': 'setup', '/analyst/siem-identity': 'ueba',
+  '/analyst/siem-coverage': 'siem-agents', '/analyst/siem-threat-intel': 'siem-alerts|intel', [SOAR]: 'soar',
 };
 const CATALOGUE: Item[] = [
   // data in
-  { category: 'Data sources', name: 'ProVigil agent (Windows, Linux, macOS)', what: 'Endpoint events, inventory, FIM, EDR, configuration checks', link: '/analyst/agents' },
-  { category: 'Data sources', name: 'Network sensor (Zeek, Suricata)', what: 'Every connection and 40+ protocol logs, including OT', link: '/analyst/setup' },
-  { category: 'Data sources', name: 'Syslog devices', what: 'Firewalls, switches, appliances (syslog, CEF, LEEF)', link: '/tenant-admin/syslog-devices' },
-  { category: 'Data sources', name: 'Beats, Windows Event Collector, REST', what: 'Winlogbeat / Filebeat, WEC, NXLog, any HTTP sender with an ingest key', link: SOURCES },
-  { category: 'Data sources', name: 'Microsoft 365, Entra ID, Defender', what: 'Sign-ins, audit logs, Exchange / SharePoint activity, Defender alerts', link: SOURCES },
-  { category: 'Data sources', name: 'Azure network flow logs', what: 'NSG / VNet flow logs from Azure storage', link: SOURCES },
-  { category: 'Data sources', name: 'Splunk, Elastic, QRadar history', what: 'One-off import of past Windows events', link: SOURCES },
-  { category: 'Data sources', name: 'Active Directory', what: 'Users, groups, privileged accounts, weak points', link: '/analyst/siem-identity' },
-  { category: 'Data sources', name: 'Asset inventory and users (CSV)', what: 'Your own device and user lists', link: '/analyst/siem-coverage' },
-  { category: 'Data sources', name: 'Vulnerability scanners', what: 'Nessus, Qualys, OpenVAS, Rapid7 exports', link: '/analyst/siem-coverage' },
+  { category: 'Data sources', name: 'ProVigil agent (Windows, Linux, macOS)', what: 'Endpoint events, inventory, FIM, EDR, configuration checks', link: '/analyst/agents', needs: 'edr' },
+  { category: 'Data sources', name: 'Network sensor (Zeek, Suricata)', what: 'Every connection and 40+ protocol logs, including OT', link: '/analyst/setup', needs: 'ndr' },
+  { category: 'Data sources', name: 'Syslog devices', what: 'Firewalls, switches, appliances (syslog, CEF, LEEF)', link: '/tenant-admin/syslog-devices', needs: 'siem|ueba' },
+  { category: 'Data sources', name: 'Beats, Windows Event Collector, REST', what: 'Winlogbeat / Filebeat, WEC, NXLog, any HTTP sender with an ingest key', link: SOURCES, needs: 'siem|ueba' },
+  { category: 'Data sources', name: 'Microsoft 365, Entra ID, Defender', what: 'Sign-ins, audit logs, Exchange / SharePoint activity, Defender alerts', link: SOURCES, needs: 'siem|ueba' },
+  { category: 'Data sources', name: 'Azure network flow logs', what: 'NSG / VNet flow logs from Azure storage', link: '/tenant-admin/azure-flows', needs: 'ndr' },
+  { category: 'Data sources', name: 'Splunk, Elastic, QRadar history', what: 'One-off import of past Windows events', link: SOURCES, needs: 'siem|ueba' },
+  { category: 'Data sources', name: 'Active Directory', what: 'Users, groups, privileged accounts, weak points', link: '/analyst/siem-identity', needs: 'ueba' },
+  { category: 'Data sources', name: 'Asset inventory and users (CSV)', what: 'Your own device and user lists', link: '/analyst/siem-coverage', needs: 'edr' },
+  { category: 'Data sources', name: 'Vulnerability scanners', what: 'Nessus, Qualys, OpenVAS, Rapid7 exports', link: '/analyst/siem-coverage', needs: 'edr' },
   // threat intel
-  { category: 'Threat intelligence', name: 'TAXII 2.1 feeds (in and out)', what: 'Read partner collections; share your indicators', link: '/analyst/siem-threat-intel' },
-  { category: 'Threat intelligence', name: 'Report import (PDF, STIX, text)', what: 'Indicators from advisories and reports', link: '/analyst/siem-threat-intel' },
-  { category: 'Threat intelligence', name: 'VirusTotal, Maltiverse', what: 'Look-ups during playbooks', link: SOAR, query: INT },
+  { category: 'Threat intelligence', name: 'TAXII 2.1 feeds (in and out)', what: 'Read partner collections; share your indicators', link: '/analyst/siem-threat-intel', needs: 'threat_intel' },
+  { category: 'Threat intelligence', name: 'Report import (PDF, STIX, text)', what: 'Indicators from advisories and reports', link: '/analyst/siem-threat-intel', needs: 'threat_intel' },
+  { category: 'Threat intelligence', name: 'VirusTotal, Maltiverse', what: 'Look-ups during playbooks', link: SOAR, query: INT, needs: 'threat_intel' },
   // response
-  { category: 'Response', name: 'EDR: Defender for Endpoint, CrowdStrike, SentinelOne', what: 'Isolate hosts, run scans', link: SOAR, query: INT },
-  { category: 'Response', name: 'NAC: Cisco ISE, Aruba ClearPass', what: 'Quarantine a device on the network', link: SOAR, query: INT },
-  { category: 'Response', name: 'Firewalls: FortiGate, PAN-OS, pfSense, OPNsense, REST', what: 'Block addresses', link: SOAR, query: INT },
-  { category: 'Response', name: 'Switches: Cisco, Aruba CX, UniFi, SNMP', what: 'Shut a switch port', link: SOAR, query: INT },
-  { category: 'Response', name: 'Cloud: AWS security groups, Azure NSG, GCP VPC', what: 'Block addresses in the cloud', link: SOAR, query: INT },
+  { category: 'Response', name: 'EDR: Defender for Endpoint, CrowdStrike, SentinelOne', what: 'Isolate hosts, run scans', link: SOAR, query: INT, needs: 'edr' },
+  { category: 'Response', name: 'NAC: Cisco ISE, Aruba ClearPass', what: 'Quarantine a device on the network', link: SOAR, query: INT, needs: 'ndr' },
+  { category: 'Response', name: 'Firewalls: FortiGate, PAN-OS, pfSense, OPNsense, REST', what: 'Block addresses', link: SOAR, query: INT, needs: 'ndr|siem|edr' },
+  { category: 'Response', name: 'Switches: Cisco, Aruba CX, UniFi, SNMP', what: 'Shut a switch port', link: SOAR, query: INT, needs: 'ndr' },
+  { category: 'Response', name: 'Cloud: AWS security groups, Azure NSG, GCP VPC', what: 'Block addresses in the cloud', link: SOAR, query: INT, needs: 'ndr|siem|edr' },
   // collaboration
   { category: 'Tickets & notifications', name: 'Jira, ServiceNow', what: 'Tickets from cases, status synced back', link: SOAR, query: INT },
   { category: 'Tickets & notifications', name: 'Slack, Teams, Discord, Telegram, PagerDuty, e-mail', what: 'Alerts and case updates', link: SOAR, query: INT },
@@ -59,14 +61,18 @@ export class Integrations implements OnInit {
   private auth = inject(AuthService);
 
   readonly admin = this.auth.isAdmin() || this.auth.isTenantAdmin();
+  /** Log sources and connectors come with SIEM or UEBA (siem-api tenancy.rs LOG_MODULES). */
+  readonly takesLogs = this.auth.hasFeature('siem') || this.auth.hasFeature('ueba');
   q = signal('');
   readonly categories = [...new Set(CATALOGUE.map(i => i.category))];
   shown = computed(() => {
     const q = this.q().toLowerCase();
-    // the endpoint agent comes with EDR: without it the client is agentless
-    const agents = this.auth.hasFeature('edr');
-    return CATALOGUE.filter(i => (agents || i.link !== '/analyst/agents') && (!q || (i.name + ' ' + i.what).toLowerCase().includes(q)));
+    return CATALOGUE.filter(i => this.licensed(i) && (!q || (i.name + ' ' + i.what).toLowerCase().includes(q)));
   });
+  /** The response tools are part of SOAR, and each also needs its own module (provigil-common soar/needs.rs). */
+  private licensed(i: Item): boolean {
+    return (i.link !== SOAR || this.auth.hasFeature('soar')) && (!i.needs || i.needs.split('|').some(m => this.auth.hasFeature(m)));
+  }
   inCategory(c: string) { return this.shown().filter(i => i.category === c); }
 
   /** Why this user cannot open the item's setup page (the route guards would silently send them
@@ -78,7 +84,8 @@ export class Integrations implements OnInit {
     // the SOAR route is analyst-only (role: 'analyst'), and tenant admins are kept in /tenant-admin
     if (this.auth.isTenantAdmin() || (i.link === SOAR && this.auth.isAdmin())) return 'Set up from an analyst account';
     const perm = PAGE_PERMISSION[i.link];
-    return perm && !this.auth.hasPermission(perm) ? `Needs the '${perm.split('|').join("' or '")}' permission` : '';
+    if (perm && !this.auth.hasPermission(perm)) return `Needs the '${perm.split('|').join("' or '")}' permission`;
+    return i.link === SOAR && !this.auth.hasPermission('soar', 'full') ? "Needs the 'soar' permission at level full" : '';
   }
 
   // custom connectors
@@ -88,7 +95,7 @@ export class Integrations implements OnInit {
   msg = signal('');
   testResult = signal<any>(null);
 
-  ngOnInit() { this.load(); }
+  ngOnInit() { if (this.takesLogs) this.load(); }
 
   load() {
     this.http.get<any>('/api/siem/connectors/custom').subscribe({

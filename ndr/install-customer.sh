@@ -325,6 +325,13 @@ AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET:-$(openssl rand -hex 32)}
 # the agents' gateway passes enrollments to siem-api with this token (kept the same way)
 GATEWAY_INTERNAL_TOKEN=$(grep "^GATEWAY_INTERNAL_TOKEN=" "$INSTALL_DIR/.env" 2>/dev/null | cut -d= -f2-)
 GATEWAY_INTERNAL_TOKEN=${GATEWAY_INTERNAL_TOKEN:-$(openssl rand -hex 32)}
+# the server's DNS name, and what a hosted server tells its agents (--domain); a reinstall keeps them
+SITE_DOMAIN=${PV_DOMAIN:-$(env_get SITE_DOMAIN)}
+GATEWAY_PUBLIC_HOSTS=${PV_PUBLIC_HOSTS:-$(env_get GATEWAY_PUBLIC_HOSTS)}
+ABUSECH_AUTH_KEY=$(env_get ABUSECH_AUTH_KEY)
+OTX_API_KEY=$(env_get OTX_API_KEY)
+ABUSEIPDB_API_KEY=$(env_get ABUSEIPDB_API_KEY)
+SITE_NAME_1=${SITE_DOMAIN%%,*}
 
 # Only on a fresh install: a reinstall keeps the existing .env, whose sign-in secret, licence
 # keys and database password the later steps read back (new ones would sign everyone out,
@@ -939,7 +946,9 @@ PROVIGIL_MANAGER=$HAS_SIEM
 PROVIGIL_REGISTRY=$REGISTRY
 JWT_SECRET=$JWT_SECRET
 NDR_AGENT_SECRET=$NDR_AGENT_SECRET
-CORS_ORIGIN=https://${HOST_IP}:3000
+CORS_ORIGIN=https://${HOST_IP}:3000${SITE_NAME_1:+,https://$SITE_NAME_1}
+SITE_DOMAIN=$SITE_DOMAIN
+GATEWAY_PUBLIC_HOSTS=$GATEWAY_PUBLIC_HOSTS
 ARKIME_URL=http://${HOST_IP}:8005
 ARKIME_PASS=$ARKIME_PASS
 OPENSEARCH_URL=http://${HOST_IP}:9200
@@ -957,6 +966,9 @@ TENANT_ADMIN_PASS=$TENANT_ADMIN_PASS
 SUPER_ADMIN_PASS=$SUPER_ADMIN_PASS
 AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET}
 GATEWAY_INTERNAL_TOKEN=${GATEWAY_INTERNAL_TOKEN}
+ABUSECH_AUTH_KEY=$ABUSECH_AUTH_KEY
+OTX_API_KEY=$OTX_API_KEY
+ABUSEIPDB_API_KEY=$ABUSEIPDB_API_KEY
 ENVEOF
 log ".env generated"
 
@@ -1090,7 +1102,7 @@ if [ ! -f "$SSL_DIR/ndr.crt" ] || [ ! -f "$SSL_DIR/ndr.key" ]; then
         -keyout "$SSL_DIR/ndr.key" \
         -out    "$SSL_DIR/ndr.crt" \
         -subj   "/CN=$HOST_IP" \
-        -addext "subjectAltName=IP:$HOST_IP,IP:127.0.0.1,DNS:localhost" \
+        -addext "subjectAltName=IP:$HOST_IP,IP:127.0.0.1,DNS:localhost${SITE_NAME_1:+,DNS:$SITE_NAME_1}" \
         2>/dev/null
     chmod 600 "$SSL_DIR/ndr.key"
     log "✅ TLS certificate generated → $SSL_DIR"
@@ -1166,7 +1178,10 @@ grep -q "^SIEM_API_MEM=" "$INSTALL_DIR/.env" || echo "SIEM_API_MEM=$(( MEM_GB/4 
 if [ "$DEPLOY_MODE" = "hybrid" ]; then log "Hybrid mode — using cloud: $CLOUD_KAFKA"; else log "Starting: $PV_SERVICES"; fi
 # The other images (Kafka, ClickHouse, ...) are downloaded here; a broken download (a layer whose
 # checksum does not match, a dropped connection) is tried again rather than stopping the install.
+# The offline kit has them all: no download there (a site without internet, and the registry's
+# :latest would replace the kit's images).
 for TRY in 1 2 3; do
+    [ -n "${PV_OFFLINE_DIR:-}" ] && break
     sudo docker compose -f docker-compose.yml -f docker-compose.customer.yml \
         --profile onpremise pull --ignore-buildable -q $PV_SERVICES 2>/tmp/ndr_cust_err && break
     [ "$TRY" = 3 ] && err "Downloading the images failed 3 times ($(tail -3 /tmp/ndr_cust_err 2>/dev/null)) — check the network, then re-run."
@@ -1454,11 +1469,11 @@ printf "  ${CYAN}║${NC}  $(_pad "Modules:    ${PV_MODULES:-all}")${CYAN}║${N
 printf "  ${CYAN}╠══════════════════════════════════════════════╣${NC}\n"
 printf "  ${CYAN}║${NC}  ${BOLD}$(_pad "Service         Access Point")${NC}  ${CYAN}║${NC}\n"
 printf "  ${CYAN}║${NC}  ${DIM}$(_pad "─────────────── ────────────────────────")${NC}  ${CYAN}║${NC}\n"
-printf "  ${CYAN}║${NC}  $(_pad "Dashboard       https://${HOST_IP}:3000")${CYAN}║${NC}\n"
+printf "  ${CYAN}║${NC}  $(_pad "Dashboard       https://${SITE_NAME_1:-$HOST_IP:3000}")${CYAN}║${NC}\n"
 printf "  ${CYAN}║${NC}  $(_pad "API Gateway     https://${HOST_IP}:3000")${CYAN}║${NC}\n"
 printf "  ${CYAN}║${NC}  $(_pad "NDR Agent       http://localhost:3001")${CYAN}║${NC}\n"
 [ "$HAS_NDR" = 1 ] && printf "  ${CYAN}║${NC}  $(_pad "Packet Recorder http://localhost:8005")${CYAN}║${NC}\n"
-[ "$HAS_SIEM" = 1 ] && printf "  ${CYAN}║${NC}  $(_pad "SIEM agents     ${HOST_IP}:8089 / 8443")${CYAN}║${NC}\n"
+[ "$HAS_SIEM" = 1 ] && printf "  ${CYAN}║${NC}  $(_pad "SIEM agents     ${SITE_NAME_1:-$HOST_IP}:8089 / 8443")${CYAN}║${NC}\n"
 printf "  ${CYAN}╠══════════════════════════════════════════════╣${NC}\n"
 printf "  ${CYAN}║${NC}  $(_pad "start:    ./start.sh")${CYAN}║${NC}\n"
 printf "  ${CYAN}║${NC}  $(_pad "stop:     ./stop.sh")${CYAN}║${NC}\n"

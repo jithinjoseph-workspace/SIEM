@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -21,7 +22,7 @@ const ACCEPT: Record<string, string> = {
 @Component({
   selector: 'app-case-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [NeedsLevel, CommonModule, FormsModule, RouterLink],
   templateUrl: './case-page.html',
 })
 export class CasePage implements OnInit {
@@ -68,11 +69,22 @@ export class CasePage implements OnInit {
 
   load() {
     this.siem.getCaseDetail(this.id).subscribe({
-      next: r => { this.d.set(r); this.error.set(''); },
+      next: r => { this.d.set(r); this.error.set(''); this.openProposed(); },
       error: e => this.error.set(e?.error?.message || 'The case could not be loaded.'),
     });
     this.siem.getCaseInvestigation(this.id).subscribe({ next: r => this.inv.set(r?.investigation || null), error: () => {} });
     this.api.getSoarCaseComments(this.id).subscribe({ next: (r: any) => r?.status === 'success' && this.comments.set(r.data || []) });
+  }
+
+  /** Sent here with a decision on one of its alerts: the dialog, filled in with it. A person checks and sends it. */
+  private openProposed() {
+    const p = history.state?.propose;
+    if (!p?.disposition) return;
+    history.replaceState({ ...history.state, propose: undefined }, ''); // once, not again on reload
+    if (this.closed()) { this.message.set(`This case is already ${this.c()?.status}.`); return; }
+    this.open(p.dialog === 'disposition' ? 'disposition' : 'resolve', p.disposition);
+    // the alert's own exception was offered where the decision was made
+    this.form = { ...this.form, text: String(p.text ?? ''), exception: false };
   }
 
   /** An incident opened automatically and closed as a false positive: the exception it suggests

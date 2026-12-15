@@ -686,7 +686,7 @@ impl Inner {
                 let mut z = zip::ZipArchive::new(f).map_err(|_| format!("Unable to open compressed file: {p}"))?;
                 for i in 0..z.len() {
                     let mut e = z.by_index(i).map_err(|_| format!("Unable to get current file information from zip file: {p}"))?;
-                    let raw = e.name().to_string();
+                    let raw = e.name().map_err(|_| format!("Unable to get current file information from zip file: {p}"))?.to_string();
                     // The destination path is shown when it would leave the output folder.
                     let rel = format!("{contents}/{raw}");
                     if e.enclosed_name().is_none() {

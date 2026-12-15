@@ -197,7 +197,7 @@ pub async fn agent_action(State(state): State<AppState>, Extension(ctx): Extensi
             };
             let ip = state.agents.read().unwrap().get(&agent_id).map(|a| a.ip.clone()).unwrap_or_default();
             let reason = b.reason.as_deref().map(str::trim).filter(|r| !r.is_empty()).unwrap_or("maintenance").chars().take(200).collect::<String>();
-            if let Err(m) = crate::decisions::gate_manual(&state, &ctx, &tenant, "manual_tamper_maintenance", &ip, json!({ "agent_id": agent_id, "minutes": minutes, "reason": reason })).await {
+            if let Err(m) = crate::decisions::gate_manual(&state, &ctx.username, &tenant, "manual_tamper_maintenance", &ip, json!({ "agent_id": agent_id, "minutes": minutes, "reason": reason })).await {
                 return reply(StatusCode::FORBIDDEN, m);
             }
             let window = uuid::Uuid::new_v4().simple().to_string();

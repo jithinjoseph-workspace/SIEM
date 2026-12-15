@@ -41,6 +41,8 @@ export interface Alert {
   full_log: string;
   decoded: DecodedFields;
   location: string;
+  /** a list's short form: GET /api/v1/alerts/:id has the whole alert */
+  partial?: boolean;
 }
 
 export interface Agent {
@@ -72,6 +74,7 @@ export interface SiemStats {
   low_alerts: number;
   active_agents: number;
   total_agents: number;
+  total_rules?: number;
 }
 
 export interface RawEvent {

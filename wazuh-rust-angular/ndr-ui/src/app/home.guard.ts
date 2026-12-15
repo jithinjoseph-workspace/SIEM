@@ -22,20 +22,3 @@ export const homeGuard: CanActivateFn = () => {
   // NDR clients: the combined dashboard; SIEM-only clients: their first SIEM page
   return router.createUrlTree([auth.analystHomeRoute()]);
 };
-
-/** XDR incidents (a host alert and an NDR detection together) are for clients with both modules. */
-export const xdrGuard: CanActivateFn = () => {
-  const auth = inject(AuthService);
-  const router = inject(Router);
-  // the correlation engine works on host alerts (SIEM or EDR) alone too; network detections join when NDR is on
-  if (auth.hasFeature('siem') || auth.hasFeature('edr')) return true;
-  return router.createUrlTree([auth.analystHomeRoute()]);
-};
-
-/** The unified CMS Overview is available whenever NDR, SIEM, or EDR is licensed. */
-export const siemHomeRedirect: CanActivateFn = () => {
-  const auth = inject(AuthService);
-  const router = inject(Router);
-  if (auth.hasFeature('ndr') || auth.hasFeature('siem') || auth.hasFeature('edr')) return true;
-  return router.createUrlTree([auth.siemHomeRoute()]);
-};

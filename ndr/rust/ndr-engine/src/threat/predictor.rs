@@ -145,7 +145,7 @@ async fn fetch_mitre_techniques(
         for step in steps {
             if let Some(tid) = step["technique"].as_str() {
                 if !tid.is_empty() && tid.starts_with('T') {
-                    tech_ids.push(format!("'{}'", tid.replace('\'', "\\'")));
+                    tech_ids.push(format!("'{}'", esc(tid)));
                 }
             }
         }
@@ -711,5 +711,5 @@ fn default_recs(attack_type: &str) -> Vec<String> {
 }
 
 fn esc(s: &str) -> String {
-    s.replace('\'', "\\'").replace('\\', "\\\\")
+    crate::storage::clickhouse::sql_escape_pub(s)
 }

@@ -69,7 +69,7 @@ export class Tenants implements OnInit, OnDestroy {
 
   // Feature management
   featureTenant: any  = null;
-  featureForm         = { ndr: false, siem: false, edr: false, soar: false, threat_intel: false, ai: false };
+  featureForm         = { ndr: false, siem: false, edr: false, soar: false, threat_intel: false, ueba: false, ai: false };
   savingFeatures      = false;
 
   // License generation
@@ -496,13 +496,14 @@ export class Tenants implements OnInit, OnDestroy {
 
   openFeatures(tenant: any) {
     this.featureTenant = tenant;
-    const feats: string[] = tenant.features ?? ['ndr'];
+    const feats: string[] = tenant.features ?? [];
     this.featureForm = {
       ndr:          feats.includes('ndr'),
       siem:         feats.includes('siem'),
       edr:          feats.includes('edr'),
       soar:         feats.includes('soar'),
       threat_intel: feats.includes('threat_intel'),
+      ueba:         feats.includes('ueba'),
       ai:           feats.includes('ai'),
     };
     this.cdr.detectChanges();
@@ -518,6 +519,7 @@ export class Tenants implements OnInit, OnDestroy {
     if (this.featureForm.edr)          features.push('edr');
     if (this.featureForm.soar)         features.push('soar');
     if (this.featureForm.threat_intel) features.push('threat_intel');
+    if (this.featureForm.ueba)         features.push('ueba');
     if (this.featureForm.ai)           features.push('ai');
     this.savingFeatures = true;
     this.api.setTenantFeatures(this.featureTenant.id, features).subscribe({
@@ -564,7 +566,7 @@ export class Tenants implements OnInit, OnDestroy {
 
   generateLicense() {
     if (!this.licenseTenant) return;
-    const features: string[] = this.licenseTenant.features ?? ['ndr'];
+    const features: string[] = this.licenseTenant.features ?? [];
     this.generatingLicense = true;
     this.licenseError = '';
     this.api.generateLicense({
@@ -647,7 +649,7 @@ export class Tenants implements OnInit, OnDestroy {
       ? `until ${license.expires_at.slice(0, 10)}`
       : `${this.licenseForm.expires_days} days`;
     const useMaxSensors = license?.max_sensors ?? this.licenseForm.max_sensors;
-    const useFeatures = license?.features ?? this.licenseTenant?.features ?? ['ndr'];
+    const useFeatures = license?.features ?? this.licenseTenant?.features ?? [];
     // Admin user: prefer history record, fall back to current form value
     const useAdminUser = (license?.admin_user || this.licenseForm.admin_user).trim();
     const useAdminPass = this.licenseForm.admin_pass;

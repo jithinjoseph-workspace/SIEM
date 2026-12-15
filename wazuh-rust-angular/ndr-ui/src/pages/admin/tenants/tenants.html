@@ -492,7 +492,7 @@
       </button>
     </div>
     <p style="font-size:0.8rem;opacity:0.6;margin-bottom:1rem;">
-      Select which modules this tenant has purchased. These become embedded in the license token — the customer can only access what is checked here.
+      Select which modules this tenant has purchased. These become embedded in the license token — the customer can only access what is checked here. With nothing checked, its users can sign in but open no product page.
     </p>
     <label class="toggle-field">
       <input [(ngModel)]="featureForm.ndr" type="checkbox" />
@@ -513,6 +513,10 @@
     <label class="toggle-field">
       <input [(ngModel)]="featureForm.threat_intel" type="checkbox" />
       <span>Threat Intel — External feed collection (CISA, OTX, AbuseIPDB)</span>
+    </label>
+    <label class="toggle-field">
+      <input [(ngModel)]="featureForm.ueba" type="checkbox" />
+      <span>UEBA — User behaviour: unusual sign-ins, Active Directory, sign-in log sources</span>
     </label>
     <label class="toggle-field">
       <input [(ngModel)]="featureForm.ai" type="checkbox" />
@@ -542,7 +546,7 @@
     <p style="font-size:0.8rem;opacity:0.6;margin-bottom:1rem;">
       A signed licence with the tenant's licensed features, limits and expiry. After generating,
       download the Linux installer (the licence is inside) or the licence file for the Windows MSI.
-      Features included: <strong>{{ (licenseTenant.features ?? ['ndr','ai']).join(', ') }}</strong>
+      Features included: <strong>{{ licenseTenant.features?.join(', ') || 'none (choose them first)' }}</strong>
     </p>
     <div *ngIf="licenseError" class="admin-message error" style="margin-bottom:1rem;">{{ licenseError }}</div>
     <label class="form-field">
@@ -619,7 +623,7 @@
         </div>
 
         <div style="font-size:0.75rem;opacity:0.5;margin-bottom:0.75rem;">
-          Features: <strong style="opacity:1;">{{ (licenseTenant?.features ?? ['ndr','ai']).join(', ') }}</strong>
+          Features: <strong style="opacity:1;">{{ licenseTenant?.features?.join(', ') || 'none' }}</strong>
           &nbsp;·&nbsp; Expires: <strong style="opacity:1;">{{ licenseForm.expires_days }} days</strong>
           <ng-container *ngIf="licHas('ndr')">&nbsp;·&nbsp; Max sensors: <strong style="opacity:1;">{{ licenseForm.max_sensors }}</strong></ng-container>
           <ng-container *ngIf="licHas('edr')">&nbsp;·&nbsp; Max PCs: <strong style="opacity:1;">{{ licenseForm.max_pcs || 'no limit' }}</strong>

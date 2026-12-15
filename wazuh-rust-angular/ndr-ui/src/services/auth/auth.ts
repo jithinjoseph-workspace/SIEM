@@ -1,16 +1,14 @@
-import { Injectable, OnDestroy } from '@angular/core';
+import { Injectable, OnDestroy, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, of, tap, Subscription } from 'rxjs';
 import { Websocket } from '../websocket/websocket';
-import { ConfigService } from '../config/config.service';
 
 import { reportRxjsError } from '../error-reporter/error-reporter';
+import { Page, PAGES, pageLicensed, pagesAt } from '../../app/pages';
+import { atLeast, Level, levelOf, parsePermissions } from './permissions';
 
-/** The EDR pages' permissions (siem-api tenancy.rs EDR_PERMISSIONS): `siem-` names kept from when
- *  EDR was part of SIEM; granted by the 'edr' suite, not by 'siem'. SIEM has collectors
- *  ('siem-collectors'), not agents on the PCs. */
-export const EDR_PERMISSIONS = ['siem-agents', 'siem-agent-deploy', 'siem-vulnerabilities', 'siem-compliance', 'siem-fim', 'siem-active-response'];
+export { EDR_PERMISSIONS } from './permissions';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService implements OnDestroy {
@@ -23,6 +21,9 @@ export class AuthService implements OnDestroy {
    * promptly, low enough to not meaningfully increase server load.
    */
   private readonly SESSION_POLL_MS = 30_000;
+  /** Why the server refused the last change, for the bar above the page (analyst-layout). */
+  readonly refused = signal('');
+
   private sessionPollInterval: ReturnType<typeof setInterval> | null = null;
   private sessionPollSub: Subscription | null = null;
 
@@ -52,7 +53,6 @@ export class AuthService implements OnDestroy {
     private http: HttpClient,
     private router: Router,
     private ws: Websocket,
-    private config: ConfigService,
   ) { }
 
   ngOnDestroy(): void {
@@ -62,22 +62,26 @@ export class AuthService implements OnDestroy {
   login(username: string, password: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/auth/login`, {
       username, password
-    }).pipe(
-      tap((res: any) => {
-        if (res.user) {
-          if (res.user.token) {
-            localStorage.setItem('ndr_token', res.user.token);
-          }
-          localStorage.setItem(this.USER_KEY, JSON.stringify({
-            ...res.user,
-            permissions: this.normalizePermissions(res.user?.permissions),
-            sensor_ids: res.user.sensor_ids ?? [],
-            expires_at: res.user.expires_at,
-          }));
-          this.userDataFreshAt = Date.now();
-        }
-      })
-    );
+    }).pipe(tap(res => this.storeSignIn(res)));
+  }
+
+  /** The second step, when `login` answered `mfa_required`: the app's code or a backup code. */
+  verifyMfa(mfa_session: string, code: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/auth/mfa/verify`, { mfa_session, code }).pipe(tap(res => this.storeSignIn(res)));
+  }
+
+  private storeSignIn(res: any) {
+    if (!res.user) return;
+    if (res.user.token) {
+      localStorage.setItem('ndr_token', res.user.token);
+    }
+    localStorage.setItem(this.USER_KEY, JSON.stringify({
+      ...res.user,
+      permissions: parsePermissions(res.user?.permissions),
+      sensor_ids: res.user.sensor_ids ?? [],
+      expires_at: res.user.expires_at,
+    }));
+    this.userDataFreshAt = Date.now();
   }
 
   /** True if user data was written within the last 10 seconds — authGuard can
@@ -120,7 +124,7 @@ export class AuthService implements OnDestroy {
           localStorage.setItem(this.USER_KEY, JSON.stringify({
             ...current,
             ...res.user,
-            permissions: this.normalizePermissions(res.user.permissions),
+            permissions: parsePermissions(res.user.permissions),
           }));
           this.userDataFreshAt = Date.now();
         }
@@ -139,7 +143,7 @@ export class AuthService implements OnDestroy {
       const user = JSON.parse(u);
       return {
         ...user,
-        permissions: this.normalizePermissions(user?.permissions),
+        permissions: parsePermissions(user?.permissions),
       };
     } catch {
       return null;
@@ -187,54 +191,39 @@ export class AuthService implements OnDestroy {
   }
 
   // Returns features licensed for this tenant (stored in user session after login).
-  // super_admin always gets all features; others read from the session features array.
-  // When the JWT has no features field, we fall back to the product mode reported
-  // by nginx (/product-config.json loaded at startup by ConfigService).
+  // super_admin always gets all features; others what the session names (empty: nothing).
   hasFeature(feature: string): boolean {
     const user = this.getUser();
     if (!user) return false;
     if (user.role === 'super_admin') return true;
-    const feats = user.features as string[] | undefined | null;
-    // Only trust JWT features if the array is non-empty; empty = not yet assigned, fall through
-    if (feats && feats.length > 0) return feats.includes(feature);
-    // No features set in JWT — derive from installed product mode
-    if (feature === 'ndr')  return this.config.hasNdr();
-    if (feature === 'siem') return this.config.hasSiem();
-    return false;
+    return (user.features ?? []).includes(feature);
   }
 
   getTenantFeatures(): string[] {
     const user = this.getUser();
-    if (!user) return this.config.hasNdr() ? ['ndr'] : ['siem'];
-    if (user.role === 'super_admin') return ['ndr', 'siem', 'ai', 'soar'];
-    if (user.features) return user.features as string[];
-    const derived: string[] = [];
-    if (this.config.hasNdr())  derived.push('ndr');
-    if (this.config.hasSiem()) derived.push('siem');
-    return derived.length ? derived : ['ndr'];
+    if (user?.role === 'super_admin') return ['ndr', 'siem', 'ai', 'soar'];
+    return user?.features ?? [];
   }
 
-  /** `permission` may name alternatives, 'siem-alerts|alerts': a page shared by SIEM and NDR. */
-  hasPermission(permission: string): boolean {
-    if (permission.includes('|')) return permission.split('|').some(p => this.hasPermission(p));
+  /** The user's level for a permission ('siem-alerts|alerts': the higher of the two); null: none. */
+  level(permission: string): Level | null {
     const user = this.getUser();
-    if (!user) return false;
-    if (this.isAdmin() || user.role === 'tenant_admin') return true;
+    if (!user) return null;
+    if (this.isAdmin() || user.role === 'tenant_admin') return 'full';
+    return permission.split('|')
+      .map(p => levelOf(user.permissions ?? [], p, user.role))
+      .reduce((best, l) => l && (!best || atLeast(l, best)) ? l : best, null);
+  }
 
-    const perms = this.normalizePermissions(user.permissions);
+  /** Whether the user has a permission, at `need` or above. */
+  hasPermission(permission: string, need: Level = 'view'): boolean {
+    return atLeast(this.level(permission), need);
+  }
 
-    // Same rule as siem-api (AuthCtx::has_permission): the page itself, its product's suite
-    // ('siem' for SIEM pages, 'edr' for EDR pages), or 'all'
-    if (perms.includes('all')) return true;
-    // deploying agents is granted on its own, never by a suite
-    if (permission !== 'siem-agent-deploy') {
-      const edr = EDR_PERMISSIONS.includes(permission);
-      if (edr && perms.includes('edr')) return true;
-      if (!edr && permission.startsWith('siem') && perms.includes('siem')) return true;
-    }
-    if (permission === 'dashboard' && (perms.includes('dashboard') || user.role === 'analyst')) return true;
-
-    return perms.includes(permission);
+  /** What the user may do on the page at this address. */
+  pageLevel(url: string): Level {
+    const page = pagesAt(url).find(p => p.permission && this.mayOpen(p));
+    return page ? this.level(page.permission!) ?? 'view' : 'full';
   }
 
   getDefaultRoute(): string {
@@ -246,61 +235,28 @@ export class AuthService implements OnDestroy {
     return this.analystHomeRoute();
   }
 
-  /** Where an analyst starts: the unified CMS Overview when NDR, SIEM, or EDR is licensed,
-   *  else the first SIEM/EDR page they may open. */
+  /** Where an analyst starts: the Overview when NDR, SIEM or EDR is licensed, else the first menu
+   *  page of a product they may open. */
   analystHomeRoute(): string {
-    const canNdr  = this.hasFeature('ndr')  && this.hasPermission('dashboard');
-    const canSiem = this.hasFeature('siem') && this.hasPermission('siem-dashboard');
-    const canEdr  = this.hasFeature('edr');
-    if (canNdr || canSiem || canEdr) return '/analyst/dashboard';
-    return this.siemHomeRoute();
+    if (this.canOpen('/analyst/dashboard')) return '/analyst/dashboard';
+    return PAGES.find(p => p.menu?.[0] && this.mayOpen(p))?.route ?? '/analyst/settings';
   }
 
-  /** First SIEM or EDR page the analyst may open (in sidebar order). */
-  siemHomeRoute(): string {
-    const C = '/analyst/siem-classic/console';
-    const pages: [string, string][] = [
-      ['siem-dashboard', C + '/overview'],
-      ['siem-alerts', C + '/alerts'],
-      ['siem-logs', C + '/telemetry'],
-      ['siem-collectors', '/analyst/siem-collectors'],
-      ['siem-agents', '/analyst/agents'],
-      ['siem-vulnerabilities', '/analyst/vulnerabilities'],
-      ['siem-mitre', '/analyst/mitre'],
-      ['siem-compliance', C + '/compliance'],
-      ['siem-fim', C + '/fim'],
-      ['siem-rules', C + '/rules'],
-      ['siem-active-response', '/analyst/active-response'],
-      ['siem-logtest', '/analyst/logtest'],
-      ['siem-parsers', C + '/parsers'],
-      ['siem-console', C],
-    ];
-    const hit = pages.find(([perm]) => this.licensedFor(perm) && this.hasPermission(perm));
-    return hit ? hit[1] : '/analyst/settings';
+  /** Whether the client's licence and the user's permissions open this address (app/pages.ts). */
+  canOpen(url: string): boolean {
+    const pages = pagesAt(url);
+    return !pages.length || pages.some(p => this.mayOpen(p));
   }
 
-  /** Whether the client's licence has the product a page belongs to (EDR pages: EDR, other
-   *  `siem-` pages: SIEM). A page shared by products ('siem-agents|assets'): either. */
-  licensedFor(permission: string): boolean {
-    return permission.split('|').some(p => EDR_PERMISSIONS.includes(p) ? this.hasFeature('edr')
-      : !p.startsWith('siem') || this.hasFeature('siem'));
-  }
-
-  normalizePermissions(value: unknown): string[] {
-    const rawPermissions = Array.isArray(value)
-      ? value
-      : typeof value === 'string'
-        ? value.split(',')
-        : [];
-
-    return Array.from(new Set(rawPermissions
-      .map(permission => String(permission).trim())
-      .filter(Boolean)
-      .map(permission => permission.endsWith(':view')
-        ? permission.replace(':view', '')
-        : permission
-      )
-      .map(permission => permission === 'network' ? 'network-map' : permission)));
+  mayOpen(page: Page): boolean {
+    if (!pageLicensed(page, m => m === 'ai' ? this.isTenantAiEnabled() : this.hasFeature(m))) return false;
+    // the Overview shows the parts of each product the user has
+    if (page.route === '/analyst/dashboard') {
+      return (this.hasFeature('ndr') && this.hasPermission('dashboard'))
+        || (this.hasFeature('siem') && this.hasPermission('siem-dashboard'))
+        || this.hasFeature('edr');
+    }
+    return !page.permission || this.hasPermission(page.permission, page.level);
   }
 
   // ── Session Poll ─────────────────────────────────────────────────────────

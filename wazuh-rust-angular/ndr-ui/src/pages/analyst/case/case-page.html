@@ -20,16 +20,16 @@
         </div>
       </div>
       <div class="flex flex-wrap gap-2 items-start">
-        <button (click)="open('resolve')" [disabled]="closed()" class="px-3 py-2 text-sm rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 text-white">Resolve</button>
-        <button (click)="open('disposition')" class="px-3 py-2 text-sm rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">Change disposition</button>
-        <button (click)="open('edit')" class="px-3 py-2 text-sm rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">Edit</button>
+        <button needsLevel="work" (click)="open('resolve')" [disabled]="closed()" class="px-3 py-2 text-sm rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 text-white">Resolve</button>
+        <button needsLevel="work" (click)="open('disposition')" class="px-3 py-2 text-sm rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">Change disposition</button>
+        <button needsLevel="work" (click)="open('edit')" class="px-3 py-2 text-sm rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">Edit</button>
         <span *ngIf="exception()?.critical" class="px-3 py-2 text-sm rounded-lg border border-slate-700 text-slate-400"
           title="Alerts of level 12 and up are never hidden by a suppression or exception, so tampering and similar alerts always reach the queue.">No exception: level 12+ alerts are never hidden</span>
-        <button *ngIf="exception() as x" [hidden]="x.critical" (click)="makeException()" [disabled]="busy()"
+        <button *ngIf="exception() as x" [hidden]="x.critical" needsLevel="full" levelOn="siem-alerts" (click)="makeException()" [disabled]="busy()"
           [title]="'Hide rule ' + x.rule_id + (x.agent_id ? ' on agent ' + x.agent_id : '') + (x.field_path ? ' when ' + x.field_path + ' contains ' + x.field_contains + ' (permanent)' : ' for 7 days')"
           class="px-3 py-2 text-sm rounded-lg border border-amber-700 text-amber-300 hover:bg-amber-950/40 disabled:opacity-40">Create exception: rule {{ x.rule_id }}{{ x.field_contains ? ', ' + x.field_contains : '' }}</button>
         <a *ngFor="let s of inv()?.subjects" routerLink="/analyst/siem-investigate" [queryParams]="{ q: s.value, case: c.id }" class="px-3 py-2 text-sm rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700">Evidence: {{ s.role }} {{ s.value }}</a>
-        <button (click)="reinvestigate()" [disabled]="busy()" class="px-3 py-2 text-sm rounded-lg border border-cyan-800 text-cyan-300 hover:bg-cyan-950/40 disabled:opacity-40">Investigate again</button>
+        <button needsLevel="work" (click)="reinvestigate()" [disabled]="busy()" class="px-3 py-2 text-sm rounded-lg border border-cyan-800 text-cyan-300 hover:bg-cyan-950/40 disabled:opacity-40">Investigate again</button>
       </div>
     </div>
 
@@ -93,7 +93,7 @@
                 <td class="pr-2 font-mono text-slate-300">{{ ruleProcesses(r) }}</td>
                 <td class="pr-2 whitespace-nowrap text-slate-400">{{ date(r.last / 1000) }}</td>
                 <td class="text-right">
-                  <button *ngIf="r.level < 12" (click)="ruleException(r)" [disabled]="busy()" class="px-2 py-0.5 rounded border border-slate-700 hover:bg-slate-800 disabled:opacity-50">False positive: exception</button>
+                  <button *ngIf="r.level < 12" needsLevel="full" levelOn="siem-alerts" (click)="ruleException(r)" [disabled]="busy()" class="px-2 py-0.5 rounded border border-slate-700 hover:bg-slate-800 disabled:opacity-50">False positive: exception</button>
                   <span *ngIf="r.level >= 12" class="text-slate-500" title="Level 12 and above is never hidden">never hidden</span>
                 </td>
               </tr>
@@ -132,7 +132,7 @@
         <section class="p-4 rounded-xl border border-cyan-900 bg-cyan-950/10">
           <div class="flex justify-between items-center gap-2">
             <h2 class="text-sm font-semibold text-white">What happened, in plain words</h2>
-            <button (click)="explain()" [disabled]="busy()" class="text-xs px-3 py-1.5 rounded border border-cyan-800 text-cyan-300 hover:bg-cyan-950/40 disabled:opacity-40">{{ explanation() ? 'Explain again' : 'Explain with AI' }}</button>
+            <button needsLevel="work" (click)="explain()" [disabled]="busy()" class="text-xs px-3 py-1.5 rounded border border-cyan-800 text-cyan-300 hover:bg-cyan-950/40 disabled:opacity-40">{{ explanation() ? 'Explain again' : 'Explain with AI' }}</button>
           </div>
           <div *ngIf="!explanation()" class="text-sm text-slate-400 mt-1">The AI reads the case, its alerts, entities and verdict and explains them: what happened, how serious, why, and what to do next.</div>
           <ng-container *ngIf="explanation() as x">
@@ -171,8 +171,8 @@
             <div *ngIf="inv().ai_note" class="text-xs text-slate-500 mt-2">{{ inv().ai_note }}</div>
             <!-- human in the loop: the analyst decides; the AI only proposes -->
             <div class="flex flex-wrap gap-2 mt-4">
-              <button *ngIf="acceptAs()" (click)="open('disposition', acceptAs())" class="px-3 py-1.5 text-xs rounded border border-emerald-800 text-emerald-300 hover:bg-emerald-950/40">Accept: {{ acceptAs() }}</button>
-              <button (click)="open('disposition')" class="px-3 py-1.5 text-xs rounded border border-slate-700 hover:bg-slate-800">Override</button>
+              <button *ngIf="acceptAs()" needsLevel="work" (click)="open('disposition', acceptAs())" class="px-3 py-1.5 text-xs rounded border border-emerald-800 text-emerald-300 hover:bg-emerald-950/40">Accept: {{ acceptAs() }}</button>
+              <button needsLevel="work" (click)="open('disposition')" class="px-3 py-1.5 text-xs rounded border border-slate-700 hover:bg-slate-800">Override</button>
               <button (click)="tab.set('ai')" class="px-3 py-1.5 text-xs rounded border border-slate-700 hover:bg-slate-800">Ask AI about it</button>
             </div>
           </ng-container>

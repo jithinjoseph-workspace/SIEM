@@ -100,6 +100,12 @@ export class Websocket {
         try {
           const data = JSON.parse(event.data);
 
+          // no page of this user shows live data: asking again would answer the same
+          if (data.code === 'NO_LIVE_PAGE') {
+            if (this.socket) this.socket.onclose = null;
+            return;
+          }
+
           if (HIGH_VOLUME_TYPES.has(data.type)) {
             // Queue for batched zone entry
             this.pendingBatch.push(data);

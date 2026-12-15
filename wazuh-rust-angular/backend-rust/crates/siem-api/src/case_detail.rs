@@ -250,7 +250,7 @@ pub async fn detail(State(state): State<AppState>, Extension(ctx): Extension<Aut
     let bad_ips: std::collections::HashSet<String> = if ips.is_empty() {
         Default::default()
     } else {
-        state.db.root().query("SELECT ioc_value FROM ndr.siem_threat_intel WHERE ioc_value IN ?").bind(&ips).fetch_all::<String>().await.unwrap_or_default().into_iter().collect()
+        state.db.root().query("SELECT ioc_value FROM ndr.threat_intel WHERE expires_at > now() AND ioc_value IN ?").bind(&ips).fetch_all::<String>().await.unwrap_or_default().into_iter().collect()
     };
     for ip in ips {
         if seen.insert(("ip", ip.clone())) {

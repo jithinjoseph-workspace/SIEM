@@ -79,7 +79,15 @@ fn logsource_matches(p: &Prepared, event: &NormalizedEvent) -> bool {
         }
         EventSource::Syslog => {
             if matches!(product.as_str(), "windows" | "macos") { return false; }
-            true
+            match vendor_line(product) {
+                // a network vendor's rules read only its own lines: their keywords are short
+                // (Cisco's "rcp" is in every "srcport=" of a FortiGate)
+                Some(re) => match event.raw.get("message").and_then(|v| v.as_str()) {
+                    Some(m) => re.is_match(m),
+                    None => re.is_match(&event.raw.to_string()),
+                },
+                None => true,
+            }
         }
         EventSource::CloudTrailAws => {
             product == "aws" || product.is_empty()
@@ -92,6 +100,22 @@ fn logsource_matches(p: &Prepared, event: &NormalizedEvent) -> bool {
             product == "okta" || product.is_empty()
         }
         EventSource::Unknown => true,
+    }
+}
+
+/// How a syslog line of a network vendor is known; `None` = not such a product.
+fn vendor_line(product: &str) -> Option<&'static regex::Regex> {
+    use std::sync::LazyLock;
+    static CISCO: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"%[A-Z][A-Z0-9_]*(-[A-Z0-9_]+)*-[0-7]-[A-Z0-9_]+").unwrap());
+    static HUAWEI: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"%%\d\d\w+/\d/").unwrap());
+    static JUNIPER: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)junos|\brpd\[|\bRT_[A-Z]+").unwrap());
+    static FORTIGATE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"devid="?FG"#).unwrap());
+    match product {
+        "cisco" => Some(&CISCO),
+        "huawei" => Some(&HUAWEI),
+        "juniper" => Some(&JUNIPER),
+        "fortigate" => Some(&FORTIGATE),
+        _ => None,
     }
 }
 
@@ -317,5 +341,23 @@ mod index_tests {
         assert_eq!(ids(&ev("Microsoft-Windows-Sysmon/Operational", "1")), ["sysmon-proc", "any-windows", "no-logsource"]);
         assert_eq!(ids(&ev("Security", "4688")), ["sysmon-proc", "security", "any-windows", "no-logsource"], "4688 is process creation too");
         assert_eq!(ids(&ev("Application", "1")), ["any-windows", "no-logsource"]);
+    }
+
+    #[test]
+    fn a_vendors_rules_read_only_its_own_syslog_lines() {
+        let r = |p: &str| rule(&format!("title: {p}\nid: {p}\nlogsource:\n    product: {p}\ndetection:\n    keywords:\n        - 'rcp'\n        - 'copy'\n    condition: keywords\nlevel: low\n"));
+        let mut e = DetectionEngine::new("");
+        e.set_rules(["cisco", "huawei", "juniper", "fortigate", "linux"].map(r).into(), HashMap::new());
+        let ids = |m: &str| {
+            let mut n = NormalizedEvent::blank();
+            n.event_source = EventSource::Syslog;
+            n.raw = serde_json::json!({ "message": m });
+            e.check_for_tenant(&n, "t").into_iter().map(|m| m.rule_id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids("<189>lab-fw01 devid=\"FGT60F0000000001\" srcip=10.20.1.186 srcport=545"), ["fortigate", "linux"]);
+        assert_eq!(ids("<189>45: *Mar 1: %PARSER-5-CFGLOG_LOGGEDCMD: User:admin logged command:copy run tftp"), ["cisco", "linux"]);
+        assert_eq!(ids("<166>%ASA-6-302013: Built rcp connection"), ["cisco", "linux"]);
+        assert_eq!(ids("<188>sw1 %%01BGP/3/STATE_CHG(l): copy"), ["huawei", "linux"]);
+        assert_eq!(ids("<28>mx1 rpd[1234]: copy"), ["juniper", "linux"]);
     }
 }

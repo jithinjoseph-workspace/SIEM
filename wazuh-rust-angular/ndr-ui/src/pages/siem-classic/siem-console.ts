@@ -2,19 +2,25 @@ import { Component, OnInit, OnDestroy, inject, signal, computed, input } from '@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Subscription } from 'rxjs';
+import { Observable, of, shareReplay, Subscription, switchMap, timeout } from 'rxjs';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../services/auth/auth';
+import { Api } from '../../services/api/api';
 import { SiemService } from './core/services/siem.service';
 import { SiemService as TenantSiemService } from '../../services/siem/siem.service';
 import { Agent, Alert, RawEvent, Rule, SiemStats, AiAnalysisResponse, AiAnalysisRequest, AiChatMessage, ProcessNode } from './core/models/siem.models';
 import { CyberThreatGlobeComponent } from './components/cyber-threat-globe/cyber-threat-globe.component';
-import { AlertCausalityModalComponent } from './components/alert-causality-modal/alert-causality-modal';
+import { AlertCausalityModalComponent, CaseLink } from './components/alert-causality-modal/alert-causality-modal';
 
 /** The console's own tabs; agents, MITRE, vulnerabilities, compliance, FIM, logtest,
  *  active response and parsers are their own pages (the analyst menu). */
 /** The simulator became Red Swarm (simulations marked as such, on real agents); the chat, the AI Copilot page. */
 type ActiveTab = 'dashboard' | 'alerts' | 'telemetry' | 'rules';
+
+/** Alerts read for the list; live ones are added on top. */
+const ALERTS_LISTED = 100;
+/** The popup stops waiting for an alert's details after this, and shows what it has. */
+const DETAILS_WAIT_MS = 20_000;
 
 /** Route path of each console tab (see app.routes.ts). */
 export const CONSOLE_TAB_PATHS: Record<string, string> = {
@@ -34,6 +40,7 @@ export class SiemConsole implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private auth = inject(AuthService);
+  private api = inject(Api);
   private reports = inject(TenantSiemService);
   reportBusy = signal(false);
   /** Opened as a single ndr-ui page (route data `tab`): no banner, no tab bar. */
@@ -95,43 +102,54 @@ export class SiemConsole implements OnInit, OnDestroy {
     this.loadAlerts();
   }
 
+  /** Also the alerts an exception hides. */
+  withHidden = signal(false);
+  toggleHidden() {
+    this.withHidden.update((on) => !on);
+    this.loadAlerts();
+  }
+
+  setSeverity(severity: string) {
+    this.selectedSeverity.set(severity);
+    this.loadAlerts();
+  }
+
+  private alertSearchTimer?: ReturnType<typeof setTimeout>;
+  /** The search runs on the server, over every stored alert (not only the newest loaded). */
+  searchAlerts(q: string) {
+    this.searchQuery.set(q);
+    this.alertsLoading.set(true);
+    clearTimeout(this.alertSearchTimer);
+    this.alertSearchTimer = setTimeout(() => this.loadAlerts(), 400);
+  }
+
+  /** The levels listed: the severity's, from the lowest level shown. */
+  private levels = computed(() => {
+    const [min, max] = ({ critical: [12, 255], high: [8, 11], medium: [4, 7], low: [0, 3] } as Record<string, number[]>)[this.selectedSeverity()] ?? [0, 255];
+    return { min: Math.max(min, this.minLevel()), max };
+  });
+
+  alertsLoading = signal(false);
+  alertsFailed = signal(false);
+  private alertsAsked = 0;
   private loadAlerts() {
-    const level = this.minLevel();
-    this.siemService.getAlerts(100, level).subscribe({
-      // a slow answer for a level no longer chosen is dropped
-      next: (data) => { if (level === this.minLevel()) this.alerts.set(data); },
-      error: (e) => console.warn('Could not fetch alerts', e)
+    const asked = ++this.alertsAsked;
+    const { min, max } = this.levels();
+    this.alertsLoading.set(true);
+    this.siemService.getAlerts(ALERTS_LISTED, min, max, this.searchQuery().trim(), this.withHidden()).subscribe({
+      // a slow answer to an earlier choice or search is dropped
+      next: (data) => { if (asked === this.alertsAsked) { this.alerts.set(data); this.alertsLoading.set(false); this.alertsFailed.set(false); } },
+      error: (e) => { console.warn('Could not fetch alerts', e); if (asked === this.alertsAsked) { this.alertsLoading.set(false); this.alertsFailed.set(true); } },
     });
   }
 
-  // Computed filtered alerts
+  /** Live alerts come at every level: only the chosen ones are listed. */
   filteredAlerts = computed(() => {
-    const list = this.alerts();
-    const query = this.searchQuery().toLowerCase().trim();
-    const severity = this.selectedSeverity();
-    const minLevel = this.minLevel();
-
-    return list.filter(alert => {
-      // live alerts arrive at every level: only the chosen ones are listed
-      if (alert.rule.level < minLevel) return false;
-      // Filter by severity
-      if (severity === 'critical' && alert.rule.level < 12) return false;
-      if (severity === 'high' && (alert.rule.level < 8 || alert.rule.level >= 12)) return false;
-      if (severity === 'medium' && (alert.rule.level < 4 || alert.rule.level >= 8)) return false;
-      if (severity === 'low' && alert.rule.level >= 4) return false;
-
-      // Filter by text
-      if (!query) return true;
-      return (
-        alert.rule.description.toLowerCase().includes(query) ||
-        alert.rule.id.toString().includes(query) ||
-        alert.agent.name.toLowerCase().includes(query) ||
-        alert.agent.ip.includes(query) ||
-        alert.full_log.toLowerCase().includes(query) ||
-        (alert.rule.mitre?.technique.toLowerCase().includes(query) ?? false)
-      );
-    });
+    const { min, max } = this.levels();
+    return this.alerts().filter((a) => a.rule.level >= min && a.rule.level <= max);
   });
+  readonly listed = ALERTS_LISTED;
+  readonly byId = (_: number, x: { id: string }) => x.id;
 
   // --- Platform computed properties ---
 
@@ -155,40 +173,45 @@ export class SiemConsole implements OnInit, OnDestroy {
     });
   });
 
+  private started = false;
   ngOnInit() {
     const tab = this.pageTab();
     if (tab) {
       this.embedded.set(true);
       this.switchTab(tab);
     }
-    this.fetchData();
+    this.started = true;
+    this.loadTab(this.activeTab());
 
-    // Subscribe to real-time WebSocket connection status
+    // Live alerts missed while the connection was down are read when it is back
+    let was = false, dropped = false;
     this.subs.add(
       this.siemService.getConnectionStatus().subscribe(connected => {
         this.isConnected.set(connected);
+        if (connected && dropped) this.loadAlerts();
+        dropped = !connected && (was || dropped);
+        was = connected;
       })
     );
 
     // Subscribe to live incoming alerts via WebSocket
     this.subs.add(
       this.siemService.getAlertStream().subscribe(alert => {
+        // a search's list is the server's answer, read again every minute
+        if (this.searchQuery().trim()) return;
         // Prepend new alert; the newest 500 only, so a tab left open does not grow without end
-        this.alerts.update(prev => [alert, ...prev].slice(0, 500));
-
-        // Refresh stats
-        this.refreshStats();
+        this.alerts.update(prev => [alert, ...prev.filter(a => a.id !== alert.id)].slice(0, 500));
       })
     );
 
-    // Periodic refresh
-    const intervalId = setInterval(() => {
-      this.fetchData();
-      if (this.autoRefreshTelemetry()) {
-        this.loadRawEvents();
-      }
-    }, 4000);
-    this.subs.add({ unsubscribe: () => clearInterval(intervalId) });
+    const every = (ms: number, run: () => void) => {
+      const id = setInterval(run, ms);
+      this.subs.add({ unsubscribe: () => clearInterval(id) });
+    };
+    // new alerts come live: this only catches what the live connection missed
+    every(60_000, () => { if (this.activeTab() !== 'rules' && this.activeTab() !== 'telemetry') this.loadTab(this.activeTab()); });
+    every(10_000, () => { if (this.showsStats()) this.refreshStats(); });
+    every(4_000, () => { if (this.activeTab() === 'telemetry' && this.autoRefreshTelemetry()) this.loadRawEvents(); });
   }
 
   /** The tenant's PDF security report of the last 7 days. */
@@ -198,25 +221,31 @@ export class SiemConsole implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    clearTimeout(this.alertSearchTimer);
+    clearTimeout(this.searchTimer);
     this.subs.unsubscribe();
   }
 
-  fetchData() {
-    this.refreshStats();
+  /** The figures are on the dashboard, and on the tab bar of the whole console. */
+  private showsStats = () => this.activeTab() === 'dashboard' || !this.embedded();
 
-    this.loadAlerts();
-
-    this.siemService.getAgents().subscribe({
-      next: (data) => this.agents.set(data),
-      error: (e) => console.warn('Could not fetch agents', e)
-    });
-
-    this.siemService.getRules().subscribe({
-      next: (data) => this.rules.set(data),
-      error: (e) => console.warn('Could not fetch rules', e)
-    });
-
-    this.loadRawEvents();
+  /** What the open tab shows, and nothing of the others. */
+  private loadTab(tab: ActiveTab) {
+    if (this.showsStats()) this.refreshStats();
+    if (tab === 'telemetry') this.loadRawEvents();
+    if (tab === 'rules') {
+      this.siemService.getRules().subscribe({
+        next: (data) => this.rules.set(data),
+        error: (e) => console.warn('Could not fetch rules', e)
+      });
+    }
+    if (tab === 'dashboard' || tab === 'alerts') {
+      this.loadAlerts();
+      this.siemService.getAgents().subscribe({
+        next: (data) => this.agents.set(data),
+        error: (e) => console.warn('Could not fetch agents', e)
+      });
+    }
   }
 
   private searchTimer?: ReturnType<typeof setTimeout>;
@@ -277,11 +306,26 @@ export class SiemConsole implements OnInit, OnDestroy {
       return;
     }
     this.activeTab.set(tab);
+    if (this.started) this.loadTab(tab);
   }
 
+  /** The open alert: the list has its short form, the whole one is read when it is opened. */
+  detailsState = signal<'idle' | 'loading' | 'error'>('idle');
+  private details: Observable<Alert> = of();
   openAlertDetails(alert: Alert) {
     this.selectedAlert.set(alert);
+    // another alert's analysis is not this one's
+    this.currentAiAnalysis.set(null);
+    this.aiAnalysisError.set(null);
+    this.isAnalyzingAi.set(false);
     this.loadProcessTree(alert);
+    this.details = alert.partial ? this.siemService.getAlert(alert).pipe(timeout(DETAILS_WAIT_MS), shareReplay(1)) : of(alert);
+    this.detailsState.set(alert.partial ? 'loading' : 'idle');
+    const open = () => this.selectedAlert()?.id === alert.id;
+    this.details.subscribe({
+      next: (full) => { if (open()) { this.selectedAlert.set(full); this.detailsState.set('idle'); } },
+      error: () => { if (open()) this.detailsState.set('error'); },
+    });
   }
 
   closeAlertDetails() {
@@ -311,7 +355,7 @@ export class SiemConsole implements OnInit, OnDestroy {
     const guid = this.alertProcessGuid(alert);
     if (!guid) { this.processTreeState.set('idle'); return; }
     this.processTreeState.set('loading');
-    this.siemService.getProcessTree(alert.agent.id, guid, new Date(alert.timestamp).getTime() || Date.now()).subscribe({
+    this.siemService.getProcessTree(alert.agent.id, guid, new Date(alert.timestamp).getTime() || Date.now()).pipe(timeout(DETAILS_WAIT_MS)).subscribe({
       next: r => {
         if (this.selectedAlert()?.id !== alert.id) return;
         // start not found anywhere: the alert's own event still names the process
@@ -329,6 +373,46 @@ export class SiemConsole implements OnInit, OnDestroy {
 
   /** The endpoint of the open alert, from the agent list: whether it is online, its system. */
   alertAgent = computed(() => this.agents().find(a => a.id === this.selectedAlert()?.agent.id) ?? null);
+
+  /** Why no action can be sent to the open alert's computer, '' when one can: the EDR agent does them. */
+  noResponse = computed(() => {
+    const a = this.selectedAlert();
+    if (a?.agent.id.startsWith('fwd-')) return `The logs of ${a.agent.name} come through a collector. No ProVigil agent runs on it, so nothing can be stopped, quarantined or blocked from here: do it on the computer itself.`;
+    return this.auth.canOpen('/analyst/active-response') ? '' : 'Actions on a computer need the EDR licence and the Active Response permission.';
+  });
+
+  /** The full case page; `propose` opens one of its dialogs filled in. */
+  openCase(c: CaseLink) {
+    this.router.navigate(['/cases', c.id], { state: { propose: c.propose } });
+  }
+
+  /** Hides the same alerts from now on (the Suppressions page stops it); the case opens once that is saved. */
+  addException(x: { alert: Alert; field?: { path: string; contains: string }; reason: string; then?: CaseLink }) {
+    const { rule, agent } = x.alert;
+    const failed = (why: string) => this.activeResponseStatus.set(`The exception was not saved: ${why}`);
+    this.activeResponseStatus.set('Saving the exception…');
+    this.reports.createSiemSuppression({
+      rule_id: rule.id, agent_id: agent.id, duration_hours: 168, reason: x.reason,
+      field_path: x.field?.path, field_contains: x.field?.contains, permanent: x.field ? true : undefined,
+    }).subscribe({
+      next: (r: any) => {
+        if (r?.error) { failed(r.error); return; }
+        this.activeResponseStatus.set(`✓ Rule ${rule.id} will not be shown again for this on ${agent.name}`);
+        setTimeout(() => this.activeResponseStatus.set(null), 6000);
+        this.loadAlerts();
+        if (x.then) this.openCase(x.then);
+      },
+      error: () => failed('the server did not answer, or you may not add exceptions'),
+    });
+  }
+
+  saveCaseNote(n: { id: string; text: string }) {
+    const say = (text: string) => { this.activeResponseStatus.set(text); setTimeout(() => this.activeResponseStatus.set(null), 5000); };
+    this.api.addSoarCaseComment(n.id, n.text).subscribe({
+      next: (r: any) => say(r?.status === 'error' ? `The note was not saved: ${r.message || 'refused'}` : '✓ Saved to the case notes'),
+      error: () => say('The note was not saved: the case could not be reached, or you may not change cases'),
+    });
+  }
 
   processName(path: string): string {
     return (path || '').split('\\').pop() || path || '(unknown)';
@@ -408,28 +492,29 @@ export class SiemConsole implements OnInit, OnDestroy {
   }
 
   triggerAiAnalyzeForAlert(alert: Alert, customPrompt?: string) {
-    this.selectedAlert.set(alert);
+    if (this.selectedAlert()?.id !== alert.id || this.detailsState() === 'error') this.openAlertDetails(alert);
     this.currentAiAnalysis.set(null);
     this.aiAnalysisError.set(null);
     this.isAnalyzingAi.set(true);
 
-    const req: AiAnalysisRequest = {
-      alert_id: alert.id,
+    // the analysis reads the whole log, not the list's start of it
+    this.details.pipe(switchMap((full) => this.siemService.analyzeEvent({
+      alert_id: full.id,
       model: this.selectedAiModel(),
       source: 'AlertEngine',
-      message: alert.full_log,
-      location: alert.location,
-      agent_id: alert.agent.name,
+      message: full.full_log,
+      location: full.location,
+      agent_id: full.agent.name,
       custom_prompt: customPrompt
-    };
-
-    this.siemService.analyzeEvent(req).subscribe({
+    }))).subscribe({
       next: (res) => {
+        if (this.selectedAlert()?.id !== alert.id) return;
         this.currentAiAnalysis.set(res);
         this.isAnalyzingAi.set(false);
       },
       error: (err) => {
         console.error('AI Analysis failed', err);
+        if (this.selectedAlert()?.id !== alert.id) return;
         this.aiAnalysisError.set(err?.error?.message || err?.message || 'Groq AI analysis request failed');
         this.isAnalyzingAi.set(false);
       }
@@ -438,7 +523,7 @@ export class SiemConsole implements OnInit, OnDestroy {
 
   /** A host on the globe: its page in the Agent Fleet (EDR), else the collectors. */
   onGlobeInspect(agentId: string) {
-    if (this.auth.hasPermission('siem-agents') && this.auth.licensedFor('siem-agents')) this.router.navigate(['/analyst/agents'], { queryParams: { agent: agentId } });
+    if (this.auth.canOpen('/analyst/agents')) this.router.navigate(['/analyst/agents'], { queryParams: { agent: agentId } });
     else this.router.navigate(['/analyst/siem-collectors']);
   }
 

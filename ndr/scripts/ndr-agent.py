@@ -887,6 +887,35 @@ def _get_our_mac(iface: str) -> str:
         pass
     return ""
 
+def _arp_refusal(target_ip: str, gateway_ip: str, iface: str) -> str:
+    """Why this sensor cannot isolate target_ip, or "" when it can. Checked before anything is
+    started: an isolation that is reported must be one that works."""
+    try:
+        if ipaddress.ip_address(target_ip).version != 4:
+            return "only IPv4 devices can be isolated"
+    except ValueError:
+        return f"{target_ip} is not an IP address"
+    if target_ip == gateway_ip:
+        return f"{target_ip} is the network's gateway: isolating it would cut everyone off"
+    own = subprocess.run(["hostname", "-I"], capture_output=True, text=True).stdout.split()
+    if target_ip in own:
+        return f"{target_ip} is this sensor itself"
+    # fills the neighbour table; a device that does not answer ping still answers ARP
+    subprocess.run(["ping", "-c", "1", "-W", "1", target_ip], capture_output=True)
+    if _get_mac_from_neigh(target_ip) == "ff:ff:ff:ff:ff:ff":
+        return f"{target_ip} is not on this sensor's network, or is switched off"
+    try:
+        from scapy.all import ARP, Ether, sendp, conf as scapy_conf
+        scapy_conf.verb = 0
+        # a harmless request: shows that this sensor may send raw packets
+        sendp(Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=target_ip), iface=iface, verbose=False)
+    except ImportError:
+        return "scapy is not installed on the sensor (pip install scapy)"
+    except Exception as e:
+        return f"the sensor may not send ARP packets: {e}"
+    return ""
+
+
 def _arp_poison_loop(target_ip: str, gateway_ip: str, iface: str, stop_event: threading.Event):
     """Send unicast ARP spoofs via sudo python3 — works without CAP_NET_RAW on the agent process."""
     # Resolve MACs from kernel neighbour table — no CAP_NET_RAW needed for reads
@@ -930,7 +959,10 @@ def isolate_device(target_ip: str, gateway_ip: str = "") -> dict:
 
     with _isolation_lock:
         if target_ip in _isolated_devices:
-            return {"status": "already_isolated", "ip": target_ip}
+            return {"status": "already_isolated", "ip": target_ip, "gateway_ip": _isolated_devices[target_ip]["gateway_ip"]}
+        why = _arp_refusal(target_ip, gateway_ip, iface)
+        if why:
+            return {"status": "error", "message": why}
 
         stop_event = threading.Event()
         t = threading.Thread(
@@ -947,8 +979,18 @@ def isolate_device(target_ip: str, gateway_ip: str = "") -> dict:
         }
 
     # Drop all forwarded traffic from/to this device
-    subprocess.run(["sudo", "iptables", "-I", "FORWARD", "-s", target_ip, "-j", "DROP"], capture_output=True)
-    subprocess.run(["sudo", "iptables", "-I", "FORWARD", "-d", target_ip, "-j", "DROP"], capture_output=True)
+    dropped = [
+        subprocess.run(["sudo", "iptables", "-I", "FORWARD", way, target_ip, "-j", "DROP"], capture_output=True).returncode == 0
+        for way in ("-s", "-d")
+    ]
+    # a sensor that forwards packets would pass the device's traffic on: then the rules are needed
+    try:
+        forwards = open("/proc/sys/net/ipv4/ip_forward").read().strip() == "1"
+    except OSError:
+        forwards = False
+    if forwards and not all(dropped):
+        unisolate_device(target_ip)
+        return {"status": "error", "message": "the sensor could not add its firewall rules, so the device would stay connected"}
 
     started_iso = datetime.datetime.utcnow().isoformat() + "Z"
     print(f"[NDR-ISOLATE] Isolated {target_ip} via ARP spoofing on {iface}, gateway {gateway_ip}")

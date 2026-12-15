@@ -1,4 +1,5 @@
 import { Component, OnInit, signal, computed, inject, HostListener } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -23,7 +24,7 @@ type AgentDetailTab = 'specs' | 'network_ports' | 'users_services' | 'sca' | 'fi
 @Component({
   selector: 'app-agents',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, AgentDeploy, DeployAgreement],
+  imports: [NeedsLevel, CommonModule, FormsModule, RouterLink, LucideAngularModule, AgentDeploy, DeployAgreement],
   templateUrl: './agents.html',
   styleUrl: './agents.css',
 })

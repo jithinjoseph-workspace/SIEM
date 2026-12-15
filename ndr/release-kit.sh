@@ -81,6 +81,8 @@ sign() {
 }
 
 D="dist/$V"; S="$D/stage"; rm -rf "$D"; mkdir -p "$S/datalake" "$S/ainode" "$S/rust/ndr-engine"
+# a new client's database is made from this file split at every ";": one in a comment loses a table
+! grep -nE -- '--.*;' config/clickhouse/init.sql || die "config/clickhouse/init.sql: no ; inside a comment"
 log "kit $V"
 cp docker-compose.yml install-customer.sh start.sh stop.sh status.sh "$S/"
 printf '%s\n' "$V" > "$S/VERSION"

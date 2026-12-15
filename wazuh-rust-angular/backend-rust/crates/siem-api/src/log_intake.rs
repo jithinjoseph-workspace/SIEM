@@ -7,7 +7,7 @@
 //!
 //! Every request carries an ingest key (`Authorization: Bearer <key>`; Beats may send
 //! `ApiKey base64(id:key)`). A tenant admin creates one per source (only its SHA-256 is kept, in
-//! ndr.siem_ingest_keys), and the key's client must have the SIEM module.
+//! ndr.siem_ingest_keys), and the key's client must have the SIEM or UEBA module.
 //! Windows events become the manager's event format (`data.win.system` / `data.win.eventdata`)
 //! and go through the same analysis as the agents' events (Sigma, endpoint policies, alerts,
 //! cases); other lines go through the syslog path (rules, the client's parsers, storage).
@@ -85,18 +85,12 @@ async fn source_of(state: &AppState, key: &str) -> Option<Source> {
     src
 }
 
-/// The client may send logs: the SIEM or the NDR module in its licence (or its settings). NDR
-/// clients send domain controller and Microsoft 365 logs agentless for UEBA.
+/// The client may send logs: SIEM, or UEBA (domain controller and Microsoft 365 sign-ins).
 pub(crate) fn takes_logs(state: &AppState, tenant: &str) -> bool {
-    use provigil_common::modules::{client_has, NDR, SIEM};
-    let t = crate::tenancy::normalize_tenant(tenant);
-    let features = crate::licence::features_for(&t).or_else(|| {
-        state.tenants.read().unwrap().iter().find(|r| crate::tenancy::normalize_tenant(&r.id) == t).map(|r| r.features.clone())
-    });
-    features.is_none_or(|f| client_has(&f, SIEM) || client_has(&f, NDR))
+    crate::tenancy::LOG_MODULES.split('|').any(|m| crate::licence::client_has(state, tenant, m))
 }
 
-/// The source of a request, or the refusal (401 without a valid key, 403 without SIEM or NDR).
+/// The source of a request, or the refusal (401 without a valid key, 403 without SIEM or UEBA).
 async fn authorise(state: &AppState, headers: &HeaderMap) -> Result<Source, Response> {
     let Some(key) = key_of(headers) else {
         return Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "an ingest key is required (Authorization: Bearer <key>)" }))).into_response());
@@ -105,7 +99,7 @@ async fn authorise(state: &AppState, headers: &HeaderMap) -> Result<Source, Resp
         return Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "invalid or revoked ingest key" }))).into_response());
     };
     if !takes_logs(state, &src.tenant) {
-        return Err((StatusCode::FORBIDDEN, provigil_common::modules::refusal(crate::tenancy::NDR_OR_SIEM)).into_response());
+        return Err((StatusCode::FORBIDDEN, provigil_common::modules::refusal(crate::tenancy::LOG_MODULES)).into_response());
     }
     Ok(src)
 }

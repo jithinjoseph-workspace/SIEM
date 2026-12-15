@@ -15,7 +15,7 @@
   <nav class="nav-list">
     <ng-container *ngFor="let group of navGroups; trackBy: trackGroup">
 
-      <!-- Module heading (NDR, SIEM) above the module's first group -->
+      <!-- Product heading (NDR, SIEM, EDR, SOAR, ...) above the module's first group -->
       <div class="nav-product" *ngIf="group.product">{{ group.product }}</div>
 
       <!-- Collapsible section header -->
@@ -30,7 +30,6 @@
       <div class="nav-group-body" *ngIf="!group.collapsed">
         <a *ngFor="let item of group.items; let i = index; trackBy: trackItem"
            [routerLink]="item.route"
-           [queryParams]="item.queryParams || null"
            [class.active]="isActive(item)"
            class="nav-link"
            [attr.title]="item.label"

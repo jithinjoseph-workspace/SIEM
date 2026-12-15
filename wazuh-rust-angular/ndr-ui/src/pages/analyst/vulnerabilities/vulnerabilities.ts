@@ -1,4 +1,5 @@
 import { Component, OnInit, OnDestroy, signal, computed, inject } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -35,7 +36,7 @@ const COLUMNS_KEY = 'provigil.vulnReport.columns';
 @Component({
   selector: 'app-vulnerabilities',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './vulnerabilities.html',
   styleUrl: './vulnerabilities.css',
 })

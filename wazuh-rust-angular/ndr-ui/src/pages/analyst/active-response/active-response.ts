@@ -1,4 +1,5 @@
 import { Component, OnInit, signal, inject } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -11,7 +12,7 @@ import { ActiveResponseRecord, Agent } from '../../../services/siem/siem.models'
 @Component({
   selector: 'app-active-response',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './active-response.html',
   styleUrl: './active-response.css',
 })

@@ -23,6 +23,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::Engine;
+use provigil_common::modules::THREAT_INTEL;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -264,7 +265,7 @@ pub fn spawn(state: AppState) {
         loop {
             tokio::time::sleep(Duration::from_secs(3600)).await;
             for t in crate::predictions::tenant_ids(&state) {
-                if load(&state, &t).await.feeds.iter().any(|f| f.enabled) {
+                if crate::licence::client_has(&state, &t, THREAT_INTEL) && load(&state, &t).await.feeds.iter().any(|f| f.enabled) {
                     if let Err(e) = poll_tenant(&state, &t).await {
                         tracing::warn!("TAXII poll for {t}: {e}");
                     }
@@ -449,6 +450,9 @@ async fn share_auth(state: &AppState, headers: &HeaderMap) -> Result<String, Res
     if !known {
         return Err(denied());
     }
+    if !crate::licence::client_has(state, &tenant, THREAT_INTEL) {
+        return Err(taxii_err(StatusCode::FORBIDDEN, "Threat Intelligence is not part of this organisation's licence"));
+    }
     let s = load(state, &tenant).await;
     if !s.share || s.share_hash.is_empty() || sha_hex(&pass) != s.share_hash {
         return Err(denied());
@@ -576,6 +580,23 @@ mod tests {
         assert!(v.contains(&"45.155.205.233".to_string()));
         assert!(v.contains(&"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string()));
         assert!(!v.iter().any(|x| x == "10.0.0.5" || x == "loader.exe" || x.ends_with("microsoft.com")), "{v:?}");
+    }
+
+    /// A crafted PDF (objects nested 100,000 deep) is an error or an empty report, not a crash of
+    /// the whole server (lopdf before 0.42).
+    #[test]
+    fn deeply_nested_pdf() {
+        let mut p = String::from("%PDF-1.4\n");
+        let mut at = vec![];
+        for o in ["<</Type/Catalog/Pages 2 0 R>>".to_string(), "<</Type/Pages/Kids[]/Count 0>>".into(), format!("{}{}", "[".repeat(100_000), "]".repeat(100_000))] {
+            at.push(p.len());
+            p += &format!("{} 0 obj\n{o}\nendobj\n", at.len());
+        }
+        let xref = p.len();
+        p += "xref\n0 4\n0000000000 65535 f \n";
+        at.iter().for_each(|a| p += &format!("{a:010} 00000 n \n"));
+        p += &format!("trailer\n<</Size 4/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n");
+        assert!(file_values("r.pdf", p.as_bytes()).unwrap_or_default().is_empty());
     }
 
     #[test]

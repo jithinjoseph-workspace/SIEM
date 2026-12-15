@@ -175,7 +175,7 @@
           </div>
         </div>
 
-        <button class="save-action" (click)="saveSettings()" [disabled]="saving">
+        <button *ngIf="isAdmin" class="save-action" (click)="saveSettings()" [disabled]="saving">
           <lucide-icon [name]="saving ? LoadingIcon : SaveIcon" class="w-4 h-4" [class.spin]="saving"></lucide-icon>
           {{ saving ? 'Saving...' : 'Save Settings' }}
         </button>

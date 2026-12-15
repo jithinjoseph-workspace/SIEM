@@ -314,6 +314,13 @@ pub async fn manual(State(state): State<AppState>, Extension(ctx): Extension<Aut
     }
     let user = b.user.trim().to_string();
     let action = format!("{}_{}_user", b.provider, b.action);
+    // enabling an account again always works, as lifting a block does
+    if b.action != "enable" {
+        let tool = if b.provider == "ad" { "ad_disable_user" } else { "entra_disable_user" };
+        if let Some(lacks) = provigil_common::soar::needs::action(tool, &crate::licence::modules_of(&state, &tenant)) {
+            return reply(StatusCode::FORBIDDEN, provigil_common::soar::needs::refusal("This action", &lacks));
+        }
+    }
     if let Err(m) = crate::decisions::gate_action(&state, &tenant, &ctx.username, &action, &user, false, json!({ "manual": true, "user": user, "agent_id": b.agent_id })).await {
         return reply(StatusCode::FORBIDDEN, m.1);
     }

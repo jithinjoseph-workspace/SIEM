@@ -12,7 +12,7 @@
     </div>
     <div class="hp-header-right">
       @if (canManage()) {
-        <button class="btn-add" (click)="toggleForm()">
+        <button class="btn-add" needsLevel="full" (click)="toggleForm()">
           <lucide-icon [name]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon>
           Add Honeypot
         </button>
@@ -53,7 +53,7 @@
         <button class="btn-save" (click)="submit()" [disabled]="submitting">
           {{ submitting ? 'Saving...' : 'Save Honeypot' }}
         </button>
-        <button class="btn-cancel" (click)="toggleForm()">Cancel</button>
+        <button class="btn-cancel" needsLevel="full" (click)="toggleForm()">Cancel</button>
       </div>
     </div>
   }
@@ -84,7 +84,7 @@
               <td class="hp-date">{{ hp.created_at | date:'dd MMM yyyy, HH:mm' }}</td>
               @if (canManage()) {
                 <td class="hp-actions">
-                  <button class="btn-delete" (click)="remove(hp)" title="Remove honeypot">
+                  <button class="btn-delete" needsLevel="full" (click)="remove(hp)" title="Remove honeypot">
                     <lucide-icon [name]="TrashIcon" class="w-3.5 h-3.5"></lucide-icon>
                     Remove
                   </button>

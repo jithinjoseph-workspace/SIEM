@@ -24,8 +24,9 @@ const BEFORE_MS: u64 = 24 * 3600 * 1000;
 const AFTER_MS: u64 = 3600 * 1000;
 /// How much further back the alert's own process start is looked for (one process only).
 const OLDER_START_MS: u64 = 6 * 24 * 3600 * 1000;
-/// Bounds of one tree, so a busy host cannot make it slow or big.
-const MAX_STARTS: u64 = 50_000;
+/// Bounds of one tree, so a busy host cannot make it slow or big. The newest links are kept: they
+/// hold the alert's process (a developer's PC starts 90,000 processes a day).
+const MAX_LINKS: u64 = 1_000_000;
 const MAX_ANCESTORS: usize = 32;
 const MAX_DESCENDANTS: usize = 300;
 const MAX_ACTIVITY: u64 = 5_000;
@@ -163,6 +164,42 @@ pub fn assemble(focal: &str, starts: &[Start], ends: &HashMap<String, u64>) -> V
     out
 }
 
+/// Who started whom: time, process, parent.
+type Link = (u64, String, String);
+
+/// The processes of one tree out of all the agent started: the alert's, its ancestors and what it
+/// started, level by level.
+fn family(focal: &str, links: &[Link]) -> Vec<String> {
+    let parent: HashMap<&str, &str> = links.iter().map(|(_, g, p)| (g.as_str(), p.as_str())).collect();
+    let mut children: HashMap<&str, Vec<(u64, &str)>> = HashMap::new();
+    for (ts, g, p) in links {
+        children.entry(p.as_str()).or_default().push((*ts, g.as_str()));
+    }
+    let mut seen: HashSet<&str> = HashSet::from([focal]);
+    let mut out: Vec<String> = vec![focal.to_string()];
+    let mut cur = focal;
+    while let Some(p) = parent.get(cur).copied().filter(|p| out.len() <= MAX_ANCESTORS && seen.insert(*p)) {
+        out.push(p.to_string());
+        cur = p;
+    }
+    let most = out.len() + MAX_DESCENDANTS;
+    let mut next = std::collections::VecDeque::from([focal]);
+    while let Some(g) = next.pop_front() {
+        let mut c = children.remove(g).unwrap_or_default();
+        c.sort_unstable();
+        for (_, c) in c {
+            if out.len() == most {
+                return out;
+            }
+            if seen.insert(c) {
+                out.push(c.to_string());
+                next.push_back(c);
+            }
+        }
+    }
+    out
+}
+
 /// Adds each process's activity: counts per kind and the first samples.
 pub fn attach_activity(nodes: &mut [Value], activity: &[Activity]) {
     let mut per: HashMap<&str, Vec<&Activity>> = HashMap::new();
@@ -210,13 +247,20 @@ pub async fn get(State(state): State<AppState>, Extension(ctx): Extension<AuthCt
     let at = q.at.unwrap_or(now).min(now);
     let (from, to) = (at.saturating_sub(BEFORE_MS), at + AFTER_MS);
     let client = state.db.tenant_client(&ctx.scope());
-    let starts_sql = format!("SELECT {} FROM ({SYSMON}) WHERE event_id IN ('1', '5') ORDER BY ts LIMIT ?", start_columns());
-    let rows = match client.query(&starts_sql).bind(from).bind(to).bind(&agent_id).bind(MAX_STARTS).fetch_all::<Start>().await {
+    let unreadable = |e: clickhouse::error::Error| {
+        tracing::warn!("process tree of agent {agent_id}: {e}");
+        err(StatusCode::SERVICE_UNAVAILABLE, "The agent's events cannot be read right now")
+    };
+    // first only who started whom, then the whole start and end of this tree's processes
+    let links_sql = format!("SELECT timestamp AS ts, {} AS guid, {} AS parent_guid FROM ({SYSMON}) WHERE {EVENT_ID} = '1' ORDER BY ts DESC LIMIT ?", ed("processGuid"), ed("parentProcessGuid"));
+    let links = match client.query(&links_sql).bind(from).bind(to).bind(&agent_id).bind(MAX_LINKS).fetch_all::<Link>().await {
         Ok(r) => r,
-        Err(e) => {
-            tracing::warn!("process tree of agent {agent_id}: {e}");
-            return err(StatusCode::SERVICE_UNAVAILABLE, "The agent's events cannot be read right now");
-        }
+        Err(e) => return unreadable(e),
+    };
+    let starts_sql = format!("SELECT {} FROM ({SYSMON}) WHERE event_id IN ('1', '5') AND has(?, guid) ORDER BY ts", start_columns());
+    let rows = match client.query(&starts_sql).bind(from).bind(to).bind(&agent_id).bind(family(&guid, &links)).fetch_all::<Start>().await {
+        Ok(r) => r,
+        Err(e) => return unreadable(e),
     };
     let (mut starts, ends): (Vec<Start>, Vec<Start>) = rows.into_iter().partition(|r| r.event_id == "1");
     let ends: HashMap<String, u64> = ends.into_iter().map(|e| (e.guid, e.ts)).collect();
@@ -269,7 +313,7 @@ pub async fn get(State(state): State<AppState>, Extension(ctx): Extension<AuthCt
     let mut alerts: Vec<siem_core::Alert> = rows.into_iter().map(|r| crate::tenancy::tag_alert(r.to_alert(), &ctx.scope())).collect();
     crate::incidents::attach(&state, &ctx.scope(), &mut alerts).await;
     let found = nodes.iter().any(|n| n["role"] == "focal" && n["known"] == true);
-    Json(json!({ "agent_id": agent_id, "guid": guid, "from": from, "to": to, "found": found, "processes": starts.len(), "nodes": nodes, "alerts": alerts })).into_response()
+    Json(json!({ "agent_id": agent_id, "guid": guid, "from": from, "to": to, "found": found, "processes": links.len(), "nodes": nodes, "alerts": alerts })).into_response()
 }
 
 #[cfg(test)]
@@ -309,6 +353,17 @@ mod tests {
         assert_eq!(assemble("l1", &starts, &HashMap::new()).len(), 2, "loop: l2 and l1 once each");
         let unknown = assemble("zz", &starts, &HashMap::new());
         assert_eq!((unknown.len(), unknown[0]["known"].as_bool()), (1, Some(false)));
+    }
+
+    #[test]
+    fn a_tree_is_found_among_any_number_of_other_processes() {
+        let l = |ts: u64, g: &str, p: &str| (ts, g.to_string(), p.to_string());
+        let mut links: Vec<Link> = (0..100_000).map(|i| l(i, &format!("git{i}"), "ide")).collect();
+        links.extend([l(100_001, "bash", "claude"), l(100_002, "head", "bash"), l(100_003, "curl", "bash"), l(100_004, "sub", "head"), l(5, "claude", "ide"), l(6, "l1", "l2"), l(7, "l2", "l1")]);
+        assert_eq!(family("bash", &links), ["bash", "claude", "ide", "head", "curl", "sub"]);
+        assert_eq!(family("l1", &links), ["l1", "l2"], "a loop in bad data");
+        assert_eq!(family("ide", &links).len(), 1 + MAX_DESCENDANTS);
+        assert_eq!(family("unknown", &links), ["unknown"]);
     }
 
     #[test]

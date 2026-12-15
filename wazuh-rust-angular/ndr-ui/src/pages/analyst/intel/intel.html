@@ -9,7 +9,7 @@
       </div>
       <h1 class="intel-title">Threat intelligence</h1>
       <p class="intel-subtitle">
-        abuse.ch — Feodo Tracker · MalwareBazaar · URLhaus
+        Public threat feeds, shared with the SIEM
         <span *ngIf="lastRefresh" class="intel-refresh-time">· Updated {{ lastRefresh }}</span>
       </p>
     </div>
@@ -20,6 +20,17 @@
       </button>
     </div>
   </div>
+
+  <!-- ── FEEDS: last update and errors ─────────────────────────────────────── -->
+  <details *ngIf="feedSync.length" class="mb-4 bg-slate-900/60 rounded-xl border border-slate-800 p-4 text-sm" open>
+    <summary class="font-semibold text-white cursor-pointer">Feeds</summary>
+    <div *ngFor="let f of feedSync" class="border-t border-slate-800/60 py-1.5 mt-1">
+      <div class="flex justify-between gap-3">
+        <span class="font-mono text-slate-300">{{ f.source }}</span><span class="text-slate-400 text-right">{{ feedTypes(f.source) }}</span>
+      </div>
+      <app-sync-status [sync]="f"></app-sync-status>
+    </div>
+  </details>
 
   <!-- ── 5 STAT CARDS ──────────────────────────────────────────────────────── -->
   <div class="intel-stats-bar">
@@ -261,7 +272,7 @@
         <input type="text" [(ngModel)]="addIocAttackerGroup" (keyup.enter)="addManualIoc()"
           placeholder="Attacker group (optional)"
           class="ioc-group-input" />
-        <button (click)="addManualIoc()" [disabled]="addIocLoading || !addIocValue.trim()" class="btn-primary-sm">
+        <button needsLevel="full" (click)="addManualIoc()" [disabled]="addIocLoading || !addIocValue.trim()" class="btn-primary-sm">
           {{ addIocLoading ? 'Adding...' : 'Add IOC' }}
         </button>
       </div>
@@ -339,7 +350,7 @@
               <td><span class="source-badge">{{ ioc.source || 'manual' }}</span></td>
               <td class="text-dim">{{ getTimestamp(ioc.added_at) }}</td>
               <td>
-                <button class="btn-delete" (click)="deleteWatchlistIoc(ioc)" [disabled]="deletingIoc === ioc.value" title="Remove IOC">
+                <button class="btn-delete" needsLevel="full" (click)="deleteWatchlistIoc(ioc)" [disabled]="deletingIoc === ioc.value" title="Remove IOC">
                   <lucide-icon [name]="TrashIcon" class="w-3.5 h-3.5"></lucide-icon>
                 </button>
               </td>

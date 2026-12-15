@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { RouterModule } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -31,7 +32,7 @@ interface Rec {
 @Component({
   selector: 'app-siem-triage',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './siem-triage.html',
 })
 export class SiemTriage implements OnInit {

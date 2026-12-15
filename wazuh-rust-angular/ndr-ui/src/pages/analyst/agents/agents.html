@@ -364,12 +364,12 @@
                     <button type="button" class="icon-btn !text-cyan-300 !border-cyan-800/70" (click)="openAgentDetails(ag)" title="Open the agent details" aria-label="Open the agent details">
                       <lucide-angular [img]="ExternalIcon" class="w-3.5 h-3.5"></lucide-angular></button>
                     @if (!isCollected(ag)) {
-                    <button type="button" class="icon-btn" (click)="quickAction(ag, 'restart_agent')" title="Restart the agent" aria-label="Restart the agent">
+                    <button type="button" class="icon-btn" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="quickAction(ag, 'restart_agent')" title="Restart the agent" aria-label="Restart the agent">
                       <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5"></lucide-angular></button>
-                    <button type="button" class="icon-btn" (click)="quickAction(ag, 'fim_scan')" title="Run a FIM scan" aria-label="Run a FIM scan">
+                    <button type="button" class="icon-btn" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="quickAction(ag, 'fim_scan')" title="Run a FIM scan" aria-label="Run a FIM scan">
                       <lucide-angular [img]="ScanIcon" class="w-3.5 h-3.5"></lucide-angular></button>
                     }
-                    <button type="button" class="icon-btn danger" (click)="deactivateAgent(ag)" title="Deactivate the agent" aria-label="Deactivate the agent">
+                    <button type="button" class="icon-btn danger" needsLevel="full" (click)="deactivateAgent(ag)" title="Deactivate the agent" aria-label="Deactivate the agent">
                       <lucide-angular [img]="PowerIcon" class="w-3.5 h-3.5"></lucide-angular></button>
                   </div>
                   @if (rowFeedback()[ag.id]) { <div class="mt-1 text-[11px] text-[#D2BBFF] text-right max-w-[260px] ml-auto">{{ rowFeedback()[ag.id] }}</div> }
@@ -452,12 +452,12 @@
         <div class="mt-4 flex items-center gap-2" (click)="$event.stopPropagation()" (keydown.enter)="$event.stopPropagation()">
           <button type="button" (click)="openAgentDetails(ag)" class="flex-1 h-8 bg-cyan-950/50 hover:bg-cyan-600/30 text-cyan-300 text-xs font-semibold rounded-lg border border-cyan-800/60 transition">Inspect</button>
           @if (!isCollected(ag)) {
-          <button type="button" class="icon-btn" (click)="quickAction(ag, 'restart_agent')" title="Restart the agent" aria-label="Restart the agent">
+          <button type="button" class="icon-btn" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="quickAction(ag, 'restart_agent')" title="Restart the agent" aria-label="Restart the agent">
             <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5"></lucide-angular></button>
-          <button type="button" class="icon-btn" (click)="quickAction(ag, 'fim_scan')" title="Run a FIM scan" aria-label="Run a FIM scan">
+          <button type="button" class="icon-btn" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="quickAction(ag, 'fim_scan')" title="Run a FIM scan" aria-label="Run a FIM scan">
             <lucide-angular [img]="ScanIcon" class="w-3.5 h-3.5"></lucide-angular></button>
           }
-          <button type="button" class="icon-btn danger" (click)="deactivateAgent(ag)" title="Deactivate the agent" aria-label="Deactivate the agent">
+          <button type="button" class="icon-btn danger" needsLevel="full" (click)="deactivateAgent(ag)" title="Deactivate the agent" aria-label="Deactivate the agent">
             <lucide-angular [img]="PowerIcon" class="w-3.5 h-3.5"></lucide-angular></button>
         </div>
         @if (rowFeedback()[ag.id]) { <div class="mt-2 text-[11px] text-cyan-300 break-words">{{ rowFeedback()[ag.id] }}</div> }
@@ -489,7 +489,7 @@
         <label for="new-group" class="sr-only">New group name</label>
         <input id="new-group" class="flex-1 sm:w-48 min-w-0 bg-[#09070E] border border-[#322B42] rounded-lg px-3 py-1.5 text-xs text-[#E7DFF0] font-mono focus:outline-none focus:border-[#D2BBFF]" placeholder="new-group-name"
           [ngModel]="newGroupName()" (ngModelChange)="newGroupName.set($event)" (keyup.enter)="createGroup()" />
-        <button type="button" (click)="createGroup()" [disabled]="!newGroupName().trim()" class="px-3 py-1.5 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-[#F3EBFF] text-xs font-semibold disabled:opacity-40 whitespace-nowrap transition">Create group</button>
+        <button type="button" needsLevel="full" (click)="createGroup()" [disabled]="!newGroupName().trim()" class="px-3 py-1.5 rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] text-[#F3EBFF] text-xs font-semibold disabled:opacity-40 whitespace-nowrap transition">Create group</button>
       </div>
     </div>
     <div *ngIf="groupFeedback()" class="px-4 py-2 rounded-lg border border-[#322B42] bg-[#1C1828] text-xs text-[#D2BBFF] break-words">{{ groupFeedback() }}</div>
@@ -505,8 +505,8 @@
             <td class="px-4 py-2.5 font-mono">{{ g.agents }}</td>
             <td class="px-4 py-2.5">
               <div class="flex flex-wrap justify-end gap-2">
-                <button type="button" (click)="editGroupConf(g.name)" class="px-3 py-1 rounded-lg border border-[#27272A] bg-[#0C0C11] text-[#E7DFF0] hover:bg-[#14141D] hover:border-[#A855F7]/65 font-semibold whitespace-nowrap transition">{{ g.editable ? 'Edit agent.conf' : 'View agent.conf' }}</button>
-                <button type="button" *ngIf="g.editable && g.name !== 'default'" (click)="deleteGroup(g.name)" class="px-3 py-1 rounded-lg border border-[#6B2130] bg-[#2D1119] text-[#FFB4AB] hover:bg-[#DC2626] hover:text-white font-semibold transition">Delete</button>
+                <button type="button" needsLevel="full" (click)="editGroupConf(g.name)" class="px-3 py-1 rounded-lg border border-[#27272A] bg-[#0C0C11] text-[#E7DFF0] hover:bg-[#14141D] hover:border-[#A855F7]/65 font-semibold whitespace-nowrap transition">{{ g.editable ? 'Edit agent.conf' : 'View agent.conf' }}</button>
+                <button type="button" *ngIf="g.editable && g.name !== 'default'" needsLevel="full" (click)="deleteGroup(g.name)" class="px-3 py-1 rounded-lg border border-[#6B2130] bg-[#2D1119] text-[#FFB4AB] hover:bg-[#DC2626] hover:text-white font-semibold transition">Delete</button>
               </div>
             </td>
           </tr>
@@ -549,8 +549,8 @@
             <td class="px-4 py-2.5">{{ d.groups || '—' }}</td>
             <td class="px-4 py-2.5">
               <div class="flex flex-wrap justify-end gap-2">
-                <button type="button" (click)="reactivateAgent(d.id, d.name)" class="px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold">Reactivate</button>
-                <button type="button" (click)="deleteAgentPermanently(d.id, d.name)" class="px-3 py-1 rounded-lg border border-rose-700 text-rose-300 hover:bg-rose-950 font-semibold whitespace-nowrap">Delete permanently</button>
+                <button type="button" needsLevel="full" (click)="reactivateAgent(d.id, d.name)" class="px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold">Reactivate</button>
+                <button type="button" needsLevel="full" (click)="deleteAgentPermanently(d.id, d.name)" class="px-3 py-1 rounded-lg border border-rose-700 text-rose-300 hover:bg-rose-950 font-semibold whitespace-nowrap">Delete permanently</button>
               </div>
             </td>
           </tr>
@@ -807,7 +807,7 @@
                 <label for="fim-filter" class="sr-only">Filter by path</label>
                 <input id="fim-filter" class="flex-1 md:flex-none min-w-0 md:w-56 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-slate-100 text-xs" placeholder="Filter by path"
                   [ngModel]="fimFilter()" (ngModelChange)="fimFilter.set($event)" />
-                <button type="button" (click)="triggerAgentAction('fim_scan')" class="text-xs px-3 py-1.5 rounded-lg border border-cyan-700 text-cyan-300 hover:bg-cyan-950 whitespace-nowrap">Scan now</button>
+                <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="triggerAgentAction('fim_scan')" class="text-xs px-3 py-1.5 rounded-lg border border-cyan-700 text-cyan-300 hover:bg-cyan-950 whitespace-nowrap">Scan now</button>
                 <button type="button" (click)="loadFim(sa.id)" class="text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-800">Refresh</button>
               </div>
             </div>
@@ -859,7 +859,7 @@
               <div class="flex items-center gap-2">
                 <button
                   type="button"
-                  (click)="runRootcheck()"
+                  needsLevel="full" (click)="runRootcheck()"
                   class="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-cyan-700/80 text-cyan-300 hover:bg-cyan-950/70 hover:border-cyan-500 transition-all font-medium cursor-pointer shadow-sm">
                   <lucide-angular [img]="ScanIcon" class="w-3.5 h-3.5"></lucide-angular>
                   <span>Scan now</span>
@@ -1323,7 +1323,7 @@
                 <div class="text-xs text-slate-500">No groups.</div>
               }
             </div>
-            @if (canUpgrade) { <button type="button" (click)="saveAgentGroups()" class="px-4 py-2 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold">Save groups</button> }
+            @if (canUpgrade) { <button type="button" needsLevel="full" (click)="saveAgentGroups()" class="px-4 py-2 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold">Save groups</button> }
             @if (agentGroupFeedback()) { <div class="text-xs text-cyan-300 break-words">{{ agentGroupFeedback() }}</div> }
           </div>
         }
@@ -1367,7 +1367,7 @@
               }
               }
               <div class="flex flex-wrap items-center gap-3">
-                <button type="button" (click)="startUpgrade()" [disabled]="upgradeBusy() || sa.status !== 'active'" class="px-4 py-2 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold disabled:opacity-40">Upgrade agent</button>
+                <button type="button" needsLevel="full" (click)="startUpgrade()" [disabled]="upgradeBusy() || sa.status !== 'active'" class="px-4 py-2 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold disabled:opacity-40">Upgrade agent</button>
                 @if (sa.status !== 'active') { <span class="text-[11px] text-amber-300">The agent must be connected.</span> }
               </div>
               @if (upgradeFeedback()) { <div class="text-xs text-cyan-300 break-words">{{ upgradeFeedback() }}</div> }
@@ -1392,9 +1392,9 @@
               <h4 class="font-semibold text-white">Remote management</h4>
               <p class="text-xs text-slate-500">Sent to the agent through the manager (remoted), through the manager API.</p>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button type="button" (click)="triggerAgentAction('restart_agent')" class="p-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-cyan-800 rounded-xl text-left text-xs font-semibold text-white transition flex items-center gap-3">
+                <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="triggerAgentAction('restart_agent')" class="p-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-cyan-800 rounded-xl text-left text-xs font-semibold text-white transition flex items-center gap-3">
                   <lucide-angular [img]="RefreshIcon" class="w-4 h-4 text-cyan-400 flex-none"></lucide-angular> Restart the ProVigil agent service</button>
-                <button type="button" (click)="triggerAgentAction('fim_scan')" class="p-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-cyan-800 rounded-xl text-left text-xs font-semibold text-white transition flex items-center gap-3">
+                <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="triggerAgentAction('fim_scan')" class="p-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-cyan-800 rounded-xl text-left text-xs font-semibold text-white transition flex items-center gap-3">
                   <lucide-angular [img]="ScanIcon" class="w-4 h-4 text-cyan-400 flex-none"></lucide-angular> Run a FIM + rootcheck scan now</button>
               </div>
               <p class="text-[11px] text-slate-500">SCA and inventory scans run on the agent's schedule and when it starts: restart the agent to run them now.</p>
@@ -1418,7 +1418,7 @@
                       <option value="route-null">Null route</option>
                     </select>
                   }
-                  <button type="button" (click)="blockIpOnAgent()" [disabled]="!validIp(actionIp())" class="px-3 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">Block IP</button>
+                  <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="blockIpOnAgent()" [disabled]="!validIp(actionIp())" class="px-3 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">Block IP</button>
                 </div>
               </div>
               <p class="text-[11px] text-slate-500">The agent drops the IP (firewall-drop on Linux; on Windows a netsh firewall rule or a null route) and removes the block when the time runs out.</p>
@@ -1438,7 +1438,7 @@
                       [ngModel]="edrPid()" (ngModelChange)="edrPid.set($event)" />
                     <input aria-label="Process image (optional)" class="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 font-mono text-xs" placeholder="Image path (optional, checked before the kill)"
                       [ngModel]="edrImage()" (ngModelChange)="edrImage.set($event)" />
-                    <button type="button" (click)="killProcess()" [disabled]="!(+edrPid() > 4)" class="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold disabled:opacity-40">Kill</button>
+                    <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="killProcess()" [disabled]="!(+edrPid() > 4)" class="px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-semibold disabled:opacity-40">Kill</button>
                   </div>
                 </div>
 
@@ -1448,22 +1448,22 @@
                     <input id="edr-path" class="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 font-mono text-xs" placeholder="C:\Users\...\file.exe"
                       [ngModel]="edrPath()" (ngModelChange)="edrPath.set($event)" />
                     <div class="flex gap-2">
-                      <button type="button" (click)="edrAction('yara_scan', { path: edrPath().trim() })" [disabled]="!edrPath().trim()" title="Scan with the YARA rules (a match becomes an alert)" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">YARA scan</button>
-                      <button type="button" (click)="quarantineFile()" [disabled]="!edrPath().trim()" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold disabled:opacity-40">Quarantine</button>
+                      <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="edrAction('yara_scan', { path: edrPath().trim() })" [disabled]="!edrPath().trim()" title="Scan with the YARA rules (a match becomes an alert)" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">YARA scan</button>
+                      <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="quarantineFile()" [disabled]="!edrPath().trim()" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold disabled:opacity-40">Quarantine</button>
                     </div>
                   </div>
                   <div class="flex flex-col sm:flex-row gap-2">
                     <input aria-label="Quarantine id" class="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 font-mono text-xs" placeholder="Quarantine id (from the quarantine event)"
                       [ngModel]="edrQuarantineId()" (ngModelChange)="edrQuarantineId.set($event)" />
-                    <button type="button" (click)="restoreFile()" [disabled]="!edrQuarantineId().trim()" class="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-200 text-xs font-semibold disabled:opacity-40">Restore</button>
+                    <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="restoreFile()" [disabled]="!edrQuarantineId().trim()" class="px-4 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-200 text-xs font-semibold disabled:opacity-40">Restore</button>
                   </div>
                 </div>
 
                 <div class="space-y-1.5">
                   <div class="text-xs text-slate-400">Network isolation</div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button type="button" (click)="isolateHost()" class="p-3 bg-rose-950/40 hover:bg-rose-900/40 border border-rose-800 rounded-xl text-left text-xs font-semibold text-rose-200 transition">Isolate host (only the manager stays reachable)</button>
-                    <button type="button" (click)="edrAction('release_host', {})" class="p-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-left text-xs font-semibold text-white transition">Release isolation</button>
+                    <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="isolateHost()" class="p-3 bg-rose-950/40 hover:bg-rose-900/40 border border-rose-800 rounded-xl text-left text-xs font-semibold text-rose-200 transition">Isolate host (only the manager stays reachable)</button>
+                    <button type="button" needsLevel="work" levelOn="siem-agents|siem-active-response" (click)="edrAction('release_host', {})" class="p-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-xl text-left text-xs font-semibold text-white transition">Release isolation</button>
                   </div>
                 </div>
 
@@ -1500,16 +1500,16 @@
                     <p class="text-[11px] text-slate-500 mt-0.5">Ask the endpoint what is running and connected right now, list a folder or copy a file to the manager. Read-only: nothing on the endpoint changes. It also works on an isolated host.</p>
                   </div>
                   <div class="flex flex-wrap gap-2">
-                    <button type="button" (click)="startLiveResponse('processes')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">Running processes</button>
-                    <button type="button" (click)="startLiveResponse('connections')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">Network connections</button>
-                    <button type="button" (click)="startLiveResponse('services')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">Services</button>
+                    <button type="button" needsLevel="full" (click)="startLiveResponse('processes')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">Running processes</button>
+                    <button type="button" needsLevel="full" (click)="startLiveResponse('connections')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">Network connections</button>
+                    <button type="button" needsLevel="full" (click)="startLiveResponse('services')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold">Services</button>
                   </div>
                   <div class="flex flex-col sm:flex-row gap-2">
                     <input id="lr-path" aria-label="Folder or file path on the endpoint" class="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 font-mono text-xs" placeholder="C:\Users\...\Downloads  or  C:\...\file.exe"
                       [ngModel]="lrPath()" (ngModelChange)="lrPath.set($event)" />
                     <div class="flex gap-2">
-                      <button type="button" (click)="startLiveResponse('dir', lrPath().trim())" [disabled]="!lrPath().trim()" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">List folder</button>
-                      <button type="button" (click)="startLiveResponse('file', lrPath().trim())" [disabled]="!lrPath().trim()" title="Up to 25 MB; kept 30 days" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">Collect file</button>
+                      <button type="button" needsLevel="full" (click)="startLiveResponse('dir', lrPath().trim())" [disabled]="!lrPath().trim()" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">List folder</button>
+                      <button type="button" needsLevel="full" (click)="startLiveResponse('file', lrPath().trim())" [disabled]="!lrPath().trim()" title="Up to 25 MB; kept 30 days" class="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-cyan-800 hover:bg-cyan-700 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap">Collect file</button>
                     </div>
                   </div>
 
@@ -1599,7 +1599,7 @@
 
             <div class="space-y-2">
               <h4 class="font-semibold text-white">Agent lifecycle</h4>
-              <button type="button" (click)="deactivateAgent(sa)" class="w-full p-3 bg-amber-950/40 hover:bg-amber-900/40 border border-amber-800 rounded-xl text-left text-xs font-semibold text-amber-200 transition flex items-center gap-3">
+              <button type="button" needsLevel="full" (click)="deactivateAgent(sa)" class="w-full p-3 bg-amber-950/40 hover:bg-amber-900/40 border border-amber-800 rounded-xl text-left text-xs font-semibold text-amber-200 transition flex items-center gap-3">
                 <lucide-angular [img]="PowerIcon" class="w-4 h-4 flex-none"></lucide-angular>
                 Deactivate the agent: stops monitoring on the endpoint (kept, can be reactivated)
               </button>

@@ -34,7 +34,7 @@
       </div>
     </div>
     <div class="header-actions">
-      <button class="btn btn-secondary" (click)="openDeployModal()">
+      <button class="btn btn-secondary" needsLevel="full" (click)="openDeployModal()">
         <lucide-icon [img]="PlusIcon" class="icon-sm"></lucide-icon>
         <span>Deploy Decoy Asset</span>
       </button>
@@ -158,7 +158,7 @@
           </div>
         </div>
 
-        <button class="btn btn-primary btn-sm" (click)="openDeployModal()">
+        <button class="btn btn-primary btn-sm" needsLevel="full" (click)="openDeployModal()">
           <lucide-icon [img]="PlusIcon" class="icon-xs"></lucide-icon>
           <span>New Trap</span>
         </button>
@@ -261,7 +261,7 @@
                 <button
                   class="btn btn-xs btn-test"
                   title="Simulate tripwire trigger"
-                  (click)="openTestModal(asset)"
+                  needsLevel="full" (click)="openTestModal(asset)"
                 >
                   <lucide-icon [img]="PlayIcon" class="icon-xs"></lucide-icon>
                   <span>Test Tripwire</span>
@@ -269,7 +269,7 @@
                 <button
                   class="btn btn-xs btn-danger-action"
                   title="Decommission decoy"
-                  (click)="deleteAsset(asset)"
+                  needsLevel="full" (click)="deleteAsset(asset)"
                 >
                   <lucide-icon [img]="TrashIcon" class="icon-xs"></lucide-icon>
                 </button>
@@ -298,7 +298,7 @@
           <span class="panel-badge-crimson">High-Fidelity Telemetry</span>
           <button
             class="btn btn-xs btn-secondary"
-            (click)="clearAllTriggers()"
+            needsLevel="full" (click)="clearAllTriggers()"
             [disabled]="triggers().length === 0"
             title="Purge tripwire incident logs"
           >
@@ -467,7 +467,7 @@
             </div>
 
             <div class="bp-footer">
-              <button class="btn btn-sm btn-primary w-full" (click)="openDeployModal(bp)">
+              <button class="btn btn-sm btn-primary w-full" needsLevel="full" (click)="openDeployModal(bp)">
                 <lucide-icon [img]="PlusIcon" class="icon-xs"></lucide-icon>
                 <span>1-Click Deploy Blueprint</span>
               </button>

@@ -140,7 +140,7 @@ async fn inputs(state: &AppState, tenant: &str) -> Result<Inputs, String> {
     let vulns = db
         .query(
             "SELECT agent_id, countIf(sev = 'Critical') AS critical, countIf(sev = 'High') AS high, countIf(sev = 'Medium') AS medium, countIf(sev = 'Low') AS low, \
-             countIf(cve IN (SELECT ioc_value FROM ndr.siem_threat_intel WHERE ioc_type = 'cve')) AS kev \
+             countIf(cve IN (SELECT ioc_value FROM ndr.threat_intel WHERE ioc_type = 'cve')) AS kev \
              FROM (SELECT agent_id, JSONExtractString(doc, 'vulnerability', 'severity') AS sev, JSONExtractString(doc, 'vulnerability', 'id') AS cve FROM siem_vulnerability_state FINAL WHERE deleted = 0) GROUP BY agent_id",
         )
         .fetch_all::<VulnRow>()

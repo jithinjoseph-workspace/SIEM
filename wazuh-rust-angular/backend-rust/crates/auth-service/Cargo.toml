@@ -15,7 +15,7 @@ serde_json       = "1"
 chrono           = { version = "0.4", features = ["serde"] }
 uuid             = { version = "1",   features = ["v4"] }
 bcrypt           = "0.15"
-totp-rs          = { version = "5",   features = ["gen_secret"] }
+totp-rs          = { version = "5",   features = ["gen_secret", "qr"] }
 redis            = { version = "0.23", features = ["tokio-comp", "connection-manager"] }
 jsonwebtoken     = "9"
 base64           = "0.21"

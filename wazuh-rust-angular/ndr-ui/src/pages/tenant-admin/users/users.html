@@ -176,6 +176,9 @@
         <button class="row-action-btn" title="Edit access" (click)="openEditForm(user)">
           <lucide-icon [name]="EditIcon" class="w-4 h-4"></lucide-icon>
         </button>
+        <button *ngIf="user.mfa" class="row-action-btn" title="Two-step sign-in is on. Turn it off (lost phone)" aria-label="Turn off two-step sign-in" (click)="resetMfa(user)">
+          <lucide-icon [name]="MfaIcon" class="w-4 h-4"></lucide-icon>
+        </button>
         <button class="row-action-btn danger" title="Delete user" (click)="deleteUser(user)">
           <lucide-icon [name]="TrashIcon" class="w-4 h-4"></lucide-icon>
         </button>
@@ -401,11 +404,10 @@
             <div><strong>Access Level</strong><small>Role &amp; recommended preset</small></div>
           </div>
 
-          <div class="studio-role-list" [class.disabled]="!!editingUser()">
+          <div class="studio-role-list">
             <button *ngFor="let r of roleOptions" type="button" class="studio-role-btn"
                     [class.selected]="userForm.role === r.value"
                     [attr.data-tier]="r.tier"
-                    [disabled]="!!editingUser()"
                     (click)="selectRole(r.value)">
               <span class="role-dot"></span>
               <div class="role-info">
@@ -476,6 +478,7 @@
         </div>
 
         <div class="studio-perm-scroll">
+          <p class="perm-level-help"><b>View</b>: look only. <b>Work</b>: handle alerts, cases and responses. <b>Full</b>: also rules, playbooks and setup.</p>
           <div *ngFor="let cat of filteredPermissionCategories()" class="studio-cat-block" [attr.data-accent]="cat.accent">
             <div class="studio-cat-head">
               <div class="studio-cat-title">
@@ -511,13 +514,11 @@
                 </div>
               </button>
 
-              <button *ngFor="let p of cat.options"
-                      type="button"
-                      class="studio-perm-card"
-                      [class.master-card]="p.isSuiteMaster"
-                      [class.selected]="hasPermission(p.key)"
-                      [class.suite-unlocked]="isUnlockedBySuite(cat.id, p.key)"
-                      (click)="togglePermission(p.key)">
+              <div *ngFor="let p of cat.options"
+                   class="studio-perm-card level-card"
+                   [class.master-card]="p.isSuiteMaster"
+                   [class.selected]="levelFor(p.key)"
+                   [class.suite-unlocked]="isUnlockedBySuite(cat.id, p.key)">
                 <div class="perm-card-top">
                   <div class="perm-card-icon" [attr.data-accent]="cat.accent">
                     <lucide-icon [name]="p.icon" class="w-4 h-4"></lucide-icon>
@@ -526,14 +527,18 @@
                     <strong>{{ p.label }}</strong>
                     <small>{{ p.description }}</small>
                   </div>
-                  <span class="perm-switch" [class.on]="hasPermission(p.key)"><i></i></span>
+                  <select class="perm-level" [attr.aria-label]="'Access to ' + p.label"
+                          [ngModel]="levelFor(p.key)" (ngModelChange)="setLevel(p.key, $event)">
+                    <option value="">None</option>
+                    <option *ngFor="let l of levels" [value]="l">{{ l | titlecase }}</option>
+                  </select>
                 </div>
 
                 <div class="perm-subchips" *ngIf="p.resolvedSubPages.length > 0 || isUnlockedBySuite(cat.id, p.key)">
                   <span *ngFor="let sp of p.resolvedSubPages" class="subchip">{{ sp }}</span>
                   <span *ngIf="isUnlockedBySuite(cat.id, p.key)" class="subchip suite-chip">Unlocked by Suite</span>
                 </div>
-              </button>
+              </div>
             </div>
           </div>
 

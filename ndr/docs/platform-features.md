@@ -31,7 +31,7 @@
 - Multi-dimensional filtering: severity (Critical / High / Medium / Low), detection tag, minimum risk score, and free-text IP / description search
 - Entity risk scores panel: ranked list of the highest-risk IPs observed in your network — click any host to instantly pin the alert view to that IP
 - PCAP in-context: click any alert to open the packet capture for that session without leaving the alert console
-- One-click block: submit a manual block rule (RST / firewall enforcement) directly from an alert row
+- One-click response from an alert row: cut the connection with the sensor, or block the address at the firewall (with SOAR)
 - Group suppress: silence an entire attack group from a specific source with one click — suppression sent to backend, deduplicated in future WebSocket streams
 - Sigma-aware suppression: Sigma multi-rule groups suppress each rule individually, never creating a blanket silence
 - Trust domain action: mark a flagged DNS destination as trusted directly from the alert — removes future noise from that domain
@@ -297,10 +297,11 @@
   - **Network switch:** UniFi, Cisco SNMP, Aruba CX, Generic SNMP
   - **Cloud:** AWS Security Group, Azure NSG, GCP VPC Firewall
 - Live integration testing: test any integration configuration with one click before enabling
-- IP blocking: manual or automated block by source IP and optional port — enforcement via TCP RST, host firewall rules, or both — configurable duration (hours)
+- IP blocking: manual or automated block by source IP at the firewall or cloud, with a duration in hours; playbooks also reset the live TCP connection
+- Guardrails: protected addresses are refused, and weak evidence or too many actions wait for an admin's approval
 - Device isolation: quarantine any device from the network using ARP spoofing (instant, agent-side) or physical enforcement via UniFi, Cisco IOS VLAN quarantine, Aruba CX, generic SNMP, or cloud security groups (AWS/Azure/GCP)
 - Animated isolation progress: step-by-step isolation wizard with live status for each enforcement stage
-- Block management tab: view and revoke all active IP blocks per sensor
+- Block management tab: view and revoke all active IP blocks
 - Isolation management tab: view all active device isolations with enforcement method and restoration option
 - In-app PCAP viewer: binary PCAP parser built into the case console — decode TCP/HTTP/TLS/DNS/ICMP/ARP/UDP packets without leaving the browser
 - PCAP analysis panel: traffic timeline chart, per-protocol packet/byte breakdown, connection list, HTTP request log, DNS query/response table, TLS SNI tracking

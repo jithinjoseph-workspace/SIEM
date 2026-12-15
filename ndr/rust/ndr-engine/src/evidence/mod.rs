@@ -1,6 +1,6 @@
 ﻿use anyhow::Context;
 use sha2::{Sha256, Digest};
-use zip::{ZipWriter, write::FileOptions};
+use zip::{ZipWriter, write::SimpleFileOptions};
 use serde_json::{json, Value};
 use std::io::Write;
 
@@ -768,7 +768,7 @@ pub async fn fetch_live_investigation(
          FROM {}.ioc_hits \
          WHERE community_id = '{}' \
          ORDER BY timestamp ASC LIMIT 50",
-        db, community_id.replace('\'', "\\'")
+        db, crate::storage::clickhouse::sql_escape_pub(community_id)
     )).await;
 
     let threat_intel_json = json!({
@@ -1412,7 +1412,7 @@ async fn build_evidence_bundle_inner(
             .collect::<Vec<_>>().join(", ");
         query_ch(&http, &ch_url, &ch_user, &ch_pass, &format!(
             "SELECT ioc_value, attack_type, severity, source, description \
-             FROM ndr.threat_intel WHERE ioc_value IN ({}) LIMIT 10", ip_list
+             FROM ndr.threat_intel WHERE ioc_value IN ({}) AND expires_at > now() LIMIT 10", ip_list
         )).await
     } else { json!([]) };
 
@@ -1572,7 +1572,7 @@ async fn build_evidence_bundle_inner(
     {
         let cursor = std::io::Cursor::new(&mut buf);
         let mut zip = ZipWriter::new(cursor);
-        let opts = FileOptions::default()
+        let opts = SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
 
         zip.start_file("manifest.json", opts)?;
@@ -1640,7 +1640,7 @@ pub fn pcap_entry_size_in_zip_bytes(zip_bytes: &[u8]) -> Option<u64> {
     let mut archive = zip::ZipArchive::new(cursor).ok()?;
     for i in 0..archive.len() {
         let Ok(file) = archive.by_index(i) else { continue };
-        if file.name().ends_with(".pcap") {
+        if file.name().is_ok_and(|n| n.ends_with(".pcap")) {
             return Some(file.size());
         }
     }
@@ -1696,7 +1696,7 @@ mod pcap_entry_tests {
         let mut buf = Vec::new();
         {
             let mut w = ZipWriter::new(std::io::Cursor::new(&mut buf));
-            let opts = FileOptions::default();
+            let opts = SimpleFileOptions::default();
             for (name, data) in entries {
                 w.start_file(*name, opts).unwrap();
                 w.write_all(data).unwrap();

@@ -19,31 +19,63 @@ pub struct UserRow {
 /// The platform's activity log: sign-ins (here) and console changes (siem-api tenancy.rs), kept 13 months.
 pub const ACTIVITY_DDL: &str = "CREATE TABLE IF NOT EXISTS activity_log (ts DateTime64(3), tenant_id LowCardinality(String), username String, role LowCardinality(String), action LowCardinality(String), method LowCardinality(String), path String, status UInt16, ip String, detail String) ENGINE = MergeTree PARTITION BY toYYYYMM(ts) ORDER BY (tenant_id, ts) TTL toDateTime(ts) + INTERVAL 400 DAY";
 
-/// EDR became a module of its own on 2026-12-10 (it was part of SIEM): once, every client with
-/// `siem` gets `edr`, and every user with the whole-SIEM permission `siem` gets `edr`, so nobody
-/// loses the agent pages. A marker row in `schema_migrations` stops it from running again (an
-/// admin may later take EDR away).
-async fn edr_module_migration(client: &Client) {
-    #[derive(Deserialize, clickhouse::Row)]
-    struct Cnt { n: u64 }
-    let _ = client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name String, at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree ORDER BY name").execute().await;
-    let done = client.query("SELECT count() AS n FROM schema_migrations WHERE name = 'edr-module'").fetch_one::<Cnt>().await;
-    if !matches!(done, Ok(Cnt { n: 0 })) {
-        return;
-    }
+/// Two-step sign-in, one row per user; off = an empty secret. Secret and backup codes are sealed with
+/// AGENT_KEYS_SECRET (provigil_common::secrets).
+const MFA_DDL: &str = "CREATE TABLE IF NOT EXISTS user_mfa (user_id String, secret String, backup String, updated_at DateTime64(3) DEFAULT now64(3)) ENGINE = ReplacingMergeTree(updated_at) ORDER BY user_id";
+
+/// A user's two-step sign-in: the authenticator app's secret and the unused backup codes.
+#[derive(Clone)]
+pub struct Mfa {
+    pub secret: String,
+    pub backup: Vec<String>,
+}
+
+/// A module that was part of others became one of its own: once, every client with one of
+/// `clients_with` gets it, and every user with one of `users_with` gets its permission, so nobody
+/// loses its pages. A marker row in `schema_migrations` stops it from running again (an admin may
+/// later take the module away).
+async fn split_module(client: &Client, module: &str, clients_with: &[&str], users_with: &[&str]) {
     let list = |col: &str| format!("arrayMap(x -> trimBoth(x), splitByChar(',', coalesce({col}, '')))");
-    let add = |table: &str, col: &str| format!(
-        "ALTER TABLE {table} UPDATE {col} = concat({col}, ',edr') WHERE has({l}, 'siem') AND NOT has({l}, 'edr') SETTINGS mutations_sync = 1",
+    let add = |table: &str, col: &str, with: &[&str]| format!(
+        "ALTER TABLE {table} UPDATE {col} = concat({col}, ',{module}') WHERE hasAny({l}, ['{}']) AND NOT has({l}, '{module}') SETTINGS mutations_sync = 1",
+        with.join("','"),
         l = list(col)
     );
-    for q in [add("tenants", "features"), add("users", "permissions")] {
-        if let Err(e) = client.query(&q).execute().await {
-            return tracing::warn!("EDR module migration not done (tried again at the next start): {e}");
+    run_once(client, &format!("{module}-module"), &[add("tenants", "features", clients_with), add("users", "permissions", users_with)]).await;
+}
+
+/// An empty module list meant every module until 2026-12-15 and means none since: once, clients
+/// without a list get every module, so nobody loses a page. A list emptied later stays empty.
+async fn fill_empty_lists(client: &Client) {
+    // a new install has no client yet, so nothing to fill; asking again at its next start would
+    // give everything to a client an admin emptied meanwhile
+    let clients = client.query("SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = 'tenants'").fetch_one::<u64>().await;
+    let fill = format!(
+        "ALTER TABLE tenants UPDATE features = '{}' WHERE empty(replaceRegexpAll(coalesce(features, ''), '[, ]', '')) SETTINGS mutations_sync = 1",
+        provigil_common::modules::ALL.join(",")
+    );
+    match clients {
+        Ok(0) => run_once(client, "module-lists-filled", &[]).await,
+        Ok(_) => run_once(client, "module-lists-filled", &[fill]).await,
+        Err(e) => tracing::warn!("module-lists-filled migration not done (tried again at the next start): {e}"),
+    }
+}
+
+/// Runs a migration's statements unless its marker says it ran.
+async fn run_once(client: &Client, marker: &str, statements: &[String]) {
+    let _ = client.query("CREATE TABLE IF NOT EXISTS schema_migrations (name String, at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree ORDER BY name").execute().await;
+    let done = client.query("SELECT count() FROM schema_migrations WHERE name = ?").bind(marker).fetch_one::<u64>().await;
+    if !matches!(done, Ok(0)) {
+        return;
+    }
+    for q in statements {
+        if let Err(e) = client.query(q).execute().await {
+            return tracing::warn!("{marker} migration not done (tried again at the next start): {e}");
         }
     }
-    match client.query("INSERT INTO schema_migrations (name) VALUES ('edr-module')").execute().await {
-        Ok(_) => tracing::info!("EDR module migration: clients and users with SIEM now also have EDR"),
-        Err(e) => tracing::warn!("EDR module migration: marker not written: {e}"),
+    match client.query("INSERT INTO schema_migrations (name) VALUES (?)").bind(marker).execute().await {
+        Ok(_) => tracing::info!("{marker} migration done"),
+        Err(e) => tracing::warn!("{marker} migration: marker not written: {e}"),
     }
 }
 
@@ -59,22 +91,63 @@ impl AuthDb {
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS ai_enabled UInt8 DEFAULT 1").execute().await;
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at DateTime DEFAULT now()").execute().await;
         let _ = client.query(ACTIVITY_DDL).execute().await;
-        edr_module_migration(&client).await;
+        let _ = client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await;
+        split_module(&client, "edr", &["siem"], &["siem"]).await; // 2026-12-10
+        split_module(&client, "ueba", &["siem", "ndr"], &["siem", "siem-alerts", "alerts"]).await; // 2026-12-15
+        fill_empty_lists(&client).await; // 2026-12-15
         Ok(Self { client })
     }
 
     /// One sign-in in the activity log (siem-api writes the console's changes to the same table).
     pub async fn log_sign_in(&self, tenant_id: &str, username: &str, ok: bool, status: u16, ip: &str, detail: &str) {
+        self.log_activity(tenant_id, username, if ok { "sign-in" } else { "sign-in failed" }, "/api/auth/login", status, ip, detail).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn log_activity(&self, tenant_id: &str, username: &str, action: &str, path: &str, status: u16, ip: &str, detail: &str) {
         let r = self.client
             .query("INSERT INTO activity_log (ts, tenant_id, username, role, action, method, path, status, ip, detail) \
                     SETTINGS async_insert = 1, wait_for_async_insert = 0 \
-                    VALUES (now64(3), ?, ?, '', ?, 'POST', '/api/auth/login', ?, ?, ?)")
-            .bind(tenant_id).bind(username).bind(if ok { "sign-in" } else { "sign-in failed" })
-            .bind(status).bind(ip).bind(detail)
+                    VALUES (now64(3), ?, ?, '', ?, 'POST', ?, ?, ?, ?)")
+            .bind(tenant_id).bind(username).bind(action)
+            .bind(path).bind(status).bind(ip).bind(detail)
             .execute().await;
         if let Err(e) = r {
             tracing::warn!("activity log: {e}");
         }
+    }
+
+    /// The user's two-step sign-in, None when it is off. An error must refuse the sign-in, not skip
+    /// the code; so a missing table (the schema is often made after this service starts) is made here.
+    pub async fn get_mfa(&self, user_id: &str) -> Result<Option<Mfa>> {
+        let read = || self.client.query("SELECT secret, backup FROM user_mfa FINAL WHERE user_id = ?").bind(user_id).fetch_optional::<(String, String)>();
+        let row = match read().await {
+            Ok(r) => r,
+            Err(_) => {
+                self.client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await?;
+                read().await?
+            }
+        };
+        let Some((secret, backup)) = row.filter(|(s, _)| !s.is_empty()) else { return Ok(None) };
+        let secret = provigil_common::secrets::open(&secret);
+        if secret.is_empty() {
+            anyhow::bail!("the secret cannot be opened (AGENT_KEYS_SECRET changed or unset)");
+        }
+        let backup = provigil_common::secrets::open(&backup).split(',').filter(|c| !c.is_empty()).map(str::to_string).collect();
+        Ok(Some(Mfa { secret, backup }))
+    }
+
+    pub async fn set_mfa(&self, user_id: &str, mfa: Option<&Mfa>) -> Result<()> {
+        use provigil_common::secrets::seal;
+        let (secret, backup) = mfa.map(|m| (seal(&m.secret), seal(&m.backup.join(",")))).unwrap_or_default();
+        self.client.query("INSERT INTO user_mfa (user_id, secret, backup) VALUES (?, ?, ?)")
+            .bind(user_id).bind(secret).bind(backup).execute().await?;
+        Ok(())
+    }
+
+    /// The users with two-step sign-in on.
+    pub async fn mfa_user_ids(&self) -> Result<std::collections::HashSet<String>> {
+        Ok(self.client.query("SELECT user_id FROM user_mfa FINAL WHERE secret != ''").fetch_all::<String>().await?.into_iter().collect())
     }
 
     /// Fetch a user by username within a tenant.
@@ -154,7 +227,7 @@ impl AuthDb {
         #[derive(Deserialize, clickhouse::Row)]
         struct Row { features: String }
         let q = format!(
-            "SELECT coalesce(features, 'ndr') AS features
+            "SELECT coalesce(features, '') AS features
              FROM tenants FINAL WHERE id = '{}' LIMIT 1",
             escape(tenant_id)
         );
@@ -168,7 +241,7 @@ impl AuthDb {
                 .collect();
             return Ok(feats);
         }
-        Ok(vec!["ndr".into()])
+        Ok(vec![])
     }
 
     /// AI-analysis feature toggle for a tenant.
@@ -450,7 +523,7 @@ impl AuthDb {
             features: String, created_at: String,
         }
         let q = "SELECT id, name, active, ai_enabled, \
-                        coalesce(features,'ndr') AS features, \
+                        coalesce(features,'') AS features, \
                         toString(created_at) AS created_at \
                  FROM tenants FINAL ORDER BY created_at DESC";
         let mut cur = self.client.query(q).fetch::<Row>()?;
@@ -474,7 +547,7 @@ impl AuthDb {
             features: String, created_at: String,
         }
         let q = "SELECT id, name, active, ai_enabled, \
-                        coalesce(features,'ndr') AS features, \
+                        coalesce(features,'') AS features, \
                         toString(created_at) AS created_at \
                  FROM tenants FINAL WHERE id = ? ORDER BY created_at DESC";
         let mut cur = self.client.query(q).bind(tenant_id).fetch::<Row>()?;
@@ -825,10 +898,71 @@ impl AuthDb {
 
 /// Minimal SQL escape — single-quote sanitisation.
 fn escape(s: &str) -> String {
-    s.replace('\'', "\\'")
+    // the backslash first: `\'` would else become `\\'` and close the text (the sign-in's tenant_id is
+    // the caller's, so that was an SQL injection before any password check)
+    s.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
 fn sql_array_literal(items: &[String]) -> String {
     let inner = items.iter().map(|s| format!("'{}'", escape(s))).collect::<Vec<_>>().join(",");
     format!("[{}]", inner)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn escaped_text_stays_inside_its_quotes() {
+        assert_eq!(super::escape(r"o'neil"), r"o\'neil");
+        assert_eq!(super::escape(r"x\' UNION ALL SELECT"), r"x\\\' UNION ALL SELECT");
+        assert_eq!(super::escape(r"x\"), r"x\\");
+    }
+}
+
+#[cfg(test)]
+mod split_module_tests {
+    use super::*;
+
+    /// Needs ClickHouse; works in a database of its own.
+    #[tokio::test]
+    #[ignore]
+    async fn nobody_loses_ueba_and_it_runs_once() {
+        let root = provigil_common::clickhouse::ClickHouseConfig::from_env().build_client();
+        let name = format!("split_module_test_{}", std::process::id());
+        let run = |c: Client, q: String| async move { c.query(&q).execute().await.unwrap() };
+        run(root.clone(), format!("CREATE DATABASE {name}")).await;
+        let db = root.clone().with_database(&name);
+        run(db.clone(), "CREATE TABLE tenants (id String, features Nullable(String)) ENGINE = MergeTree ORDER BY id".into()).await;
+        run(db.clone(), "CREATE TABLE users (id String, permissions String) ENGINE = MergeTree ORDER BY id".into()).await;
+        run(db.clone(), "INSERT INTO tenants VALUES ('a', 'ndr, ai'), ('b', 'edr,soar'), ('c', 'siem,ueba'), ('d', ''), ('e', NULL)".into()).await;
+        run(db.clone(), "INSERT INTO users VALUES ('a', 'dashboard,alerts'), ('b', 'siem-agents'), ('c', 'siem'), ('d', '')".into()).await;
+        let read = |q: &'static str| { let db = db.clone(); async move { db.query(q).fetch_all::<String>().await.unwrap() } };
+        split_module(&db, "ueba", &["siem", "ndr"], &["siem", "siem-alerts", "alerts"]).await;
+        let tenants = read("SELECT coalesce(features, 'null') FROM tenants ORDER BY id").await;
+        let users = read("SELECT permissions FROM users ORDER BY id").await;
+        // an admin takes it away: the next start leaves it so
+        run(db.clone(), "ALTER TABLE tenants UPDATE features = 'ndr' WHERE id = 'a' SETTINGS mutations_sync = 1".into()).await;
+        split_module(&db, "ueba", &["siem", "ndr"], &["siem"]).await;
+        let after = read("SELECT coalesce(features, '') FROM tenants WHERE id = 'a'").await;
+        // clients without a list get every module, once; one emptied later stays empty
+        fill_empty_lists(&db).await;
+        let filled = read("SELECT coalesce(features, '') FROM tenants ORDER BY id").await;
+        run(db.clone(), "ALTER TABLE tenants UPDATE features = '' WHERE id = 'd' SETTINGS mutations_sync = 1".into()).await;
+        fill_empty_lists(&db).await;
+        let emptied = read("SELECT coalesce(features, '') FROM tenants WHERE id = 'd'").await;
+        // a new install: the first start comes before the tables
+        run(db.clone(), "DROP TABLE tenants".into()).await;
+        run(db.clone(), "TRUNCATE TABLE schema_migrations".into()).await;
+        fill_empty_lists(&db).await;
+        run(db.clone(), "CREATE TABLE tenants (id String, features String) ENGINE = MergeTree ORDER BY id".into()).await;
+        run(db.clone(), "INSERT INTO tenants VALUES ('n', '')".into()).await;
+        fill_empty_lists(&db).await;
+        let new_install = read("SELECT features FROM tenants").await;
+        run(root, format!("DROP DATABASE {name}")).await;
+        let all = provigil_common::modules::ALL.join(",");
+        assert_eq!(filled, ["ndr", "edr,soar", "siem,ueba", &all, &all]);
+        assert_eq!((emptied, new_install), (vec![String::new()], vec![String::new()]));
+        assert_eq!(tenants, ["ndr, ai,ueba", "edr,soar", "siem,ueba", "", "null"]);
+        assert_eq!(users, ["dashboard,alerts,ueba", "siem-agents", "siem,ueba", ""]);
+        assert_eq!(after, ["ndr"]);
+    }
 }

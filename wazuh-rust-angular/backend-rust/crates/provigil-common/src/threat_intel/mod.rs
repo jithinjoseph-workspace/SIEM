@@ -2,8 +2,7 @@ pub mod collector;
 pub mod feeds;
 pub mod intel;
 
-pub use intel::{ThreatIntel, ThreatIntelSnapshot};
-pub use collector::ThreatCollectorStore;
+pub use intel::ThreatIntel;
 
 use serde::{Deserialize, Serialize};
 
@@ -108,7 +107,7 @@ pub struct ThreatLookupResult {
     pub description:  String,
 }
 
-// ── Feed URLs (same for both ndr-engine and siem-engine) ─────────────────────
+// ── Feed URLs ─────────────────────
 
 pub const FEED_CISA_KEV: &str =
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
@@ -127,13 +126,22 @@ pub const FEED_EMERGING_THREATS: &str =
 pub const FEED_FEODO: &str =
     "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.json";
 
-// URLhaus — active malware distribution URLs and domains
-// No API key required. Updated continuously by abuse.ch community.
+// Not its "aggressive" list: every address ever seen, years old and mostly given back to homes.
+
+// SSLBL — JA3 fingerprints of malware TLS clients.
+pub const FEED_SSLBL_JA3: &str =
+    "https://sslbl.abuse.ch/blacklist/ja3_fingerprints.csv";
+
+// MalwareBazaar — the newest malware samples (free abuse.ch Auth-Key).
+pub const FEED_MALWAREBAZAAR: &str =
+    "https://mb-api.abuse.ch/api/v1/";
+
+// URLhaus — active malware distribution URLs and domains (free abuse.ch Auth-Key).
 pub const FEED_URLHAUS: &str =
     "https://urlhaus-api.abuse.ch/v1/urls/recent/limit/500/";
 
 // ThreatFox — IOC database for malware families (IPs, domains, URLs, hashes)
-// No API key required for the recent-100 query. Updated continuously.
+// Free abuse.ch Auth-Key. Updated continuously.
 pub const FEED_THREATFOX: &str =
     "https://threatfox-api.abuse.ch/api/v1/";
 

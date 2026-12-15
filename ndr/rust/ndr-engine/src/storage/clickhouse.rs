@@ -422,6 +422,15 @@ fn sql_array_literal(values: &[String]) -> String {
     format!("[{}]", items)
 }
 
+/// What [`ClickhouseStorage::remove_rule`] did.
+#[derive(Debug, PartialEq)]
+pub enum RuleRemoval {
+    Deleted,
+    /// a shared rule: off for this tenant, unchanged for the others
+    SwitchedOff,
+    NotFound,
+}
+
 fn tenant_db(tenant_id: &str) -> String {
     if tenant_id == "default" {
         "ndr".to_string()
@@ -972,7 +981,7 @@ pub async fn get_tenant_features(&self, tenant_id: &str) -> Vec<String> {
         .unwrap_or_default()
         .first()
         .map(|v| v.split(',').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect())
-        .unwrap_or_else(|| vec!["ndr".to_string(), "ai".to_string()])
+        .unwrap_or_default()
 }
 
 pub async fn set_tenant_features(&self, tenant_id: &str, features: &[String]) -> anyhow::Result<()> {
@@ -2082,20 +2091,6 @@ pub async fn get_threat_intel_hits(&self) -> anyhow::Result<Vec<serde_json::Valu
         Ok(all)
     }
 
-    /// Insert or update a community rule in the global ndr.sigma_rules table.
-    /// Returns the set of all community rule IDs already in the DB.
-    /// Used by the updater to skip re-inserting existing rules (preserves enabled/disabled state).
-    pub async fn get_community_rule_ids(&self) -> anyhow::Result<std::collections::HashSet<String>> {
-        #[derive(clickhouse::Row, serde::Deserialize)]
-        struct IdRow { id: String }
-        let rows = self.client
-            .query("SELECT DISTINCT id FROM ndr.sigma_rules FINAL WHERE source='community'")
-            .fetch_all::<IdRow>()
-            .await
-            .unwrap_or_default();
-        Ok(rows.into_iter().map(|r| r.id).collect())
-    }
-
     /// Community rules have tenant_id='*' and source='community'.
     /// ReplacingMergeTree deduplicates on id — re-inserting updates the content.
     pub async fn save_community_rule(&self, id: &str, name: &str, content: &str) -> anyhow::Result<()> {
@@ -2135,28 +2130,40 @@ pub async fn get_threat_intel_hits(&self) -> anyhow::Result<Vec<serde_json::Valu
         Ok(())
     }
 
-    pub async fn delete_sigma_rule(&self, id: &str, tenant_id: &str) -> anyhow::Result<()> {
+    /// Whether a rule is a community rule: one row (tenant_id='*') that every tenant uses.
+    async fn is_shared_rule(&self, id: &str) -> anyhow::Result<bool> {
+        Ok(self.client
+            .query("SELECT count() FROM ndr.sigma_rules FINAL WHERE id = ? AND tenant_id = '*'")
+            .bind(id)
+            .fetch_one::<u64>()
+            .await? > 0)
+    }
+
+    /// Takes a rule away from one tenant only: its own rule is deleted, a shared one is switched
+    /// off for it (the default tenant's table also holds the shared rules).
+    pub async fn remove_rule(&self, id: &str, tenant_id: &str) -> anyhow::Result<RuleRemoval> {
+        if self.is_shared_rule(id).await? {
+            self.set_rule_enabled(id, false, tenant_id).await?;
+            return Ok(RuleRemoval::SwitchedOff);
+        }
+        if self.get_sigma_rule_by_id(id, tenant_id).await?.is_none() {
+            return Ok(RuleRemoval::NotFound);
+        }
         let db = tenant_db(tenant_id);
         self.client
-            .query(&format!("ALTER TABLE {}.sigma_rules DELETE WHERE id = ? SETTINGS mutations_sync=1", db))
+            .query(&format!("ALTER TABLE {}.sigma_rules DELETE WHERE id = ? AND tenant_id != '*' SETTINGS mutations_sync=1", db))
             .bind(id)
             .execute()
             .await?;
-        Ok(())
+        self.delete_rule_state(id, tenant_id).await?;
+        Ok(RuleRemoval::Deleted)
     }
 
     /// Returns `true` if the rule is a community rule (tenant_id='*'), `false` if custom.
     /// Bug 5 fix: caller uses the return value to decide whether to also write rules_state,
     /// avoiding a redundant dual-write for custom rules.
     pub async fn toggle_sigma_rule(&self, id: &str, enabled: bool, tenant_id: &str) -> anyhow::Result<bool> {
-        let is_community = self.client
-            .query("SELECT count() FROM ndr.sigma_rules FINAL WHERE id = ? AND tenant_id = '*'")
-            .bind(id)
-            .fetch_one::<u64>()
-            .await
-            .unwrap_or(0) > 0;
-
-        if is_community {
+        if self.is_shared_rule(id).await? {
             return Ok(true);
         }
 
@@ -3403,6 +3410,7 @@ pub async fn get_network_map(&self) -> anyhow::Result<serde_json::Value> {
                  FROM ndr.threat_intel \
                  WHERE ioc_type = 'ip' \
                    AND ioc_value != '' \
+                   AND expires_at > now() \
                    AND NOT match(ioc_value, '^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.|127\\.|169\\.254\\.)') \
                  GROUP BY ioc_value \
                  ORDER BY cnt DESC \
@@ -7445,27 +7453,6 @@ pub async fn get_ioc_hits(
     // ── Active Blocks ─────────────────────────────────────────────────────────
 
 #[cfg(feature = "soar")]
-    pub async fn insert_active_block(&self, b: &crate::soar::ActiveBlock) -> anyhow::Result<()> {
-        let q = format!(
-            "INSERT INTO ndr.active_blocks \
-             (id, src_ip, src_port, dst_ip, dst_port, community_id, triggered_by, \
-              sensor_id, firewall_type, firewall_rule_id, rst_injected, duration_hours, \
-              expires_at, status, reason, tenant_id) \
-             VALUES ('{}','{}',{},'{}'  ,{} ,'{}','{}','{}','{}','{}',{},{},\
-                     toDateTime('{}'),'{}','{}','{}')",
-            sql_escape(&b.id), sql_escape(&b.src_ip), b.src_port,
-            sql_escape(&b.dst_ip), b.dst_port,
-            sql_escape(&b.community_id), sql_escape(&b.triggered_by),
-            sql_escape(&b.sensor_id), sql_escape(&b.firewall_type),
-            sql_escape(&b.firewall_rule_id), b.rst_injected, b.duration_hours,
-            sql_escape(&b.expires_at), sql_escape(&b.status),
-            sql_escape(&b.reason), sql_escape(&b.tenant_id),
-        );
-        self.client.query(&q).execute().await?;
-        Ok(())
-    }
-
-#[cfg(feature = "soar")]
     pub async fn list_active_blocks(&self, tenant_id: &str) -> anyhow::Result<Vec<crate::soar::ActiveBlock>> {
         let where_clause = if tenant_id == "superadmin" {
             "1=1".to_string()
@@ -7503,22 +7490,14 @@ pub async fn get_ioc_hits(
     }
 
 #[cfg(feature = "soar")]
-    pub async fn revoke_active_block(&self, id: &str, tenant_id: &str) -> anyhow::Result<Option<crate::soar::ActiveBlock>> {
-        // Fetch the block first (need firewall_rule_id, firewall_type, src_ip for cleanup)
-        let blocks = self.list_active_blocks(tenant_id).await?;
-        let block  = blocks.into_iter().find(|b| b.id == id).map(|b| b.clone());
-
-        let where_clause = if tenant_id == "superadmin" {
-            format!("id = '{}'", sql_escape(id))
-        } else {
-            format!("id = '{}' AND tenant_id = '{}'", sql_escape(id), sql_escape(tenant_id))
-        };
-        let q = format!(
-            "ALTER TABLE ndr.active_blocks UPDATE status = 'revoked' WHERE {} SETTINGS mutations_sync=1",
-            where_clause
-        );
-        self.client.query(&q).execute().await?;
-        Ok(block)
+    pub async fn mark_block_revoked(&self, id: &str, tenant_id: &str) -> anyhow::Result<()> {
+        self.client
+            .query("ALTER TABLE ndr.active_blocks UPDATE status = 'revoked' WHERE id = ? AND tenant_id = ? SETTINGS mutations_sync=1")
+            .bind(id)
+            .bind(tenant_id)
+            .execute()
+            .await?;
+        Ok(())
     }
 
     // ── Device isolations ──────────────────────────────────────────────────
@@ -7774,27 +7753,22 @@ pub async fn get_ioc_hits(
     }
 
 #[cfg(feature = "soar")]
-    pub async fn restore_isolation(&self, id: &str, tenant_id: &str) -> anyhow::Result<Option<crate::soar::DeviceIsolation>> {
-        let isolations = self.list_isolations(tenant_id).await?;
-        let iso = isolations.into_iter().find(|i| i.id == id);
-
-        if let Some(ref i) = iso {
-            // INSERT a new row with status='restored' — ReplacingMergeTree(updated_at)
-            // picks this up immediately under FINAL, no async mutation needed.
-            let q = format!(
-                "INSERT INTO ndr.device_isolations \
-                 (id, tenant_id, target_ip, gateway_ip, method, enforcement, \
-                  enforcement_detail, triggered_by, sensor_id, reason, status, updated_at) \
-                 VALUES ('{}','{}','{}','{}','{}','{}','{}','{}','{}','{}','restored', now())",
-                sql_escape(&i.id), sql_escape(&i.tenant_id),
-                sql_escape(&i.target_ip), sql_escape(&i.gateway_ip),
-                sql_escape(&i.method), sql_escape(&i.enforcement),
-                sql_escape(&i.enforcement_detail), sql_escape(&i.triggered_by),
-                sql_escape(&i.sensor_id), sql_escape(&i.reason),
-            );
-            self.client.query(&q).execute().await?;
-        }
-        Ok(iso)
+    pub async fn mark_isolation_restored(&self, i: &crate::soar::DeviceIsolation) -> anyhow::Result<()> {
+        // INSERT a new row with status='restored' — ReplacingMergeTree(updated_at)
+        // picks this up immediately under FINAL, no async mutation needed.
+        let q = format!(
+            "INSERT INTO ndr.device_isolations \
+             (id, tenant_id, target_ip, gateway_ip, method, enforcement, \
+              enforcement_detail, triggered_by, sensor_id, reason, status, updated_at) \
+             VALUES ('{}','{}','{}','{}','{}','{}','{}','{}','{}','{}','restored', now())",
+            sql_escape(&i.id), sql_escape(&i.tenant_id),
+            sql_escape(&i.target_ip), sql_escape(&i.gateway_ip),
+            sql_escape(&i.method), sql_escape(&i.enforcement),
+            sql_escape(&i.enforcement_detail), sql_escape(&i.triggered_by),
+            sql_escape(&i.sensor_id), sql_escape(&i.reason),
+        );
+        self.client.query(&q).execute().await?;
+        Ok(())
     }
 
     // ── DoH Providers ────────────────────────────────────────────────────────
@@ -8443,7 +8417,7 @@ fn cidr_host_count(cidr: &str) -> usize {
 // ── SoarStore — bridge between provigil-common SOAR execution and ndr-engine storage ──
 
 #[cfg(feature = "soar")]
-use provigil_common::soar::{SoarStore, ActiveBlock, SoarPlaybookRun};
+use provigil_common::soar::{SoarContext, SoarNativePlaybook, SoarPlaybookRun, SoarStore};
 
 #[cfg(feature = "soar")]
 #[async_trait::async_trait]
@@ -8501,84 +8475,18 @@ impl SoarStore for ClickhouseStorage {
         self.get_events_by_community_id(community_id, tenant_id, &[]).await.unwrap_or_default()
     }
 
-    async fn soar_insert_block(&self, block: &ActiveBlock) -> anyhow::Result<()> {
-        self.insert_active_block(block).await
+    async fn soar_gate_step(&self, step: &SoarNativePlaybook, ctx: &SoarContext) -> Result<(), (String, String)> {
+        crate::soar::respond::gate(step, ctx).await
+    }
+
+    async fn soar_product_action(&self, pb: &SoarNativePlaybook, config: &serde_json::Value, ctx: &SoarContext) -> Option<(bool, String)> {
+        crate::soar::respond::run(self, pb, config, ctx).await
     }
 
     async fn soar_insert_run(&self, run: &SoarPlaybookRun) -> anyhow::Result<()> {
         self.insert_soar_playbook_run(run).await
     }
 }
-
-// ── ThreatCollectorStore — bridges provigil-common collector to ndr-engine storage ──
-
-use provigil_common::threat_intel::{ThreatCollectorStore, ThreatIntelEntry};
-
-#[async_trait::async_trait]
-impl ThreatCollectorStore for ClickhouseStorage {
-    async fn fetch_existing_iocs(&self) -> std::collections::HashSet<(String, String)> {
-        self.stored_iocs().await.unwrap_or_else(|e| {
-            tracing::warn!("Stored threat indicators not read: {e}");
-            Default::default()
-        })
-    }
-
-    async fn get_api_keys(&self) -> (String, String) {
-        let settings = self.get_settings_by_tenant("default").await.unwrap_or_default();
-        let abuseipdb = settings["abuseipdb_api_key"].as_str().unwrap_or("").to_string();
-        let otx       = settings["otx_api_key"].as_str().unwrap_or("").to_string();
-        (abuseipdb, otx)
-    }
-
-    async fn insert_ioc_entries(
-        &self,
-        existing: &std::collections::HashSet<(String, String)>,
-        entries: Vec<ThreatIntelEntry>,
-    ) -> usize {
-        self.insert_new_iocs(existing, entries).await.unwrap_or_else(|e| {
-            tracing::warn!("Threat indicators not stored: {e}");
-            0
-        })
-    }
-}
-
-impl ClickhouseStorage {
-    /// The indicators stored and not expired. (`FINAL` is refused on this plain MergeTree table; the
-    /// refusal used to read as "nothing stored", so every refresh stored the whole feed again.)
-    async fn stored_iocs(&self) -> anyhow::Result<std::collections::HashSet<(String, String)>> {
-        Ok(self.client
-            .query("SELECT source, ioc_value FROM ndr.threat_intel WHERE expires_at > now()")
-            .fetch_all::<(String, String)>()
-            .await?
-            .into_iter()
-            .collect())
-    }
-
-    /// Stores the entries not in `existing` (nor repeated in `entries`), 5,000 rows per insert.
-    async fn insert_new_iocs(&self, existing: &std::collections::HashSet<(String, String)>, entries: Vec<ThreatIntelEntry>) -> anyhow::Result<usize> {
-        let mut seen = std::collections::HashSet::new();
-        let rows: Vec<String> = entries.iter()
-            .filter(|e| !existing.contains(&(e.source.clone(), e.ioc_value.clone())) && seen.insert((e.source.clone(), e.ioc_value.clone())))
-            .map(|e| format!("('{}','{}','{}','{}','{}','{}','{}')",
-                sql_escape(&e.source), sql_escape(&e.attack_type), sql_escape(&e.severity),
-                sql_escape(&e.ioc_type), sql_escape(&e.ioc_value), sql_escape(&e.description), sql_escape(&e.threat_pattern)))
-            .collect();
-        for chunk in rows.chunks(5000) {
-            self.client.query(&format!(
-                "INSERT INTO ndr.threat_intel \
-                 (source, attack_type, severity, ioc_type, ioc_value, description, threat_pattern) VALUES {}",
-                chunk.join(","))).execute().await?;
-        }
-        Ok(rows.len())
-    }
-
-    pub async fn persist_threat_intel_entries(&self, entries: Vec<ThreatIntelEntry>) -> anyhow::Result<usize> {
-        // unread stored indicators: skip this refresh rather than store the whole feed again
-        let existing = self.stored_iocs().await?;
-        self.insert_new_iocs(&existing, entries).await
-    }
-}
-
 
 #[cfg(test)]
 mod sql_escape_tests {
@@ -8706,6 +8614,45 @@ mod tenant_column_migration_tests {
         ch.client.query(&format!("SELECT source FROM {db}.sigma_rules")).fetch_all::<String>().await
             .expect("sigma_rules.source exists after the migration");
         let _ = crate::storage::clickhouse::run_ddl(&ch.client, &format!("DROP DATABASE IF EXISTS {db}")).await;
+    }
+}
+
+#[cfg(test)]
+mod remove_rule_tests {
+    use super::*;
+
+    // Writes to `ndr`: only against a throwaway ClickHouse (started with CLICKHOUSE_DB=ndr), with
+    //   cargo test -p ndr-engine remove_rule -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn a_deleted_rule_goes_for_that_tenant_only() {
+        let ch = ClickhouseStorage::new();
+        let run = |q: String| { let c = ch.client.clone(); async move { c.query(&q).execute().await.unwrap() } };
+        for db in ["ndr", "ndr_acme"] {
+            run(format!("CREATE DATABASE IF NOT EXISTS {db}")).await;
+            run(format!("CREATE TABLE {db}.sigma_rules (id String, name String, content String, enabled UInt8 DEFAULT 1, tenant_id String, source String DEFAULT 'custom', \
+                         created_at DateTime DEFAULT now(), updated_at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree(updated_at) ORDER BY id")).await;
+        }
+        run("CREATE TABLE ndr.rules_state_tenant (id String, enabled UInt8, updated DateTime, tenant_id String) ENGINE = ReplacingMergeTree(updated) ORDER BY (tenant_id, id)".into()).await;
+        run("CREATE TABLE ndr.tenants (id String, active UInt8) ENGINE = ReplacingMergeTree ORDER BY id".into()).await;
+        run("INSERT INTO ndr.tenants VALUES ('acme', 1), ('default', 1)".into()).await;
+        ch.save_community_rule("shared", "Shared", "x").await.unwrap();
+        ch.save_sigma_rule("own", "Own", "x", "acme").await.unwrap();
+        ch.save_sigma_rule("own", "Same id elsewhere", "x", "default").await.unwrap();
+        let rules = || async { let mut r: Vec<_> = ch.get_all_enabled_sigma_rules().await.unwrap().into_iter().map(|(id, _, t)| format!("{t}:{id}")).collect(); r.sort(); r };
+        let off = || async { let mut o: Vec<_> = ch.get_all_disabled_overrides().await.unwrap().into_iter().flat_map(|(t, ids)| ids.into_iter().map(move |i| format!("{t}:{i}"))).collect(); o.sort(); o };
+
+        // the default tenant's table holds the shared rules: deleting one there must not take it from all
+        assert_eq!(ch.remove_rule("shared", "default").await.unwrap(), RuleRemoval::SwitchedOff);
+        assert_eq!((rules().await, off().await), (vec!["*:shared".into(), "acme:own".into(), "default:own".into()], vec!["default:shared".to_string()]));
+        // twice: it stays off (deleting used to switch it on again)
+        for _ in 0..2 {
+            assert_eq!(ch.remove_rule("shared", "acme").await.unwrap(), RuleRemoval::SwitchedOff);
+        }
+        assert_eq!(off().await, ["acme:shared", "default:shared"]);
+        assert_eq!(ch.remove_rule("own", "acme").await.unwrap(), RuleRemoval::Deleted);
+        assert_eq!(rules().await, ["*:shared", "default:own"]);
+        assert_eq!(ch.remove_rule("own", "acme").await.unwrap(), RuleRemoval::NotFound);
     }
 }
 

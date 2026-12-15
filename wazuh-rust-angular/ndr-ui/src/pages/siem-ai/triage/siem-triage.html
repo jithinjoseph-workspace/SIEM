@@ -12,7 +12,7 @@
     </div>
     <div class="flex items-center gap-3 shrink-0">
       <span class="text-xs text-slate-400 whitespace-nowrap" *ngIf="data()?.last_run">Last run {{ ago(data()?.last_run) }}</span>
-      <button (click)="runNow()" [disabled]="loading()"
+      <button needsLevel="work" (click)="runNow()" [disabled]="loading()"
         class="inline-flex items-center gap-2 whitespace-nowrap px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-sm font-medium rounded-lg border border-slate-700 transition">
         <lucide-angular [img]="RefreshIcon" class="w-4 h-4" [class.animate-spin]="loading()"></lucide-angular>
         Run now
@@ -125,13 +125,13 @@
                     class="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-xs">
                     <option *ngFor="let h of hourChoices" [ngValue]="h">{{ h }} h</option>
                   </select>
-                  <button (click)="apply(r)" [disabled]="busyId() === r.id || mustLook(r)" [title]="mustLook(r) ? 'View the alerts first' : ''"
+                  <button needsLevel="work" (click)="apply(r)" [disabled]="busyId() === r.id || mustLook(r)" [title]="mustLook(r) ? 'View the alerts first' : ''"
                     class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-semibold">
                     <lucide-angular [img]="HideIcon" class="w-3.5 h-3.5"></lucide-angular> Hide
                   </button>
                 </ng-container>
                 <span *ngIf="r.verdict === 'suspicious' && !verdictHidden(r)" class="text-[11px] text-rose-300">Review the alerts</span>
-                <button (click)="dismiss(r)" [disabled]="busyId() === r.id" [attr.aria-label]="'Dismiss recommendation for rule ' + r.rule_id"
+                <button needsLevel="work" (click)="dismiss(r)" [disabled]="busyId() === r.id" [attr.aria-label]="'Dismiss recommendation for rule ' + r.rule_id"
                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-700 hover:bg-slate-800 disabled:opacity-50 text-slate-300 text-xs">
                   <lucide-angular [img]="XIcon" class="w-3.5 h-3.5"></lucide-angular> Dismiss
                 </button>

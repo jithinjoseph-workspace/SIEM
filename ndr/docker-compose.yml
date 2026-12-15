@@ -170,6 +170,8 @@ services:
       - ${INSTALL_DIR}/config/clickhouse/init.sql:/app/config/clickhouse/init.sql:ro
     environment:
       - JWT_SECRET=${JWT_SECRET}
+      # seals the secrets of two-step sign-in (specs/provigil-mfa.md); without it nobody can turn it on
+      - AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET}
       - CLICKHOUSE_URL=${DATALAKE_URL:-http://clickhouse1:8123}
       # tables the programs create get copies on every ClickHouse server (specs/provigil-nodes.md, N4a)
       - CLICKHOUSE_CLUSTER=${CLICKHOUSE_CLUSTER:-ndr_cluster}
@@ -496,6 +498,8 @@ services:
       # the names in the agents' certificate: this PC's address (and its DNS name, when set)
       - SIEM_LAN_IP=${HOST_IP}
       - SITE_DOMAIN=${SITE_DOMAIN:-}
+      # hosted (provigil-install.sh --domain): the public name and address, the only ones agents are told
+      - GATEWAY_PUBLIC_HOSTS=${GATEWAY_PUBLIC_HOSTS:-}
       - CLICKHOUSE_URL=${DATALAKE_URL:-http://clickhouse1:8123}
       # tables the programs create get copies on every ClickHouse server (specs/provigil-nodes.md, N4a)
       - CLICKHOUSE_CLUSTER=${CLICKHOUSE_CLUSTER:-ndr_cluster}
@@ -506,6 +510,10 @@ services:
       - INSTALL_DIR=/app
       - PROVIGIL_MANAGER=${PROVIGIL_MANAGER:-0}
       - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY}
+      # threat feeds that need a free key: without one its feed stays off
+      - ABUSECH_AUTH_KEY=${ABUSECH_AUTH_KEY:-}
+      - OTX_API_KEY=${OTX_API_KEY:-}
+      - ABUSEIPDB_API_KEY=${ABUSEIPDB_API_KEY:-}
       - LICENSE_TOKEN=${LICENSE_TOKEN}
       - RUST_LOG=info
     depends_on:

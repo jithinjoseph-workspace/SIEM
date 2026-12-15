@@ -384,7 +384,8 @@ export interface ActiveResponseRecord {
   reason: string;
   triggered_at: string;
   duration_seconds: number;
-  status: 'Active' | 'Expired' | 'Released';
+  /** 'Sent': waits for the agent to confirm. */
+  status: 'Sent' | 'Active' | 'Failed' | 'Not confirmed' | 'Expired' | 'Released';
 }
 
 export interface ActiveResponseListResponse {

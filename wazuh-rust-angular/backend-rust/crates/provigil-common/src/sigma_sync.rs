@@ -1,264 +1,285 @@
-// Common Sigma community rule sync — SigmaHQ GitHub → ndr.sigma_rules
-// Used by both NDR engine and SIEM engine so SIEM-only deployments get rules too.
+// Sigma community rules: SigmaHQ on GitHub -> ndr.sigma_rules, shared by the SIEM and the NDR engine.
+// siem-api runs it daily (siem-api/src/sigma.rs); "Sync now" in either console page runs it at once.
 // License: Apache-2.0
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context};
 use clickhouse::Client;
 use tracing::{info, warn};
 
 use crate::detection::parse_rule_content;
+use crate::sync_status::{self, SyncStatus};
 
-const GITHUB_NETWORK_API: &str =
-    "https://api.github.com/repos/SigmaHQ/sigma/contents/rules/network";
-const GITHUB_LINUX_API: &str =
-    "https://api.github.com/repos/SigmaHQ/sigma/contents/rules/linux";
-const GITHUB_WINDOWS_API: &str =
-    "https://api.github.com/repos/SigmaHQ/sigma/contents/rules/windows";
-const GITHUB_AZURE_API: &str =
-    "https://api.github.com/repos/SigmaHQ/sigma/contents/rules/cloud/azure";
+/// The whole repository in one download. Its file-listing API gives at most 1,000 files per folder and
+/// 60 calls an hour, which silently lost half of the rules.
+const SIGMAHQ_ZIP: &str = "https://codeload.github.com/SigmaHQ/sigma/zip/refs/heads/master";
+/// The folders we take, with every folder below them.
+const FOLDERS: [&str; 4] = ["rules/network/", "rules/linux/", "rules/windows/", "rules/cloud/azure/"];
+/// A rule file is a few KB; nothing larger is read.
+const MAX_RULE_BYTES: u64 = 256 * 1024;
+
+pub const STATUS: &str = "sigma";
+pub const EVERY_SECS: i64 = 24 * 3600;
 
 /// Rules permanently blocked from import regardless of DB state.
 pub const GLOBAL_RULE_BLOCKLIST: &[&str] = &[
     "1fc0809e-06bf-4de3-ad52-25e5263b7623", // Publicly Accessible RDP Service (noisy)
 ];
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Public API
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Spawn the weekly Sigma background sync.
-/// `on_saved` is called with the number of added/repaired rules — use it to trigger
-/// an in-memory engine reload in whichever engine calls this.
-pub fn spawn_sigma_sync<F>(ch: Client, rules_dir: String, on_saved: F)
-where
-    F: Fn(usize) + Send + 'static,
-{
-    tokio::spawn(async move {
-        // First run 1 hour after engine start so startup is not delayed.
-        tokio::time::sleep(Duration::from_secs(3_600)).await;
-        loop {
-            info!("sigma_sync: checking SigmaHQ for new rules…");
-            match fetch_and_save(&ch, &rules_dir).await {
-                Ok(0)     => info!("sigma_sync: no new or misplaced rules found"),
-                Ok(count) => {
-                    info!("sigma_sync: {} rules added or repaired", count);
-                    on_saved(count);
-                }
-                Err(e) => warn!("sigma_sync: fetch failed — {e}"),
-            }
-            tokio::time::sleep(Duration::from_secs(7 * 24 * 3_600)).await;
-        }
-    });
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Synced {
+    /// Usable rules in SigmaHQ's folders.
+    pub found: usize,
+    pub added: usize,
+    pub updated: usize,
 }
 
-/// Immediate sync — used by admin "Sync Now" buttons in both engines.
-/// Returns the number of newly saved or repaired global rules.
-pub async fn sync_now(ch: &Client, rules_dir: &str) -> anyhow::Result<usize> {
-    fetch_and_save(ch, rules_dir).await
+struct Rule {
+    id: String,
+    name: String,
+    content: String,
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Core fetch + save logic
-// ─────────────────────────────────────────────────────────────────────────────
+struct Stored {
+    content: String,
+    enabled: u8,
+    created_at: u32,
+    community: bool,
+}
 
-/// Fetch network, linux, windows and Azure rules from SigmaHQ; save new ones to
-/// `ndr.sigma_rules` (tenant_id='*', source='community').
-/// Skips rules already in DB to preserve admin enable/disable state.
-pub async fn fetch_and_save(ch: &Client, rules_dir: &str) -> anyhow::Result<usize> {
-    let client = reqwest::Client::builder()
-        .user_agent("PromaSecure-Engine/1.0 (SigmaHQ community rules sync)")
-        .timeout(Duration::from_secs(30))
-        .build()?;
+/// Fetches SigmaHQ's rules now: new ones are added (switched on), changed ones replaced; a rule an
+/// admin switched off stays off. The outcome is recorded for the console either way.
+pub async fn sync_now(ch: &Client) -> anyhow::Result<Synced> {
+    let now = chrono::Utc::now().timestamp();
+    let before = sync_status::all(ch).await.unwrap_or_default().into_iter().find(|s| s.source == STATUS).unwrap_or_default();
+    let result = fetch_and_save(ch).await;
+    let status = match &result {
+        Ok(s) => SyncStatus { last_ok: now, items: s.found as u64, added: s.added as u64, updated: s.updated as u64, error: String::new(), ..before },
+        Err(e) => SyncStatus { error: format!("{e:#}"), ..before },
+    };
+    sync_status::record(ch, &SyncStatus { source: STATUS.into(), last_try: now, every: EVERY_SECS, ..status }).await;
+    result
+}
 
-    std::fs::create_dir_all(rules_dir)?;
-
+async fn fetch_and_save(ch: &Client) -> anyhow::Result<Synced> {
     let repaired = normalize_community_rule_scope(ch).await?;
     if repaired > 0 {
-        info!("sigma_sync: repaired {} community rules to global scope", repaired);
+        info!("sigma_sync: {repaired} community rules moved to every client's scope");
     }
+    let http = reqwest::Client::builder().user_agent("ProVigil (SigmaHQ community rules sync)").timeout(Duration::from_secs(300)).build()?;
+    let resp = http.get(SIGMAHQ_ZIP).send().await.context("SigmaHQ not reached")?;
+    if !resp.status().is_success() {
+        bail!("SigmaHQ answered HTTP {}", resp.status().as_u16());
+    }
+    let zip = resp.bytes().await.context("SigmaHQ download broken off")?;
+    let rules = tokio::task::spawn_blocking(move || read_rules(&zip)).await??;
 
-    let mut all_urls: Vec<(String, String)> = Vec::new();
-    for (category, api_url) in &[
-        ("network", GITHUB_NETWORK_API),
-        ("linux",   GITHUB_LINUX_API),
-        ("windows", GITHUB_WINDOWS_API),
-        ("azure",   GITHUB_AZURE_API),
-    ] {
-        match collect_yaml_urls(&client, api_url).await {
-            Ok(urls) => {
-                info!("sigma_sync: {} {} rules found on SigmaHQ", urls.len(), category);
-                for (name, url) in urls {
-                    all_urls.push((format!("{}_{}", category, name), url));
+    // a failed lookup stops the sync: treating every rule as new would switch rules an admin turned off back on
+    let stored = stored_rules(ch).await?;
+    let now = chrono::Utc::now().timestamp() as u32;
+    let mut rows = Vec::new();
+    let mut s = Synced { found: rules.len(), ..Default::default() };
+    for r in rules {
+        match change(&r, stored.get(&r.id)) {
+            Change::None => {}
+            Change::Add => {
+                s.added += 1;
+                rows.push(Row::community(r, 1, now, now));
+            }
+            Change::Update { enabled, created_at } => {
+                s.updated += 1;
+                rows.push(Row::community(r, enabled, created_at, now));
+            }
+        }
+    }
+    // one INSERT per 500 rules: one part each, not one per rule
+    for chunk in rows.chunks(500) {
+        insert(ch, chunk).await.context("rules not stored")?;
+    }
+    s.updated += repaired;
+    Ok(s)
+}
+
+enum Change {
+    None,
+    Add,
+    Update { enabled: u8, created_at: u32 },
+}
+
+fn change(r: &Rule, stored: Option<&Stored>) -> Change {
+    match stored {
+        None => Change::Add,
+        // a client's own rule with the same id is never overwritten
+        Some(s) if !s.community || s.content == r.content => Change::None,
+        Some(s) => Change::Update { enabled: s.enabled, created_at: s.created_at },
+    }
+}
+
+/// The rules of the wanted folders, each id once. A wanted folder without any rule is an error: SigmaHQ
+/// moved it, and a sync that quietly brings less must not count as a good one.
+fn read_rules(zip: &[u8]) -> anyhow::Result<Vec<Rule>> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip)).context("SigmaHQ's answer is not a ZIP file")?;
+    let mut out = Vec::new();
+    let mut ids = HashSet::new();
+    let mut per_folder = [0usize; FOLDERS.len()];
+    let mut unusable = 0;
+    for i in 0..archive.len() {
+        let file = archive.by_index(i)?;
+        // "sigma-master/rules/windows/...": the first folder is the branch's
+        let Some(path) = file.name().ok().and_then(|n| n.split_once('/').map(|(_, p)| p.to_string())) else { continue };
+        let Some(folder) = FOLDERS.iter().position(|f| path.starts_with(f)) else { continue };
+        if !path.ends_with(".yml") || file.size() > MAX_RULE_BYTES {
+            continue;
+        }
+        let mut content = String::new();
+        if file.take(MAX_RULE_BYTES).read_to_string(&mut content).is_err() {
+            unusable += 1;
+            continue;
+        }
+        match parse_rule_content(&content) {
+            Ok(r) if r.id.is_empty() => unusable += 1,
+            Ok(r) => {
+                per_folder[folder] += 1;
+                if !GLOBAL_RULE_BLOCKLIST.contains(&r.id.as_str()) && ids.insert(r.id.clone()) {
+                    out.push(Rule { id: r.id, name: r.title, content });
                 }
             }
-            Err(e) => warn!("sigma_sync: failed fetching {} rules — {}", category, e),
+            Err(e) => {
+                unusable += 1;
+                tracing::debug!("sigma_sync: {path} not usable: {e}");
+            }
         }
     }
-
-    if all_urls.is_empty() {
-        return Err(anyhow::anyhow!(
-            "GitHub API returned no items — possible rate-limit or network issue"
-        ));
+    if let Some(i) = per_folder.iter().position(|n| *n == 0) {
+        return Err(anyhow!("no rules in SigmaHQ's folder {}", FOLDERS[i]));
     }
-
-    // a failed lookup stops the sync: treating every rule as new would re-enable rules an admin switched off
-    let existing_ids = get_community_rule_ids(ch).await?;
-    let mut new_rules: Vec<(String, String, String)> = Vec::new();
-
-    for (filename, url) in &all_urls {
-        let content = match client.get(url).send().await {
-            Ok(r) => match r.text().await { Ok(t) => t, Err(_) => continue },
-            Err(_) => continue,
-        };
-
-        let rule = match parse_rule_content(&content) {
-            Ok(r)  => r,
-            Err(e) => { warn!("sigma_sync: skipping {} — {}", filename, e); continue; }
-        };
-
-        if GLOBAL_RULE_BLOCKLIST.contains(&rule.id.as_str()) { continue; }
-        if existing_ids.contains(&rule.id) { continue; }
-        if new_rules.iter().any(|(id, _, _)| id == &rule.id) { continue; }
-
-        let dest = format!("{}/community_{}", rules_dir, filename);
-        let _ = std::fs::write(&dest, &content);
-        new_rules.push((rule.id, rule.title, content));
+    if unusable > 0 {
+        warn!("sigma_sync: {unusable} SigmaHQ rule files cannot be used by this engine");
     }
-
-    // one INSERT per 500 rules: one part each, not one per rule (thousands of rules)
-    let mut saved = 0usize;
-    for chunk in new_rules.chunks(500) {
-        match insert_community_rules(ch, chunk).await {
-            Ok(())  => saved += chunk.len(),
-            Err(e) => warn!("sigma_sync: CH insert failed for {} rules — {}", chunk.len(), e),
-        }
-    }
-
-    Ok(saved + repaired)
+    Ok(out)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// ClickHouse helpers — operate directly on ndr.sigma_rules (global shared table)
-// ─────────────────────────────────────────────────────────────────────────────
+// ── ClickHouse ───────────────────────────────────────────────────────────────
 
-async fn get_community_rule_ids(ch: &Client) -> anyhow::Result<HashSet<String>> {
-    #[derive(serde::Deserialize, clickhouse::Row)]
-    struct Row { id: String }
-    let rows: Vec<Row> = ch
-        .query("SELECT DISTINCT id FROM ndr.sigma_rules FINAL WHERE source = 'community'")
-        .fetch_all()
+#[derive(serde::Serialize, clickhouse::Row)]
+struct Row {
+    id: String,
+    name: String,
+    content: String,
+    tenant_id: String,
+    source: String,
+    enabled: u8,
+    created_at: u32,
+    updated_at: u32,
+}
+
+impl Row {
+    fn community(r: Rule, enabled: u8, created_at: u32, updated_at: u32) -> Self {
+        Row { id: r.id, name: r.name, content: r.content, tenant_id: "*".into(), source: "community".into(), enabled, created_at, updated_at }
+    }
+}
+
+async fn stored_rules(ch: &Client) -> anyhow::Result<HashMap<String, Stored>> {
+    let rows = ch
+        .query("SELECT id, content, enabled, toUInt32(created_at), source FROM ndr.sigma_rules FINAL")
+        .fetch_all::<(String, String, u8, u32, String)>()
         .await?;
-    Ok(rows.into_iter().map(|r| r.id).collect())
+    Ok(rows.into_iter().map(|(id, content, enabled, created_at, source)| (id, Stored { content, enabled, created_at, community: source == "community" })).collect())
 }
 
-async fn insert_community_rules(ch: &Client, rules: &[(String, String, String)]) -> anyhow::Result<()> {
-    #[derive(serde::Serialize, clickhouse::Row)]
-    struct NewRule {
-        id: String, name: String, content: String, tenant_id: String, source: String, enabled: u8, created_at: u32, updated_at: u32,
-    }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
+async fn insert(ch: &Client, rows: &[Row]) -> Result<(), clickhouse::error::Error> {
     let mut ins = ch.insert("ndr.sigma_rules")?;
-    for (id, name, content) in rules {
-        ins.write(&NewRule {
-            id: id.clone(), name: name.clone(), content: content.clone(), tenant_id: "*".into(),
-            source: "community".into(), enabled: 1, created_at: now, updated_at: now,
-        }).await?;
+    for r in rows {
+        ins.write(r).await?;
     }
-    ins.end().await?;
-    Ok(())
+    ins.end().await
 }
 
 pub(crate) async fn normalize_community_rule_scope(ch: &Client) -> anyhow::Result<usize> {
-    #[derive(serde::Deserialize, clickhouse::Row)]
-    struct Row {
-        id: String,
-        name: String,
-        content: String,
-        enabled: u8,
-    }
-
-    let misplaced = ch
-        .query(
-            "SELECT id, name, content, enabled FROM ndr.sigma_rules FINAL \
-             WHERE source = 'community' AND tenant_id != '*'",
-        )
-        .fetch_all::<Row>()
-        .await?;
-
-    let mut repaired = 0;
-    for row in misplaced {
+    let n: u64 = ch.query("SELECT count() FROM ndr.sigma_rules FINAL WHERE source = 'community' AND tenant_id != '*'").fetch_one().await?;
+    if n > 0 {
         ch.query(
-            "INSERT INTO ndr.sigma_rules \
-             (id, name, content, tenant_id, source, enabled, updated_at) \
-             VALUES (?, ?, ?, '*', 'community', ?, now())",
+            "INSERT INTO ndr.sigma_rules (id, name, content, tenant_id, source, enabled, created_at, updated_at) \
+             SELECT id, name, content, '*', 'community', enabled, created_at, now() FROM ndr.sigma_rules FINAL WHERE source = 'community' AND tenant_id != '*'",
         )
-        .bind(row.id)
-        .bind(row.name)
-        .bind(row.content)
-        .bind(row.enabled)
         .execute()
         .await?;
-        repaired += 1;
     }
-
-    Ok(repaired)
+    Ok(n as usize)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GitHub directory walker
-// ─────────────────────────────────────────────────────────────────────────────
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
 
-async fn collect_yaml_urls(
-    client:  &reqwest::Client,
-    api_url: &str,
-) -> anyhow::Result<Vec<(String, String)>> {
-    let resp = client.get(api_url)
-        .header("Accept", "application/vnd.github.v3+json")
-        .send().await?;
-
-    if !resp.status().is_success() {
-        return Err(anyhow::anyhow!("GitHub API returned {}", resp.status()));
+    fn rule(id: &str) -> String {
+        format!("title: T {id}\nid: {id}\nlogsource:\n    product: windows\ndetection:\n    selection:\n        EventID: 1\n    condition: selection\nlevel: high\n")
     }
 
-    let entries: Vec<serde_json::Value> = resp.json().await?;
-    let mut results = Vec::new();
+    fn archive(files: &[(&str, String)]) -> Vec<u8> {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, text) in files {
+            z.start_file(format!("sigma-master/{name}"), zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    }
 
-    for entry in &entries {
-        let typ  = entry["type"].as_str().unwrap_or("");
-        let name = entry["name"].as_str().unwrap_or("");
+    #[test]
+    fn every_folder_level_is_read_and_a_missing_folder_is_an_error() {
+        let mut files = vec![
+            ("rules/windows/builtin/security/account_management/a.yml", rule("a")),
+            ("rules/windows/process_creation/b.yml", rule("b")),
+            ("rules/windows/process_creation/b2.yml", rule("b")),
+            ("rules/linux/auditd/execve/c.yml", rule("c")),
+            ("rules/network/zeek/d.yml", rule("d")),
+            ("rules/network/zeek/blocked.yml", rule(GLOBAL_RULE_BLOCKLIST[0])),
+            ("rules/windows/broken.yml", "title: [".into()),
+            ("rules/macos/x.yml", rule("x")),
+            ("rules-emerging-threats/y.yml", rule("y")),
+        ];
+        assert!(read_rules(&archive(&files)).err().unwrap().to_string().contains("rules/cloud/azure/"));
+        files.push(("rules/cloud/azure/signin_logs/e.yml", rule("e")));
+        let mut ids: Vec<String> = read_rules(&archive(&files)).unwrap().into_iter().map(|r| r.id).collect();
+        ids.sort();
+        assert_eq!(ids, ["a", "b", "c", "d", "e"]);
+        assert!(read_rules(b"404: Not Found").is_err());
+    }
 
-        if typ == "file" && (name.ends_with(".yml") || name.ends_with(".yaml")) {
-            if let Some(url) = entry["download_url"].as_str() {
-                if !url.is_empty() {
-                    results.push((name.to_string(), url.to_string()));
-                }
-            }
-        } else if typ == "dir" {
-            if let Some(subdir_url) = entry["url"].as_str() {
-                if let Ok(r) = client.get(subdir_url)
-                    .header("Accept", "application/vnd.github.v3+json")
-                    .send().await
-                {
-                    if let Ok(sub_entries) = r.json::<Vec<serde_json::Value>>().await {
-                        for sub in &sub_entries {
-                            let sname = sub["name"].as_str().unwrap_or("");
-                            if sname.ends_with(".yml") || sname.ends_with(".yaml") {
-                                if let Some(url) = sub["download_url"].as_str() {
-                                    if !url.is_empty() {
-                                        results.push((
-                                            format!("{}_{}", name, sname),
-                                            url.to_string(),
-                                        ));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    #[test]
+    fn a_changed_rule_keeps_its_switch_and_a_clients_own_rule_is_left_alone() {
+        let r = Rule { id: "a".into(), name: "A".into(), content: "new".into() };
+        let s = |content: &str, community| Stored { content: content.into(), enabled: 0, created_at: 7, community };
+        assert!(matches!(change(&r, None), Change::Add));
+        assert!(matches!(change(&r, Some(&s("new", true))), Change::None));
+        assert!(matches!(change(&r, Some(&s("old", true))), Change::Update { enabled: 0, created_at: 7 }));
+        assert!(matches!(change(&r, Some(&s("old", false))), Change::None));
+    }
+
+    /// The real SigmaHQ download and the real feeds into a throwaway ClickHouse with an empty `ndr`
+    /// database. Run: CLICKHOUSE_URL=... cargo test live_sync -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_sync_stores_the_whole_rule_set_and_the_feeds() {
+        let ch = crate::clickhouse::ClickHouseConfig::from_env().build_client();
+        for q in [
+            "CREATE TABLE IF NOT EXISTS ndr.settings (key String, value String, updated_at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree(updated_at) ORDER BY key",
+            "CREATE TABLE IF NOT EXISTS ndr.sigma_rules (id String, name String, content String, enabled UInt8 DEFAULT 1, tenant_id String DEFAULT 'default', source String DEFAULT 'custom', created_at DateTime DEFAULT now(), updated_at DateTime DEFAULT now()) ENGINE = ReplacingMergeTree(updated_at) ORDER BY id",
+            crate::threat_intel::collector::TABLE_DDL,
+        ] {
+            ch.query(q).execute().await.unwrap();
+        }
+        let first = sync_now(&ch).await.unwrap();
+        let again = sync_now(&ch).await.unwrap();
+        println!("sigma: {} rules, {} added, then {} added and {} updated", first.found, first.added, again.added, again.updated);
+        assert!(first.found > 2_000 && again.added + again.updated == 0);
+        crate::threat_intel::collector::collect_due(&ch).await.unwrap();
+        for s in crate::sync_status::all(&ch).await.unwrap() {
+            println!("{}: {} items, {} added, needs key: {}, error: {:?}", s.source, s.items, s.added, s.needs_key, s.error);
         }
     }
-
-    Ok(results)
 }

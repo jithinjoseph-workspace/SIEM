@@ -442,7 +442,7 @@ pub fn spawn(state: AppState) {
             let mut tenants: Vec<String> = state.tenants.read().unwrap().iter().filter(|t| t.active).map(|t| crate::tenancy::normalize_tenant(&t.id)).collect();
             tenants.push(crate::tenancy::DEFAULT_TENANT.to_string());
             tenants.dedup();
-            for t in tenants {
+            for t in tenants.into_iter().filter(|t| crate::licence::client_has(&state, t, provigil_common::modules::UEBA)) {
                 let s = load(&state, &t).await;
                 if s.enabled && chrono::Utc::now().timestamp() - s.last_sync >= SYNC_EVERY {
                     match sync(&state, &t).await {

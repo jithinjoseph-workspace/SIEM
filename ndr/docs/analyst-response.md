@@ -373,6 +373,7 @@ Security Orchestration, Automation, and Response hub. Six tabs: **Cases**, **Pla
 | `isolationProgressComplete` | `boolean` | True when all steps done |
 | `isolationProgressSuccess` | `boolean` | True if isolation succeeded |
 | `isolationProgressError` | `string` | Error message if a step failed |
+| `listFailed` | `boolean` | One of the two servers did not answer, so the Blocks and Isolations lists may be incomplete |
 
 ### 2.9 Form Fields (Plain Properties)
 
@@ -386,9 +387,7 @@ Security Orchestration, Automation, and Response hub. Six tabs: **Cases**, **Pla
 | `intelGroup` | Attacker group label for threat intel entry |
 | `assigneeInput` | Inline assignee edit input |
 | `blockIp` | IP address for manual block |
-| `blockPort` | Optional port for manual block |
 | `blockDuration` | Duration in hours (default 24) |
-| `blockEnforcement` | `'rst' \| 'firewall' \| 'both'` |
 | `blockReason` | Optional reason text |
 | `isolateIp` | Target IP for isolation |
 | `isolateGateway` | Gateway IP (auto-populated from agent status) |
@@ -509,8 +508,8 @@ Sets `activeTab`, then calls the appropriate loader for the new tab (`loadCases`
 **`loadPlaybooks()`** — `GET /api/soar/native/playbooks`  
 **`loadIntegrations()`** — `GET /api/soar/integrations`  
 **`loadRuns()`** — `GET /api/soar/runs`  
-**`loadBlocks()`** — `GET /api/blocks`  
-**`loadIsolations()`** — `GET /api/isolations`
+**`loadBlocks()`** — `GET /api/blocks` (SIEM server) and `GET /api/ndr/blocks` (NDR engine), joined  
+**`loadIsolations()`** — `GET /api/isolations` and `GET /api/ndr/isolations`, joined
 
 ### 2.13 Case Operations
 
@@ -636,7 +635,7 @@ Animates step-by-step progress:
 Validates IP, closes modal, determines step labels based on enforcement type (ARP vs cloud/switch), calls `startIsolationProgress()`, wraps `isolateDevice()` in a Promise, calls `runIsolationSteps()` with delays `[800, 1800, 2800]`.
 
 **`restoreIsolation(iso)`**  
-Same progress animation pattern, calls `unisolateDevice(iso.id)`.
+Same progress animation pattern, calls `unisolateDevice(iso)`, which asks the server that holds the isolation.
 
 **`closeIsolationProgress()`** — Hides progress panel.  
 **`isolationMethodLabel(enforcement)`** — Returns the short name (before " — ") from `isolationEnforcementTypes`.
@@ -977,32 +976,29 @@ Timeline rendered chronologically:
 
 #### Active Blocks Tab
 
-**Header:** "Active Blocks" h3 + "TCP RST injection and firewall rules enforced by NDR sensors" sub-line.  
+**Header:** "Active Blocks" h3 + "At your firewall and cloud, and on PCs with our agent" sub-line.  
 **Toolbar:** Refresh button (with spinner while `loadingBlocks()`) + **"Block IP"** button (red).  
-**Empty state:** "No active blocks" + "Use the Block IP button or configure a playbook with block_ip action."
+**Empty state:** "No active blocks" + "Use the Block IP button, or a playbook that blocks an address."
 
-**Active blocks table columns:** Source IP + optional `:port` | Triggered By (yellow text = manual / primary text = other) | Enforcement (RST badge `bg-red-500/15 text-red-400` when `rst_injected`; firewall_type badge `bg-orange-500/15 text-orange-400` when firewall_type not "none"; "—" if neither) | Expires | Status badge (active=green / revoked=red / other=grey) | Reason (truncated) | Revoke button — **only rendered when `status === 'active'`**
+**Active blocks table columns:** Source IP + optional `:port` | Triggered By (yellow text = manual / primary text = other) | Enforcement (badges for the firewall, the cloud and the agent; RST only on old records; "—" if none) | Expires | Status badge (a block on a PC waits for its agent to confirm it) | Reason (truncated) | Revoke button
 
 **Block IP modal fields:**
 - Source IP* (required, monospace input)
-- **Port + Duration row** (2-column grid): Port (optional, 0–65535) | Duration hours (number, 1–720, default 24)
-- Enforcement — `<select>` with 3 options:
-  1. "RST Injection + Firewall API" (value: `both`)
-  2. "RST Injection Only" (value: `rst`)
-  3. "Firewall API Only" (value: `firewall`)
+- Duration hours (number, 1–720, default 24)
 - Reason (optional text input)
 - Error display (`blockError()`) in red box
+- Blocks at the customer's firewall and cloud. Cutting a live connection with the sensor is the "Cut connection" button on the NDR Alerts page: it resets that one TCP connection and is not a lasting block
 - Footer: "Cancel" + **"Block Now"** button (red, shows "Blocking…" spinner while `blockSaving()`)
 
 ---
 
 #### Isolated Devices Tab
 
-**Header:** "Isolated Devices" h3 + "ARP spoofing, switch VLAN quarantine, and cloud firewall deny rules" sub-line.  
+**Header:** "Isolated Devices" h3 + "With the NDR sensor, a switch, a cloud firewall or our agent on the PC" sub-line.  
 **Toolbar:** Refresh button (with spinner while `loadingIsolations()`) + **"Isolate Device"** button (amber).  
 **Empty state:** "No isolated devices" + "Isolate a device to cut it off from the network immediately."
 
-**Isolations table columns:** Target IP | Method badge (amber `bg-amber-500/15 text-amber-400`, shows `iso.method` field) | Enforcement (calls `isolationMethodLabel(enforcement)` — returns short-name before " — ") | Triggered By (yellow = manual / primary = other) | Isolated At | Status badge (active=amber / restored=green) | Reason (truncated) | Restore button — **only rendered when `status === 'active'`**
+**Isolations table columns:** Target IP | Method badge (amber `bg-amber-500/15 text-amber-400`, shows `iso.method` field) | Enforcement (calls `isolationMethodLabel(enforcement)` — returns short-name before " — ") | Triggered By (yellow = manual / primary = other) | Isolated At | Status badge (one on a PC waits for its agent to confirm it) | Reason (truncated) | Restore button
 
 **Isolate Device modal fields:**
 - Target IP* (required, monospace input)
@@ -1022,10 +1018,7 @@ Timeline rendered chronologically:
 - **Error message** (when complete and failed): red box with `isolationProgressError()` text
 - **Footer button**: "Please wait…" (disabled, while running) or **"Done"** button (amber, calls `closeIsolationProgress()`)
 
-**ARP isolation steps** (4 steps): "Connecting to sensor agent" / "Starting ARP poisoning" / "Applying iptables firewall rules" / "Confirming device isolation"  
-**Non-ARP isolation steps** (4 steps): "Connecting to sensor agent" / "Sending {ENFORCEMENT} quarantine command" / "Waiting for enforcement confirmation" / "Confirming device isolation"  
-**ARP restore steps** (4 steps): "Connecting to sensor agent" / "Stopping ARP poisoning" / "Removing iptables firewall rules" / "Network access restored"  
-**Non-ARP restore steps** (4 steps): "Connecting to sensor agent" / "Reverting {ENFORCEMENT} quarantine" / "Waiting for enforcement rollback" / "Network access restored"
+The steps name what is asked (the sensor, or the switch or cloud). The last one is green only after the server answered that it worked; its message is shown.
 
 ---
 
@@ -1100,11 +1093,12 @@ Full-screen overlay (`z-200`). Top bar: "Evidence Analysis" label + "✕ Close" 
 | `deleteIntegration(data)` | POST | `/api/soar/integrations/delete` | Deletes integration |
 | `getEventsByCid(cid)` | GET | `/api/events/by-cid?cid=...` | NDR events for a community_id |
 | `triggerEvidenceCapture(communityId)` | POST | `/api/evidence/trigger` | Triggers background evidence bundle capture |
-| `listActiveBlocks()` | GET | `/api/blocks` | Active IP blocks list |
-| `manualBlock(data)` | POST | `/api/blocks/manual` | Creates manual IP block |
-| `revokeBlock(id, sensor_id?)` | POST | `/api/blocks/revoke` | Revokes a block |
-| `listIsolations()` | GET | `/api/isolations` | Active device isolations |
-| `isolateDevice(data)` | POST | `/api/isolate` | Triggers device isolation |
+| `listActiveBlocks()` | GET | `/api/blocks` + `/api/ndr/blocks` | Active IP blocks of both servers |
+| `cutConnection(community_id)` | POST | `/api/ndr/blocks/manual` | Resets one TCP connection with the sensor |
+| `manualBlock(data)` | POST | `/api/blocks/manual` | Blocks an address at the firewall and cloud |
+| `revokeBlock(b)` | POST | `/api/blocks/revoke` or `/api/ndr/blocks/revoke` | Lifts a block on the server that holds it |
+| `listIsolations()` | GET | `/api/isolations` + `/api/ndr/isolations` | Active isolations of both servers |
+| `isolateDevice(data)` | POST | `/api/ndr/isolate` (ARP) or `/api/isolate` | Isolates with the sensor, or with a switch, cloud or agent |
 | `unisolateDevice(id)` | POST | `/api/unisolate` | Restores isolated device |
 | `addManualIoc(type, value, group?)` | POST | `/api/threat-intel/add` | Adds IP to threat intel watchlist |
 | `getAgentStatus()` | GET | `/api/agent-status` | Sensor agent status (used to pre-fill gateway IP) |
@@ -1124,10 +1118,10 @@ Full-screen overlay (`z-200`). Top bar: "Evidence Analysis" label + "✕ Close" 
 | Integration CRUD | `/api/soar/integrations/*` | CRUD on `soar_integrations`; configs stored as JSON; test endpoint makes live HTTP call to integration target |
 | `trigger_evidence_capture` | `POST /api/evidence/trigger` | Background task: acquires semaphore, builds ZIP bundle, saves to `/opt/ndr/evidence/{tenant}/{date}/`, persists record |
 | `list_active_blocks` | `GET /api/blocks` | Reads `active_blocks` table, filtered by tenant and not-expired |
-| `manual_block` | `POST /api/blocks/manual` | Inserts block record; dispatches block command to sensor agent via agent message queue |
-| `revoke_active_block` | `POST /api/blocks/revoke` | Marks block as revoked; dispatches revoke command to sensor agent |
+| `manual_block` | `POST /api/blocks/manual` | Cuts one TCP connection, found by `community_id`, after the guardrails of the SIEM server allow it |
+| `revoke_active_block` | `POST /api/blocks/revoke` | Lifts the block first, then marks it as revoked |
 | `list_isolations` | `GET /api/isolations` | Active device isolation records for tenant |
-| `isolate_device_handler` | `POST /api/isolate` | Dispatches isolation command to sensor agent based on enforcement type; records in `device_isolations` table |
+| `isolate_device_handler` | `POST /api/isolate` | ARP isolation with the sensor after the guardrails allow it; recorded in `device_isolations` only when the sensor did it |
 | `unisolate_device_handler` | `POST /api/unisolate` | Dispatches restore command; updates isolation record status |
 
 ### 2.25 Auto-Trigger Behaviour (Rust Engine)
@@ -1165,11 +1159,11 @@ updateCaseStatus(status)
 
 submitIsolation()
   └─ startIsolationProgress() → showIsolationProgress panel
-       └─ isolateDevice({ target_ip, enforcement, ... }) → POST /api/isolate
-             └─ Rust: dispatches to sensor agent → records in device_isolations
+       └─ isolateDevice({ target_ip, enforcement, ... }) → POST /api/ndr/isolate (ARP) or /api/isolate
+             └─ guardrails → sensor, switch, cloud or agent → recorded when it worked
 
 Rust alert pipeline (background, no UI trigger)
   └─ if score >= soar_threshold → execute_native_playbooks()
-       └─ matching playbooks → dispatch action (Slack/webhook/etc.)
+       └─ matching playbooks → guardrails of the SIEM server (allowed, refused, or waits for an admin) → action
   └─ if severity >= HIGH     → build_evidence_bundle() (auto-capture)
 ```

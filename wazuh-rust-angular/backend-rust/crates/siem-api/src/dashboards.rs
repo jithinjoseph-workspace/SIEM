@@ -210,6 +210,14 @@ pub async fn remove(State(state): State<AppState>, Extension(ctx): Extension<Aut
 /// `POST /api/v1/dashboards/widget-data` `{widget}` → `{points: [{key, value}], previous}`;
 /// for a number, `previous` is the same count one period earlier.
 pub async fn widget_data(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>, Json(w): Json<Widget>) -> Response {
+    let page = match w.source.as_str() {
+        "network" => "alerts|dashboard",
+        "events" => "siem-logs|siem-alerts|siem-dashboard",
+        _ => "siem-alerts|siem-dashboard",
+    };
+    if !ctx.has_permission(page) {
+        return err(StatusCode::FORBIDDEN, "Your user has no permission for this widget's data");
+    }
     let (sql, binds) = match widget_sql(&w, 0) {
         Ok(x) => x,
         Err(e) => return err(StatusCode::BAD_REQUEST, e),

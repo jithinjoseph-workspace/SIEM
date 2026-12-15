@@ -264,7 +264,7 @@ export class TourService {
         element: '.intel-stats-bar',
         badge: 'THREAT INTEL',
         title: 'Threat Intelligence Center',
-        desc: 'Real-time IOC feeds from Feodo Tracker, MalwareBazaar, and URLhaus for malicious IPs, hashes, and URLs.',
+        desc: 'Public threat feeds (abuse.ch, Spamhaus, CISA and more) for malicious IPs, hashes, and URLs.',
         side: 'bottom',
         align: 'center',
       });

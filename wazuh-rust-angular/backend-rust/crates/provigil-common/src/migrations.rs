@@ -365,19 +365,22 @@ SETTINGS index_granularity = 8192"#),
 
     ("ndr.threat_intel", r#"
 CREATE TABLE IF NOT EXISTS ndr.threat_intel ON CLUSTER ndr_cluster (
-    attack_type   String,
-    collected_at  DateTime DEFAULT now(),
-    src_ip        String   DEFAULT '',
-    threat_intel  UInt8    DEFAULT 0,
-    confidence    Float32  DEFAULT 0,
-    country       String   DEFAULT '',
-    asn            String  DEFAULT '',
-    tags          Array(String)
+    id             String   DEFAULT generateUUIDv4(),
+    source         String,
+    attack_type    String,
+    severity       String   DEFAULT 'MEDIUM',
+    ioc_type       String   DEFAULT '',
+    ioc_value      String   DEFAULT '',
+    description    String   DEFAULT '',
+    raw            String   DEFAULT '{}',
+    collected_at   DateTime DEFAULT now(),
+    expires_at     DateTime DEFAULT now() + INTERVAL 7 DAY,
+    threat_pattern String   DEFAULT ''
 ) ENGINE = ReplicatedMergeTree(
     '/clickhouse/tables/all/ndr/threat_intel', '{replica}'
 )
 ORDER BY (attack_type, collected_at)
-TTL collected_at + INTERVAL 90 DAY
+TTL expires_at
 SETTINGS index_granularity = 8192"#),
 ];
 

@@ -5,7 +5,7 @@
 //! (rule id 950000-999999 from the Sigma rule's id, groups "sigma" + its tags,
 //! MITRE from its `attack.*` tags), so triage, SOAR and the investigation see it.
 //!
-//! First sync when the table is empty, then weekly; rules reload every 30 minutes.
+//! SigmaHQ is synced daily (new and changed rules); rules reload every 30 minutes.
 //! API: `/api/v1/siem/sigma` (status and rules), `/api/v1/siem/sigma/sync` (super admin).
 
 use std::collections::HashMap;
@@ -18,13 +18,14 @@ use axum::response::IntoResponse;
 use axum::Json;
 use provigil_common::detection::{parse_rule_content, DetectionEngine, DetectionMatch};
 use provigil_common::normalizer::{EventSource, NormalizedEvent};
+use provigil_common::sigma_sync::{self, Synced};
+use provigil_common::sync_status::SyncStatus;
 use serde_json::{json, Map, Value};
 
 use crate::tenancy::AuthCtx;
 use crate::AppState;
 
 const RELOAD_SECS: u64 = 1800;
-const SYNC_SECS: u64 = 7 * 24 * 3600;
 
 fn engine() -> &'static RwLock<DetectionEngine> {
     static E: OnceLock<RwLock<DetectionEngine>> = OnceLock::new();
@@ -37,17 +38,13 @@ pub fn rule_count() -> usize {
 }
 
 /// provigil-common's own ClickHouse client (its crate version), with siem-api's settings.
-fn common_config() -> provigil_common::clickhouse::ClickHouseConfig {
+pub(crate) fn common_config() -> provigil_common::clickhouse::ClickHouseConfig {
     provigil_common::clickhouse::ClickHouseConfig {
         url: std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://localhost:8123".into()),
         database: "ndr".into(),
         user: std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into()),
         password: provigil_common::clickhouse::password(),
     }
-}
-
-fn rules_dir() -> String {
-    crate::data_file_path("sigma").to_string_lossy().into_owned()
 }
 
 /// The enabled rules of `ndr.sigma_rules` into the engine; the number loaded.
@@ -90,24 +87,10 @@ async fn stored(state: &AppState) -> u64 {
     state.db.root().query("SELECT count() FROM ndr.sigma_rules FINAL").fetch_one::<u64>().await.unwrap_or(0)
 }
 
-/// `ndr.settings` key: when the last SigmaHQ sync succeeded (unix seconds), so the weekly sync
-/// keeps its schedule across restarts.
-const LAST_SYNC_KEY: &str = "sigma_last_sync";
-
-async fn last_sync(state: &AppState) -> Option<i64> {
-    let v: String = state.db.root().query("SELECT value FROM ndr.settings FINAL WHERE key = ?").bind(LAST_SYNC_KEY).fetch_one().await.ok()?;
-    v.trim().parse().ok()
-}
-
-async fn mark_synced(state: &AppState, at: i64) {
-    if let Err(e) = state.db.root().query("INSERT INTO ndr.settings (key, value) VALUES (?, ?)").bind(LAST_SYNC_KEY).bind(at.to_string()).execute().await {
-        tracing::warn!("sigma: sync time not saved: {e}");
-    }
-}
-
-/// A sync is due without rules, without a recorded sync, or a week after the last one.
-fn sync_due(stored: u64, last: Option<i64>, now: i64) -> bool {
-    stored == 0 || last.is_none_or(|t| now - t >= SYNC_SECS as i64)
+/// The last SigmaHQ sync, and its error if it failed.
+async fn last_sync() -> Result<SyncStatus, String> {
+    let all = provigil_common::sync_status::all(&common_config().build_client()).await.map_err(|e| e.to_string())?;
+    Ok(all.into_iter().find(|s| s.source == sigma_sync::STATUS).unwrap_or(SyncStatus { every: sigma_sync::EVERY_SECS, ..Default::default() }))
 }
 
 pub fn spawn(state: AppState) {
@@ -115,16 +98,14 @@ pub fn spawn(state: AppState) {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
             if state.db.is_connected() {
-                let now = chrono::Utc::now().timestamp();
-                if sync_due(stored(&state).await, last_sync(&state).await, now) {
-                    match provigil_common::sigma_sync::sync_now(&common_config().build_client(), &rules_dir()).await {
-                        Ok(n) => {
-                            tracing::info!("sigma: {n} new SigmaHQ rule(s) saved");
-                            mark_synced(&state, now).await;
-                        }
-                        // not recorded: tried again at the next check
-                        Err(e) => tracing::warn!("sigma: SigmaHQ sync failed: {e}"),
-                    }
+                // recorded in ClickHouse: the daily schedule survives restarts, a failure is tried again after an hour
+                match last_sync().await {
+                    Ok(s) if s.due(chrono::Utc::now().timestamp()) => match sigma_sync::sync_now(&common_config().build_client()).await {
+                        Ok(r) => tracing::info!("sigma: {} SigmaHQ rules, {} new, {} changed", r.found, r.added, r.updated),
+                        Err(e) => tracing::warn!("sigma: SigmaHQ sync failed: {e:#}"),
+                    },
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("sigma: last sync not read: {e}"),
                 }
                 match reload(&state).await {
                     Ok(n) => tracing::info!("sigma: {n} rule(s) loaded"),
@@ -375,26 +356,32 @@ pub async fn status(State(state): State<AppState>, Extension(ctx): Extension<Aut
         "status": "ok",
         "loaded": rules.len(),
         "stored": stored(&state).await,
+        "sync": last_sync().await.ok(),
         "by_product": by_product,
         "matches_24h": recent.iter().map(|r| json!({ "rule_id": r.rule_id, "title": r.title, "level": r.level, "alerts": r.alerts, "last_seen": r.last / 1000, "first_seen": r.first / 1000, "hosts": r.hosts })).collect::<Vec<_>>(),
         "rules": rules.iter().take(5000).map(|r| json!({ "id": r["id"], "title": r["title"], "severity": r["severity"], "product": r["logsource"]["product"], "category": r["logsource"]["category"], "service": r["logsource"]["service"], "tags": r["tags"] })).collect::<Vec<_>>(),
     }))
 }
 
-/// `POST /api/v1/siem/sigma/sync` (super admin): fetch new SigmaHQ rules now and reload.
+/// `GET /api/rules/sync-community`: when the SigmaHQ rules were last synced, for the Rules page.
+pub async fn sync_state() -> Json<Value> {
+    Json(json!({ "status": "ok", "sync": last_sync().await.ok() }))
+}
+
+/// `POST /api/v1/siem/sigma/sync` (super admin): fetch new and changed SigmaHQ rules now and reload.
 pub async fn sync(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> axum::response::Response {
     if !ctx.is_super() {
         return (StatusCode::FORBIDDEN, Json(json!({ "status": "error", "message": "Platform admins only" }))).into_response();
     }
     match sync_community(&state).await {
-        Ok((s, l)) => Json(json!({ "status": "ok", "saved": s, "loaded": l })).into_response(),
+        Ok((s, l)) => Json(json!({ "status": "ok", "saved": s.added, "updated": s.updated, "loaded": l })).into_response(),
         Err(e) => Json(json!({ "status": "error", "message": e })).into_response(),
     }
 }
 
-/// New SigmaHQ rules into `ndr.sigma_rules`, then the engine reloaded: (saved, loaded).
-pub async fn sync_community(state: &AppState) -> Result<(usize, usize), String> {
-    let saved = provigil_common::sigma_sync::sync_now(&common_config().build_client(), &rules_dir()).await.map_err(|e| format!("SigmaHQ sync failed: {e}"))?;
+/// New and changed SigmaHQ rules into `ndr.sigma_rules`, then the engine reloaded: (synced, loaded).
+pub async fn sync_community(state: &AppState) -> Result<(Synced, usize), String> {
+    let saved = sigma_sync::sync_now(&common_config().build_client()).await.map_err(|e| format!("SigmaHQ sync failed: {e:#}"))?;
     let loaded = reload(state).await.map_err(|e| format!("rules not reloaded: {e}"))?;
     Ok((saved, loaded))
 }
@@ -402,15 +389,6 @@ pub async fn sync_community(state: &AppState) -> Result<(usize, usize), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn weekly_sync_survives_restarts() {
-        let now = 1_800_000_000;
-        assert!(sync_due(0, Some(now), now), "no rules: sync");
-        assert!(sync_due(1440, None, now), "rules but no recorded sync: sync once");
-        assert!(!sync_due(1440, Some(now - 3600), now), "synced an hour ago: wait");
-        assert!(sync_due(1440, Some(now - SYNC_SECS as i64), now), "a week ago: sync");
-    }
 
     const RULE: &str = r#"
 title: Local Accounts Discovery via net1

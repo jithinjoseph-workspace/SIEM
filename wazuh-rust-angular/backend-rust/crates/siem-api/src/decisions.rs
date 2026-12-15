@@ -393,7 +393,8 @@ fn neural_facts(f: &mut Facts, rec: Option<&siem_triage::Recommendation>) {
     }
 }
 
-/// SOAR `block_ip` (the alert's source IP) and `isolate_host` (the alert's host):
+/// SOAR `block_ip` (the alert's source IP) and `isolate_host` (the alert's host; a network
+/// detection: its internal address, its risk score read as a level):
 /// Ok = run it now; Err((run status, detail)) = held or denied.
 pub async fn gate_network(state: &AppState, pb: &provigil_common::soar::SoarNativePlaybook, ctx: &provigil_common::soar::SoarContext) -> Result<(), (String, String)> {
     let action = pb.action_type.as_str();
@@ -403,15 +404,21 @@ pub async fn gate_network(state: &AppState, pb: &provigil_common::soar::SoarNati
     let alert = ctx.alert.clone().unwrap_or(Value::Null);
     let agent_id = alert["agent"]["id"].as_str().unwrap_or("").to_string();
     let rule_id = alert["rule"]["id"].as_str().and_then(|r| r.parse::<u32>().ok()).or_else(|| alert["rule"]["id"].as_u64().map(|r| r as u32)).unwrap_or(0);
-    let level = alert["rule"]["level"].as_u64().unwrap_or(0);
+    let network = ctx.alert.is_none();
+    let level = if network { (ctx.score * 15.0 / 100.0).round() as u64 } else { alert["rule"]["level"].as_u64().unwrap_or(0) };
     let config: Value = serde_json::from_str(&pb.action_config).unwrap_or(json!({}));
     let hours = config["duration_hours"].as_u64().or_else(|| config["duration_hours"].as_str().and_then(|h| h.parse().ok())).unwrap_or(24);
     let (ip, what, rules) = if action == "isolate_host" {
-        (alert["agent"]["ip"].as_str().unwrap_or("").to_string(), "the host that raised the alert", isolate_rules(&s))
+        let ip = if network { provigil_common::soar::contain::target(ctx, &config) } else { alert["agent"]["ip"].as_str().map(String::from) };
+        (ip.unwrap_or_default(), "the host that raised the alert", isolate_rules(&s))
     } else {
         (ctx.src_ip.clone(), "the alert's source IP", block_rules(&s))
     };
     let parsed = ip.parse::<IpAddr>().ok();
+    // nothing to decide, and it must not count against the hourly limit
+    if network && action == "isolate_host" && parsed.is_none() {
+        return Err(("failed".into(), "no internal address on this detection to isolate".into()));
+    }
 
     let triage = crate::triage::load(state, tenant).await;
     let rec = triage.recs.iter().find(|r| r.rule_id == rule_id && r.agent_id == agent_id && (r.src_ip.is_empty() || r.src_ip == ctx.src_ip));
@@ -422,7 +429,7 @@ pub async fn gate_network(state: &AppState, pb: &provigil_common::soar::SoarNati
     f.insert("target.ip".into(), fact(Val::Str(ip.clone()), Origin::Context, what));
     f.insert("target.public".into(), fact(Val::Bool(parsed.is_some_and(provigil_common::soar::is_public)), Origin::Symbolic, "address class"));
     protected_fact(&mut f, loaded.as_ref(), parsed);
-    f.insert("alert.level".into(), fact(Val::Num(level as f64), Origin::Context, &format!("rule {rule_id}: {}", alert["rule"]["description"].as_str().unwrap_or(""))));
+    f.insert("alert.level".into(), fact(Val::Num(level as f64), Origin::Context, &if network { format!("network detection, risk score {:.0}", ctx.score) } else { format!("rule {rule_id}: {}", alert["rule"]["description"].as_str().unwrap_or("")) }));
     f.insert("intel.malicious".into(), fact(Val::Bool(ctx.is_malicious), Origin::Context, "threat intel, VirusTotal or the threat swarm"));
     // unknown (database error) = missing, which holds the action (fail-safe)
     if let Some(n) = allowed_last_hour(state, tenant, action).await {
@@ -434,10 +441,14 @@ pub async fn gate_network(state: &AppState, pb: &provigil_common::soar::SoarNati
     }
     neural_facts(&mut f, rec);
 
-    let params = json!({
+    let mut params = json!({
         "agent_id": agent_id, "ip": ip, "hours": hours, "playbook": pb.name, "alert_id": alert["id"],
         "enforcement": config["enforcement"], "quarantine_vlan": config["quarantine_vlan"],
     });
+    if network {
+        params["playbook_id"] = json!(pb.id);
+        params["network"] = json!(ctx);
+    }
     let r = match decide_once(state, tenant, action, &ip, &format!("soar:{}", pb.name), f, rules, params).await {
         Ok(Ok(r)) => r,
         Ok(Err((Outcome::Denied, id))) => return Err(("denied".into(), format!("Refused again, as in decision {id}"))),
@@ -477,14 +488,14 @@ pub async fn gate_suppress(state: &AppState, tenant: &str, user: &str, rec: &sie
 
 /// A person blocking or isolating from the console (`manual_block` / `manual_isolate`):
 /// recorded, and refused on a protected asset or when that cannot be checked. Ok(decision id).
-pub async fn gate_manual(state: &AppState, ctx: &AuthCtx, tenant: &str, action: &str, ip: &str, params: Value) -> Result<String, String> {
+pub async fn gate_manual(state: &AppState, user: &str, tenant: &str, action: &str, ip: &str, params: Value) -> Result<String, String> {
     let loaded = settings(state, tenant).await;
     let s = loaded.clone().unwrap_or_default();
     let mut f = Facts::new();
-    f.insert("target.ip".into(), fact(Val::Str(ip.to_string()), Origin::Human, &format!("entered by {}", ctx.username)));
+    f.insert("target.ip".into(), fact(Val::Str(ip.to_string()), Origin::Human, &format!("entered by {user}")));
     protected_fact(&mut f, loaded.as_ref(), ip.parse::<IpAddr>().ok());
     let _chain = chain_lock().lock().await;
-    let r = record_locked(state, tenant, action, ip, &ctx.username, f, manual_rules(&s), params)
+    let r = record_locked(state, tenant, action, ip, user, f, manual_rules(&s), params)
         .await
         .map_err(|e| format!("The decision could not be recorded, so nothing was done: {e}"))?;
     match r.outcome {
@@ -719,6 +730,7 @@ async fn execute(state: &AppState, tenant: &str, held: &Record) -> Value {
     let p = &held.params;
     let reason = format!("approved decision {}", held.id);
     let res = match held.action.as_str() {
+        _ if p["network"].is_object() => crate::ndr_link::run_approved(tenant, p, &reason).await,
         "block_ip" => crate::response::block(state, tenant, p["ip"].as_str().unwrap_or(""), p["hours"].as_u64().unwrap_or(24), p["enforcement"].as_str().unwrap_or("both"), p["agent_id"].as_str(), &format!("soar:{}", p["playbook"].as_str().unwrap_or("")), &format!("Playbook: {} ({reason})", p["playbook"].as_str().unwrap_or("")))
             .await
             .map(|(_, d)| d),

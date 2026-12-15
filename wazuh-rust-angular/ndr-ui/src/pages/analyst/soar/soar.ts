@@ -1,5 +1,6 @@
 import { SiemService } from '../../../services/siem/siem.service';
 import { Component, OnInit, ChangeDetectionStrategy, ViewChild, ElementRef, signal, computed, inject } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { HttpClient } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -36,7 +37,7 @@ interface FlowStep {
 @Component({
     selector: 'app-soar',
     standalone: true,
-    imports: [CommonModule, RouterLink, LucideAngularModule, FormsModule],
+    imports: [NeedsLevel, CommonModule, RouterLink, LucideAngularModule, FormsModule],
     templateUrl: './soar.html',
     styleUrl: './soar.css',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -104,6 +105,8 @@ export class Soar implements OnInit {
 
     // Isolations
     isolations        = signal<any[]>([]);
+    /** One of the two servers holding blocks and isolations did not answer. */
+    listFailed        = signal(false);
     loadingIsolations = signal(false);
     showIsolateModal  = signal(false);
     isolateSaving     = signal(false);
@@ -163,14 +166,12 @@ export class Soar implements OnInit {
     assigneeInput     = '';
 
     blockIp          = '';
-    blockPort: number | null = null;
     blockDuration    = 24;
-    blockEnforcement: 'rst' | 'firewall' | 'both' = 'both';
     blockReason      = '';
 
     isolateIp        = '';
-    isolateGateway   = '192.168.1.1';
-    isolateEnforcement: 'arp' | 'unifi' | 'cisco' | 'aruba' | 'snmp' | 'aws_sg' | 'azure_nsg' | 'gcp_vpc' = 'arp';
+    isolateGateway   = '';
+    isolateEnforcement: 'agent' | 'arp' | 'unifi' | 'cisco' | 'aruba' | 'snmp' | 'aws_sg' | 'azure_nsg' | 'gcp_vpc' = 'arp';
     isolateVlan      = 999;
     isolateReason    = '';
 
@@ -256,7 +257,8 @@ export class Soar implements OnInit {
 
     // ── Constants ─────────────────────────────────────────────────────────────
     isolationEnforcementTypes = [
-        { value: 'arp',       label: 'ARP Spoofing (instant, agent-side)' },
+        { value: 'agent',     label: 'ProVigil agent (Windows firewall)' },
+        { value: 'arp',       label: 'NDR sensor (ARP)' },
         { value: 'unifi',     label: 'UniFi — Block Station (REST)' },
         { value: 'cisco',     label: 'Cisco IOS — VLAN quarantine (SNMP)' },
         { value: 'aruba',     label: 'Aruba CX — Access VLAN (REST)' },
@@ -909,6 +911,7 @@ export class Soar implements OnInit {
         this.sensorIds = this.auth.getSensorIds();
         const user = this.auth.getUser();
         this.currentUsername = user?.username || user?.name || '';
+        this.api.getSoarTools().subscribe({ next: (r: any) => { if (r?.data) this.locked.set(r.data); this.setUp.set(r?.set_up || []); }, error: reportRxjsError });
         this.loadCases();
         this.loadPlaybooks();
         this.loadIntegrations();
@@ -916,7 +919,7 @@ export class Soar implements OnInit {
         this.siem.getIncidentMetrics(30).subscribe(m => this.incidentMetrics.set(m));
         // ?tab=integrations from the Integrations catalogue
         const tab = new URLSearchParams(location.search).get('tab');
-        if (tab === 'integrations' || tab === 'playbooks') this.switchTab(tab);
+        if (tab === 'playbooks' || (tab === 'integrations' && this.auth.hasPermission('soar', 'full'))) this.switchTab(tab);
         this.loadCaseSettings();
     }
 
@@ -1081,6 +1084,8 @@ export class Soar implements OnInit {
     }
 
     loadIntegrations() {
+        // the settings of integrations are for level Full; the others know from `setUp` which exist
+        if (!this.auth.hasPermission('soar', 'full')) return;
         this.api.getIntegrations().subscribe({
             next: (res: any) => { this.integrations.set(res.integrations || []); },
             error: reportRxjsError
@@ -1106,28 +1111,31 @@ export class Soar implements OnInit {
         if (tab === 'identity')     this.loadQuarantine();
     }
 
+    /** A block or isolation sent to a PC counts when its agent confirms it. */
+    responseStatus(s: string): string {
+        return s === 'pending' ? 'waiting for the agent' : s === 'unconfirmed' ? 'agent did not confirm' : s;
+    }
+
     // ── Blocks ────────────────────────────────────────────────────────────────
     loadBlocks() {
         this.loadingBlocks.set(true);
         this.api.listActiveBlocks().subscribe({
-            next: (res: any) => { this.activeBlocks.set(res.data || []); this.loadingBlocks.set(false); },
+            next: res => { this.activeBlocks.set(res.data); this.listFailed.set(res.failed); this.loadingBlocks.set(false); },
             error: () => this.loadingBlocks.set(false),
         });
     }
 
     revokeBlock(b: any) {
         if (!confirm(`Revoke block on ${b.src_ip}?`)) return;
-        this.api.revokeBlock(b.id, b.sensor_id || undefined).subscribe({
-            next: () => this.loadBlocks(),
-            error: () => alert('Failed to revoke block'),
+        this.api.revokeBlock(b).subscribe({
+            next: (r: any) => { if (r?.message) alert(r.message); this.loadBlocks(); },
+            error: (e: any) => alert(e?.error?.message || 'Failed to revoke block'),
         });
     }
 
     openBlockModal() {
         this.blockIp = '';
-        this.blockPort = null;
         this.blockDuration = 24;
-        this.blockEnforcement = 'both';
         this.blockReason = '';
         this.blockError.set('');
         this.showBlockModal.set(true);
@@ -1139,9 +1147,7 @@ export class Soar implements OnInit {
         this.blockError.set('');
         this.api.manualBlock({
             src_ip:         this.blockIp.trim(),
-            src_port:       this.blockPort ?? undefined,
             duration_hours: this.blockDuration,
-            enforcement:    this.blockEnforcement,
             reason:         this.blockReason || undefined,
         }).subscribe({
             next: (res: any) => {
@@ -1157,7 +1163,7 @@ export class Soar implements OnInit {
     loadIsolations() {
         this.loadingIsolations.set(true);
         this.api.listIsolations().subscribe({
-            next: (res: any) => { this.isolations.set(res.data || []); this.loadingIsolations.set(false); },
+            next: res => { this.isolations.set(res.data); this.listFailed.set(res.failed); this.loadingIsolations.set(false); },
             error: () => this.loadingIsolations.set(false),
         });
     }
@@ -1165,7 +1171,7 @@ export class Soar implements OnInit {
     openIsolateModal() {
         this.isolateIp = '';
         this.isolateGateway = '';
-        this.isolateEnforcement = 'arp';
+        this.isolateEnforcement = (this.isolateWith()[0]?.value ?? 'agent') as typeof this.isolateEnforcement;
         this.isolateVlan = 999;
         this.isolateReason = '';
         this.isolateError.set('');
@@ -1206,10 +1212,13 @@ export class Soar implements OnInit {
             this.isolationProgressSteps.update(s => s.map(st => ({ ...st, status: 'done' as const })));
             this.isolationProgressComplete.set(true);
             this.isolationProgressSuccess.set(true);
-            if (res?.status !== 'success' && res?.message) {
+            if (res?.status !== 'success' && res?.status !== 'ok') {
                 this.isolationProgressSteps.update(s => { const ns = [...s]; ns[ns.length - 1] = { ...ns[ns.length - 1], status: 'error' }; return ns; });
                 this.isolationProgressSuccess.set(false);
-                this.isolationProgressError.set(res.message);
+                this.isolationProgressError.set(res?.message || 'Request failed');
+            } else if (res?.message) {
+                // what really happened, e.g. sent to the agent and not confirmed yet
+                this.isolationProgressSteps.update(s => s.map((st, i) => i === s.length - 1 ? { ...st, label: res.message } : st));
             }
         } catch (err: any) {
             timers.forEach(t => clearTimeout(t));
@@ -1230,10 +1239,9 @@ export class Soar implements OnInit {
         const ip = this.isolateIp.trim();
         const enforcement = this.isolateEnforcement;
         this.showIsolateModal.set(false);
-        const isArp = enforcement === 'arp';
-        const steps = isArp
-            ? ['Connecting to sensor agent', 'Starting ARP poisoning', 'Applying iptables firewall rules', 'Confirming device isolation']
-            : ['Connecting to sensor agent', `Sending ${enforcement.toUpperCase()} quarantine command`, 'Waiting for enforcement confirmation', 'Confirming device isolation'];
+        const steps = enforcement === 'arp'
+            ? ['Asking the sensor', 'Isolating the device', 'Device isolated']
+            : ['Sending the request', `Isolating with ${this.isolationMethodLabel(enforcement)}`, 'Device isolated'];
         this.startIsolationProgress('Isolating Device', ip, steps);
         const apiPromise = new Promise<any>((resolve, reject) => {
             this.api.isolateDevice({ target_ip: ip, gateway_ip: this.isolateGateway || undefined, enforcement, quarantine_vlan: this.isolateVlan, reason: this.isolateReason || undefined })
@@ -1244,13 +1252,12 @@ export class Soar implements OnInit {
 
     restoreIsolation(iso: any) {
         const enforcement = iso.enforcement || 'arp';
-        const isArp = enforcement === 'arp';
-        const steps = isArp
-            ? ['Connecting to sensor agent', 'Stopping ARP poisoning', 'Removing iptables firewall rules', 'Network access restored']
-            : ['Connecting to sensor agent', `Reverting ${enforcement.toUpperCase()} quarantine`, 'Waiting for enforcement rollback', 'Network access restored'];
+        const steps = enforcement === 'arp'
+            ? ['Asking the sensor', 'Lifting the isolation', 'Network access restored']
+            : ['Sending the request', `Lifting the isolation with ${this.isolationMethodLabel(enforcement)}`, 'Network access restored'];
         this.startIsolationProgress('Restoring Device', iso.target_ip, steps);
         const apiPromise = new Promise<any>((resolve, reject) => {
-            this.api.unisolateDevice(iso.id).subscribe({ next: resolve, error: reject });
+            this.api.unisolateDevice(iso).subscribe({ next: resolve, error: reject });
         });
         this.runIsolationSteps(apiPromise, [800, 1800, 2800]);
     }
@@ -2114,6 +2121,21 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
         { value: 'ad_disable_user', label: 'Disable the user (Active Directory)' },
         { value: 'quarantine_email', label: 'Quarantine the e-mail (Microsoft 365)' },
     ];
+    /** What the client's licence does not open (provigil-common soar/needs.rs): tool → the module it lacks. */
+    locked = signal<Record<'integrations' | 'actions' | 'conditions', Record<string, string>>>({ integrations: {}, actions: {}, conditions: {} });
+    /** Whether to offer a tool; `current` keeps the value a saved playbook already has in its list. */
+    can(part: 'integrations' | 'actions' | 'conditions', tool: string, current?: string): boolean {
+        return !this.locked()[part][tool] || tool === current;
+    }
+    stepActionsFor(current: string) { return this.stepActions.filter(a => this.can('actions', a.value, current)); }
+    condFieldsFor(current: string) { return this.condFields.filter(f => this.can('conditions', f.value, current)); }
+    get hasNdr(): boolean { return this.auth.hasFeature('ndr'); }
+    get hasEdr(): boolean { return this.auth.hasFeature('edr'); }
+    /** Ways to isolate: our agent (EDR), our sensor (NDR), and the licensed switches and clouds. */
+    isolateWith() {
+        return this.isolationEnforcementTypes.filter(t => t.value === 'agent' ? this.hasEdr : t.value === 'arp' ? this.hasNdr : this.can('integrations', t.value));
+    }
+
     readonly stepResults = [
         { value: 'success', label: 'succeeded' }, { value: 'failed', label: 'failed' },
         { value: 'malicious', label: 'says malicious' }, { value: 'clean', label: 'says clean' },
@@ -2205,6 +2227,8 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
         { name: 'Changed file checked on VirusTotal', desc: 'File integrity alerts are looked up on VirusTotal.', field: 'rule_group', op: 'contains', value: 'syscheck', action: 'virustotal' },
     ];
 
+    licensedStarters() { return this.starters.filter(t => this.can('actions', t.action) && this.can('conditions', t.field)); }
+
     useStarter(t: { name: string; desc: string; field: string; op: string; value: string; action: string }) {
         this.initPlaybookModal();
         this.pbName = t.name;
@@ -2281,7 +2305,7 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
 
     // ── Integrations ──────────────────────────────────────────────────────────
     integrationsByGroup(group: string): any[] {
-        return this.integrationTypes.filter((t: any) => t.group === group);
+        return this.integrationTypes.filter((t: any) => t.group === group && this.can('integrations', t.type));
     }
 
     getIntAbbr(type: string): string {
@@ -2296,8 +2320,10 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
 
     /** An enabled integration of this type exists (the forwarding actions use it). */
     hasIntegration(type: string): boolean {
-        return this.integrations().some((i: any) => i.type === type && i.enabled);
+        return this.setUp().includes(type) || this.integrations().some((i: any) => i.type === type && i.enabled);
     }
+    /** The kinds of integration that are switched on. */
+    private setUp = signal<string[]>([]);
 
     get selectedIntType() {
         return this.integrationTypes.find(t => t.type === this.intType);
@@ -2329,14 +2355,18 @@ ${r.intel_added ? `<div class="intel-ok"><svg width="14" height="14" viewBox="0 
             ? this.api.updateIntegration(this.editingIntId, payload)
             : this.api.saveIntegration(payload);
         request$.subscribe({
-            next: () => { this.savingInt.set(false); this.showNewIntegration.set(false); this.editingIntId = null; this.intConfig = {}; this.intName = ''; this.loadIntegrations(); },
+            next: (r: any) => {
+                this.savingInt.set(false);
+                // refused (a module the licence lacks, a wrong address): keep the form and say why
+                if (r?.status === 'error') { this.testResult.set(`❌ ${r.message}`); return; }
+                this.showNewIntegration.set(false); this.editingIntId = null; this.intConfig = {}; this.intName = ''; this.loadIntegrations(); },
             error: () => this.savingInt.set(false),
         });
     }
 
     toggleIntegration(int: any) {
         int.enabled = !int.enabled;
-        this.api.toggleIntegration({ id: int.id, enabled: int.enabled }).subscribe();
+        this.api.toggleIntegration({ id: int.id, enabled: int.enabled }).subscribe(() => this.loadIntegrations());
     }
 
     deleteIntegration(int: any) {

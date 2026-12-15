@@ -475,7 +475,8 @@ export class CyberThreatGlobeComponent implements OnInit, OnDestroy, OnChanges {
         toLon = c.lon;
       }
 
-      const srcIp = alert.decoded?.src_ip || this.extractIp(alert.full_log) || `185.220.101.${(idx * 19) % 250 + 1}`;
+      const srcIp = alert.decoded?.src_ip || this.extractIp(alert.full_log);
+      if (!srcIp) return; // the alert names no address: no arc, never an invented one
       const originCoords = this.ipToCoordinates(srcIp);
 
       const color = alert.rule.level >= 12 ? 0xf43f5e : (alert.rule.level >= 8 ? 0xf97316 : 0x00e5ff);

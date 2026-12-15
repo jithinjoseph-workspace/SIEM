@@ -70,6 +70,10 @@ pub async fn generate(State(state): State<AppState>, Extension(ctx): Extension<A
     if r.tenant_id.trim().is_empty() || r.tenant_name.trim().is_empty() {
         return bad("tenant_id and tenant_name are required");
     }
+    let features: Vec<String> = r.features.iter().map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+    if features.is_empty() {
+        return bad(provigil_common::modules::NO_MODULES);
+    }
     if r.expires_days == 0 || r.expires_days > 3650 {
         return bad("expires_days must be 1 to 3650");
     }
@@ -81,7 +85,7 @@ pub async fn generate(State(state): State<AppState>, Extension(ctx): Extension<A
     let claims = provigil_license::Claims {
         tenant_id: r.tenant_id.trim().into(),
         tenant_name: r.tenant_name.trim().into(),
-        features: r.features.iter().map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect(),
+        features,
         max_sensors: r.max_sensors,
         issued_by: "PromaSecure".into(),
         iat: now,
@@ -163,7 +167,7 @@ fn installer_zip(token: &str, claims: &provigil_license::Claims, public_b64: &st
     let customer = if claims.tenant_name.is_empty() { &claims.tenant_id } else { &claims.tenant_name };
     // Unix line ends whatever the build machine checked out (bash fails on a carriage return)
     let launcher = include_str!("licence_installer.sh").replace("\r\n", "\n").replace("@CUSTOMER@", customer).replace("@KEY@", public_b64).replace("@URL@", url);
-    let modules = if claims.features.is_empty() { "all".to_string() } else { claims.features.join(", ") };
+    let modules = provigil_common::modules::with_split_modules(claims.features.clone(), claims.iat).join(", ");
     let until = chrono::DateTime::from_timestamp(claims.exp as i64, 0).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
     let readme = format!(
         "ProVigil for {customer}\r\nModules: {modules}. Valid until {until}.\r\n\r\n\
@@ -251,7 +255,7 @@ mod tests {
     fn customer_installer_zip() {
         let private = include_str!("../../provigil-license/testdata/TEST-ONLY-private.pem");
         let public = include_str!("../../provigil-license/testdata/TEST-ONLY-public.pem");
-        let claims = provigil_license::Claims { tenant_id: "acme".into(), tenant_name: "Acme Ltd".into(), features: vec!["siem".into(), "soar".into()], exp: 1_900_000_000, ..Default::default() };
+        let claims = provigil_license::Claims { tenant_id: "acme".into(), tenant_name: "Acme Ltd".into(), features: vec!["siem".into(), "soar".into()], iat: provigil_common::modules::UEBA_SINCE, exp: 1_900_000_000, ..Default::default() };
         let token = provigil_license::issue(&claims, private).unwrap();
         let b64 = base64::engine::general_purpose::STANDARD.encode(public.trim());
         let z = installer_zip(&token, &claims, &b64, "https://example.test/releases").unwrap();

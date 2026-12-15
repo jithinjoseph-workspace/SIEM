@@ -1,6 +1,7 @@
 ﻿import { ChangeDetectorRef, Directive } from '@angular/core';
 import { Gavel, Plus, Edit, Trash2, Power, RefreshCcw, X, Info, Download } from 'lucide-angular';
 import { Api } from '../../../services/api/api';
+import { Sync } from '../../../components/sync-status/sync-status';
 
 /**
  * Shared rule-form CRUD + reference data for the admin and analyst rules
@@ -39,6 +40,8 @@ export abstract class RulesBase {
   loading       = true;
   saving        = false;
   syncing       = false;
+  /** The last SigmaHQ sync (daily). */
+  ruleSync: Sync | null = null;
   showForm      = false;
   isEditing     = false;
   editingId     = '';
@@ -128,6 +131,10 @@ export abstract class RulesBase {
   /** Re-fetches whatever this page's rule list(s) are — implemented per page. */
   abstract loadRules(): void;
 
+  loadRuleSync(): void {
+    this.api.getRuleSync(this.ndrRules).subscribe({ next: (r: any) => { this.ruleSync = r.sync ?? null; this.cdr.detectChanges(); }, error: () => {} });
+  }
+
   syncCommunityRules(): void {
     this.syncing = true;
     this.api.syncCommunityRules(this.ndrRules).subscribe({
@@ -137,7 +144,7 @@ export abstract class RulesBase {
           this.showMessage(res.message || 'Sync already in progress — check back in a minute', 'success');
         } else {
           this.showMessage('Sync started in background — refresh rules in a minute', 'success');
-          setTimeout(() => this.loadRules(), 60_000);
+          setTimeout(() => { this.loadRules(); this.loadRuleSync(); }, 60_000);
         }
       },
       error: (err: any) => {
@@ -240,8 +247,14 @@ export abstract class RulesBase {
   deleteRule(rule: any): void {
     if (!confirm(`Delete rule "${rule.name}"?`)) return;
     this.api.deleteRule(rule.id, this.ndrRules).subscribe({
-      next: () => this.api.reloadRules(this.ndrRules).subscribe({
+      next: (res: any) => this.api.reloadRules(this.ndrRules).subscribe({
         next: () => {
+          // a shared NDR rule is only switched off for this client
+          if (res?.status === 'disabled' || res?.status === 'error') {
+            this.showMessage(res.message, res.status === 'error' ? 'error' : 'success');
+            this.loadRules();
+            return;
+          }
           this.rules = this.rules.filter(r => r.id !== rule.id);
           this.showMessage(`Rule "${rule.name}" deleted`, 'success');
           this.cdr.detectChanges();

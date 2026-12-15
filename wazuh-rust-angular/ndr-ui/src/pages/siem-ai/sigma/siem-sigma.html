@@ -8,11 +8,12 @@
       <p class="text-sm text-slate-400 mt-1 max-w-3xl">
         Community detection rules from SigmaHQ (Windows, Linux and network), run on every event the SIEM receives, in
         addition to the ProVigil rules. A match becomes a SIEM alert (described "Sigma: …"), so triage, SOAR and the
-        investigation see it. New rules are fetched weekly.
+        investigation see it. New and changed rules are fetched daily.
       </p>
+      <div *ngIf="data() as d" class="mt-1"><span class="text-xs text-slate-400">SigmaHQ: </span><app-sync-status [sync]="d.sync"></app-sync-status></div>
     </div>
     <div class="flex gap-2">
-      <button *ngIf="canSync" (click)="sync()" [disabled]="syncing()" class="inline-flex items-center gap-2 px-3 py-2 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-sm rounded-lg">
+      <button *ngIf="canSync" needsLevel="full" (click)="sync()" [disabled]="syncing()" class="inline-flex items-center gap-2 px-3 py-2 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-sm rounded-lg">
         {{ syncing() ? 'Syncing with SigmaHQ…' : 'Sync from SigmaHQ' }}
       </button>
       <button (click)="load()" class="inline-flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm rounded-lg border border-slate-700">

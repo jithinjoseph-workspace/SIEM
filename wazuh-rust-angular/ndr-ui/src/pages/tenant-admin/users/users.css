@@ -3479,6 +3479,24 @@
 .perm-card-meta strong { display: block; font-size: 13px; font-weight: 700; color: #f8fafc; }
 .perm-card-meta small { display: block; font-size: 11px; color: #94a3b8; line-height: 1.35; margin-top: 2px; }
 
+.level-card { cursor: default; }
+.level-card:hover { transform: none; }
+
+.perm-level {
+  flex-shrink: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: #0a0a0f;
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.level-card.selected .perm-level { border-color: #e879f9; }
+
+.perm-level-help { margin: 0 0 12px; font-size: 12px; color: #94a3b8; }
+.perm-level-help b { color: #e2e8f0; }
+
 .perm-switch {
   width: 34px;
   height: 18px;

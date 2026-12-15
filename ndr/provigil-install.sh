@@ -7,6 +7,7 @@
 #        [--master https://ADDRESS --tenant-id ID --sensor-key KEY]   (NDR sensor)
 #        [--token JOIN_TOKEN]   (AI node, data lake: join the master, console Admin > Nodes)
 #        [--capture-iface CARD] (all-in-one or master with NDR: the card on the mirror port or TAP)
+#        [--domain NAME]        (all-in-one or master in a cloud: its public DNS name)
 #
 # The role is this PC's job: all-in-one (everything on one PC), master (with a separate data lake
 # PC), data lake, AI node, or NDR sensor. On the master the licence decides the modules: only the
@@ -25,7 +26,7 @@ PROVIGIL_PUBLIC_KEY=""
 PROVIGIL_DOWNLOAD_URL="${PROVIGIL_DOWNLOAD_URL:-https://api.github.com/repos/jithinjoseph-workspace/provigil-releases/releases}"
 
 ROLE=""; LICENCE=""; MASTER_IP=""; DL_URL=""; DL_USER="provigil"; DL_PASS_FILE=""; DIR="/opt/provigil"; WANT_VERSION=""
-NO_VERIFY=0; WITH_VALKEY=""; MASTER_URL=""; TENANT_ID=""; SENSOR_KEY=""; JOIN_TOKEN=""; CAPTURE_IFACE=""
+NO_VERIFY=0; WITH_VALKEY=""; MASTER_URL=""; TENANT_ID=""; SENSOR_KEY=""; JOIN_TOKEN=""; CAPTURE_IFACE=""; DOMAIN=""; PUBLIC_HOSTS=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --role) ROLE="${2:-}"; shift 2 ;;
@@ -43,7 +44,8 @@ while [ $# -gt 0 ]; do
         --sensor-key) SENSOR_KEY="${2:-}"; shift 2 ;;
         --token) JOIN_TOKEN="${2:-}"; shift 2 ;;
         --capture-iface) CAPTURE_IFACE="${2:-}"; shift 2 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        --domain) DOMAIN="${2:-}"; shift 2 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) echo "unknown option $1 (see --help)"; exit 2 ;;
     esac
 done
@@ -191,6 +193,17 @@ case "$ROLE" in
     *) die "unknown role $ROLE (allinone, master, datalake, ainode, sensor)" ;;
 esac
 
+# a hosted server: agents get its public name, and its public address for an isolated PC, which
+# cannot look names up. The machine itself often knows only its private address, so DNS is asked.
+if [ -n "$DOMAIN" ]; then
+    printf '%s' "$DOMAIN" | grep -qE '^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$' || die "--domain is a DNS name such as soc.example.com, without https://"
+    PUBLIC_IP=$(getent ahostsv4 "$DOMAIN" | awk '$1 !~ /^127\./ {print $1; exit}' || true)
+    [ -n "$PUBLIC_IP" ] || die "$DOMAIN has no IPv4 address in DNS yet: create its A record (this server's public address), wait until it answers, then run this again"
+    case "$PUBLIC_IP" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) warn "$DOMAIN is the private address $PUBLIC_IP here: clients on the internet cannot reach that" ;; esac
+    PUBLIC_HOSTS="$DOMAIN,$PUBLIC_IP"
+    say "public name: $DOMAIN ($PUBLIC_IP)"
+fi
+
 # ── 3. the licence (master and all-in-one): checked, then its modules decide what is installed ──
 if [ -z "$LICENCE" ] && [ -f "$HERE/licence.jwt" ]; then LICENCE="$HERE/licence.jwt"; fi
 if [ -z "$LICENCE" ] && [ -f "$DIR/.env" ]; then LICENCE=$(grep '^LICENSE_TOKEN=' "$DIR/.env" | cut -d= -f2- || true); fi
@@ -228,6 +241,7 @@ fi
 export PV_ROLE="$ROLE" PV_MODULES="$MODULES" PV_LICENSE_TOKEN="$LICENCE" PV_LICENSE_PUBLIC_KEY="$PROVIGIL_PUBLIC_KEY"
 export PV_DATALAKE_URL="${DL_URL}" PV_DATALAKE_USER="${DL_URL:+$DL_USER}" PV_DATALAKE_PASSWORD="$DL_PASS"
 export PV_OFFLINE_DIR="$OFFLINE" PV_CAPTURE_IFACE="$CAPTURE_IFACE"
+export PV_DOMAIN="$DOMAIN" PV_PUBLIC_HOSTS="$PUBLIC_HOSTS"
 [ -n "${PROVIGIL_REGISTRY_TOKEN:-}" ] && export REGISTRY_TOKEN="$PROVIGIL_REGISTRY_TOKEN"
 cd "$DIR"
 exec bash "$DIR/install-customer.sh" "$DIR"

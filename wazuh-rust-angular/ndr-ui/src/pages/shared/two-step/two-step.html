@@ -1,0 +1,60 @@
+<section class="ts-shell">
+  <header>
+    <div class="ts-eyebrow">Account security</div>
+    <h1>Two-step sign-in</h1>
+    <p>After your password, ProVigil also asks for a 6-digit code from an app on your phone. A stolen password alone is then not enough to sign in.</p>
+  </header>
+
+  <div *ngIf="error()" class="ts-error" role="alert">{{ error() }}</div>
+
+  <!-- Backup codes, once -->
+  <div *ngIf="backupCodes() as codes; else main" class="ts-card">
+    <h2>Two-step sign-in is on. Save your backup codes</h2>
+    <p>If you lose your phone, sign in with one of these codes instead. Each works once. They are not shown again.</p>
+    <ul class="ts-codes"><li *ngFor="let c of codes">{{ c }}</li></ul>
+    <div class="ts-actions">
+      <button type="button" class="ts-btn" (click)="download()">Download</button>
+      <button type="button" class="ts-btn primary" (click)="codesSaved()">I saved them</button>
+    </div>
+  </div>
+
+  <ng-template #main>
+    <!-- Scan the QR code -->
+    <form *ngIf="setup() as s; else state" class="ts-card" (ngSubmit)="enable()">
+      <h2>Scan this with your authenticator app</h2>
+      <p>Any authenticator app works, such as Google Authenticator or Microsoft Authenticator.</p>
+      <img class="ts-qr" [src]="'data:image/png;base64,' + s.qr" alt="QR code for your authenticator app" />
+      <p>Cannot scan it? Type this key into the app: <code>{{ s.secret }}</code></p>
+      <label for="ts-code">Code from the app</label>
+      <input id="ts-code" name="code" [(ngModel)]="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required />
+      <div class="ts-actions">
+        <button type="button" class="ts-btn" (click)="cancel()">Cancel</button>
+        <button type="submit" class="ts-btn primary" [disabled]="busy() || !code">Turn on</button>
+      </div>
+    </form>
+
+    <ng-template #state>
+      <ng-container *ngIf="status() as st">
+        <!-- Off -->
+        <form *ngIf="!st.enabled" class="ts-card" (ngSubmit)="start()">
+          <h2>Two-step sign-in is <span class="off">off</span></h2>
+          <p>Have your phone with an authenticator app ready.</p>
+          <label for="ts-password">Your password</label>
+          <input id="ts-password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
+          <div class="ts-actions"><button type="submit" class="ts-btn primary" [disabled]="busy() || !password">Set up</button></div>
+        </form>
+
+        <!-- On -->
+        <form *ngIf="st.enabled" class="ts-card" (ngSubmit)="disable()">
+          <h2>Two-step sign-in is <span class="on">on</span></h2>
+          <p>{{ st.backup_left }} backup {{ st.backup_left === 1 ? 'code' : 'codes' }} left. For new backup codes or a new phone, turn it off and set it up again.</p>
+          <label for="ts-password">Your password</label>
+          <input id="ts-password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
+          <label for="ts-code">Code from the app, or a backup code</label>
+          <input id="ts-code" name="code" [(ngModel)]="code" autocomplete="one-time-code" maxlength="12" required />
+          <div class="ts-actions"><button type="submit" class="ts-btn danger" [disabled]="busy() || !password || !code">Turn off</button></div>
+        </form>
+      </ng-container>
+    </ng-template>
+  </ng-template>
+</section>

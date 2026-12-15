@@ -1,4 +1,5 @@
 ﻿import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, ViewEncapsulation } from '@angular/core';
+import { SyncStatus } from '../../../components/sync-status/sync-status';
 import { CommonModule, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -14,7 +15,7 @@ import {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [CommonModule, DecimalPipe, LucideAngularModule, FormsModule],
+  imports: [CommonModule, DecimalPipe, LucideAngularModule, FormsModule, SyncStatus],
   templateUrl: './rules.html',
   styleUrl: './rules.css',
 })
@@ -63,7 +64,7 @@ export class AdminRules extends RulesBase implements OnInit {
 
   get activeRulesCount() { return this.allRulesActive; }
 
-  ngOnInit() { this.loadRules(); }
+  ngOnInit() { this.loadRules(); this.loadRuleSync(); }
 
   private mapRule(r: any) {
     return {

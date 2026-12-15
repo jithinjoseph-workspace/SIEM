@@ -16,6 +16,7 @@ import { BaseChartDirective } from 'ng2-charts';
 import * as THREE from 'three';
 import { reportRxjsError } from '../../../services/error-reporter/error-reporter';
 import { buildPermissionCategories } from '../tenant-permissions';
+import { splitLevel } from '../../../services/auth/permissions';
 
 interface OverviewTenantUser {
   id: string;
@@ -337,8 +338,7 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
       }
     }
     if (!this._tenantFeatures().length) {
-      const jwtFeats = this.auth.getTenantFeatures();
-      this._tenantFeatures.set(jwtFeats.length ? jwtFeats : ['ndr']);
+      this._tenantFeatures.set(this.auth.getTenantFeatures());
     }
     this.loadUsers();
     this.loadSensorData();
@@ -619,7 +619,7 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
     const categories = this.permissionCategories();
     const hasAnyOf = (u: OverviewTenantUser, keys: Set<string>) => {
       const perms = Array.isArray(u.permissions) ? u.permissions : [];
-      return perms.some(p => keys.has(p));
+      return perms.some(p => keys.has(splitLevel(p)[0]));
     };
     this.clearanceBarChartData.set({
       labels: categories.map(c => c.title),

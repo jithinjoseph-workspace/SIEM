@@ -4,7 +4,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../services/auth/auth';
-import { LucideAngularModule, Search, Bell, User, ChevronDown, HelpCircle, Settings, LogOut } from 'lucide-angular';
+import { PAGES } from '../../app/pages';
+import { LucideAngularModule, Search, Bell, User, ChevronDown, HelpCircle, Settings, LogOut, ShieldCheck } from 'lucide-angular';
 import { Websocket } from '../../services/websocket/websocket';
 import { Notifications, ThreatNotification } from '../../services/notifications/notifications';
 import { Announcement, Api } from '../../services/api/api';
@@ -25,6 +26,7 @@ export class Navbar implements OnInit, OnDestroy {
   UserIcon = User;
   ChevronDownIcon = ChevronDown;
   HelpCircleIcon = HelpCircle;
+  SecurityIcon = ShieldCheck;
   SettingsIcon = Settings;
   LogOutIcon = LogOut;
 
@@ -51,16 +53,9 @@ export class Navbar implements OnInit, OnDestroy {
     return this.expandedAnnouncements.has(id);
   }
 
-  suggestions = [
-    { label: 'Network Logs', hint: 'View all events', route: '/analyst/logs', permission: 'logs' },
-    { label: 'Alerts', hint: 'View correlation hits', route: '/analyst/alerts', permission: 'alerts' },
-    { label: 'Rules', hint: 'Manage SIGMA rules', route: '/analyst/rules', permission: 'rules' },
-    { label: 'Threat Intel', hint: 'IOC lookup', route: '/analyst/intel', permission: 'intel' },
-    { label: 'Attack Map', hint: 'Global threat map', route: '/analyst/threat-map', permission: 'alerts' },
-    { label: 'Network Map', hint: 'Topology view', route: '/analyst/network-map', permission: 'network-map' },
-    { label: 'System Health', hint: 'Service status', route: '/analyst/health', permission: 'health' },
-    { label: 'Live Stream', hint: 'Real-time events', route: '/analyst/live', permission: 'live' },
-  ];
+  /** The menu pages (the list below keeps those the user may open). */
+  suggestions = PAGES.filter(p => p.menu && !p.route.startsWith('/tenant-admin'))
+    .map(p => ({ label: p.label, hint: p.menu![0] || 'All products', route: p.route }));
 
   filteredSuggestions: any[] = [];
   private tour = inject(TourService);
@@ -68,7 +63,7 @@ export class Navbar implements OnInit, OnDestroy {
   private announcementInterval: ReturnType<typeof setInterval> | null = null;
 
   get permittedSuggestions() {
-    return this.suggestions.filter(s => this.canAccessRoute(s.route, s.permission));
+    return this.suggestions.filter(s => this.canAccessRoute(s.route));
   }
 
   get canViewAlerts() {
@@ -177,26 +172,24 @@ export class Navbar implements OnInit, OnDestroy {
     }
 
     this.filteredSuggestions = this.suggestions.filter(s =>
-      this.canAccessRoute(s.route, s.permission) &&
+      this.canAccessRoute(s.route) &&
       (s.label.toLowerCase().includes(term) || s.hint.toLowerCase().includes(term))
     );
 
     const ipPattern = /^[\d\.:a-f]+$/i;
-    if (ipPattern.test(term) && this.canAccessRoute('/analyst/logs', 'logs')) {
+    if (ipPattern.test(term) && this.canAccessRoute('/analyst/logs')) {
       this.filteredSuggestions.unshift({
         label: `Search IP: ${this.searchText}`,
         hint: 'Search in Network Logs',
         route: `/analyst/logs?search=${this.searchText}`,
-        permission: 'logs',
       });
     }
 
-    if (term.length > 2 && this.canAccessRoute('/analyst/rules', 'rules')) {
+    if (term.length > 2 && this.canAccessRoute('/analyst/rules')) {
       this.filteredSuggestions.push({
         label: `Search rules: "${this.searchText}"`,
         hint: 'Find SIGMA rules',
         route: `/analyst/rules?search=${this.searchText}`,
-        permission: 'rules',
       });
     }
 
@@ -218,21 +211,21 @@ export class Navbar implements OnInit, OnDestroy {
     if (!term) return;
 
     if (term.match(/^\d+\.\d+\.\d+\.\d+/) || term.includes(':')) {
-      this.navigateIfAllowed('/analyst/logs', 'logs', { search: this.searchText });
+      this.navigateIfAllowed('/analyst/logs', { search: this.searchText });
     } else if (term.includes('alert') || term.includes('hit')) {
-      this.navigateIfAllowed('/analyst/alerts', 'alerts');
+      this.navigateIfAllowed('/analyst/alerts');
     } else if (term.includes('rule') || term.includes('sigma')) {
-      this.navigateIfAllowed('/analyst/rules', 'rules');
+      this.navigateIfAllowed('/analyst/rules');
     } else if (term.includes('threat') || term.includes('intel') || term.includes('ioc')) {
-      this.navigateIfAllowed('/analyst/intel', 'intel');
+      this.navigateIfAllowed('/analyst/intel');
     } else if (term.includes('health') || term.includes('status')) {
-      this.navigateIfAllowed('/analyst/health', 'health');
+      this.navigateIfAllowed('/analyst/health');
     } else if (term.includes('live') || term.includes('stream')) {
-      this.navigateIfAllowed('/analyst/live', 'live');
+      this.navigateIfAllowed('/analyst/live');
     } else if (term.includes('map') || term.includes('topology')) {
-      this.navigateIfAllowed('/analyst/network-map', 'network-map');
+      this.navigateIfAllowed('/analyst/network-map');
     } else {
-      this.navigateIfAllowed('/analyst/logs', 'logs', { search: this.searchText });
+      this.navigateIfAllowed('/analyst/logs', { search: this.searchText });
     }
 
     this.showSuggestions = false;
@@ -240,7 +233,7 @@ export class Navbar implements OnInit, OnDestroy {
   }
 
   selectSuggestion(suggestion: any) {
-    if (this.canAccessRoute(suggestion.route, suggestion.permission)) {
+    if (this.canAccessRoute(suggestion.route)) {
       this.router.navigateByUrl(suggestion.route);
     } else {
       this.router.navigate([this.auth.getDefaultRoute()]);
@@ -262,7 +255,7 @@ export class Navbar implements OnInit, OnDestroy {
 
   viewThreatIntel() {
     this.showNotifications = false;
-    this.navigateIfAllowed('/analyst/intel', 'intel');
+    this.navigateIfAllowed('/analyst/intel');
   }
 
   announcementTypeLabel(type: string | undefined) {
@@ -311,6 +304,10 @@ export class Navbar implements OnInit, OnDestroy {
     }
   }
 
+  goToSecurity() {
+    this.router.navigate([this.auth.isAdmin() ? '/admin/security' : this.auth.isTenantAdmin() ? '/tenant-admin/security' : '/analyst/security']);
+  }
+
   goToSupport() {
     this.showUserMenu = false;
     if (this.auth.isAdmin()) {
@@ -337,18 +334,9 @@ export class Navbar implements OnInit, OnDestroy {
     return this.auth.hasPermission(permission);
   }
 
-  private canAccessRoute(route: string, permission: string): boolean {
-    const user = this.auth.getUser();
-    if (!user) return false;
-
-    const analystRoutes = ['/analyst/logs', '/analyst/alerts', '/analyst/rules', '/analyst/intel', '/analyst/network-map', '/analyst/health', '/analyst/live', '/analyst/threat-map'];
-    if (analystRoutes.includes(route) || route.startsWith('/analyst/logs?') || route.startsWith('/analyst/rules?')) {
-      if (this.auth.isAdmin() || user.role === 'tenant_admin') {
-        return false;
-      }
-    }
-
-    return this.auth.hasPermission(permission);
+  /** The search opens analyst pages: admins have their own consoles. */
+  private canAccessRoute(route: string): boolean {
+    return !!this.auth.getUser() && !this.auth.isAdmin() && !this.auth.isTenantAdmin() && this.auth.canOpen(route);
   }
 
   private refreshSystemStatus() {
@@ -438,8 +426,8 @@ export class Navbar implements OnInit, OnDestroy {
     return !Number.isNaN(timestamp) && Date.now() - timestamp <= 2 * 60 * 1000;
   }
 
-  private navigateIfAllowed(route: string, permission: string, queryParams?: Record<string, string>) {
-    if (!this.canAccessRoute(route, permission)) {
+  private navigateIfAllowed(route: string, queryParams?: Record<string, string>) {
+    if (!this.canAccessRoute(route)) {
       this.router.navigate([this.auth.getDefaultRoute()]);
       return;
     }

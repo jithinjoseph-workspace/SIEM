@@ -1,10 +1,7 @@
-//! Threat intel for the SIEM, from provigil-common:
-//! * the collector (CISA KEV, Emerging Threats, Feodo, URLhaus, ThreatFox,
-//!   Spamhaus DROP/EDROP; AbuseIPDB and OTX when `ABUSEIPDB_API_KEY` /
-//!   `OTX_API_KEY` are set) into `siem_threat_intel`, every 6 hours, and an
-//!   in-memory index of it (source and description per IOC);
-//! * the `ThreatIntel` engine (Feodo, URLhaus, MalwareBazaar, JA3, Spamhaus
-//!   ranges), refreshed hourly, for IPs inside listed ranges and hashes.
+//! Threat intel, from provigil-common's collector: the public feeds (CISA KEV, Emerging Threats, Feodo,
+//! SSLBL, URLhaus, ThreatFox, MalwareBazaar, Spamhaus DROP/EDROP; AbuseIPDB and OTX when
+//! `ABUSEIPDB_API_KEY` / `OTX_API_KEY` are set) into `ndr.threat_intel`, the one table the SIEM and the
+//! NDR engine read, and an in-memory index of it (source and description per IOC).
 //!
 //! Used by SOAR (`is_malicious`, so the decision engine's `intel.malicious`),
 //! the Threat Intel page and the investigation. API: `/api/v1/siem/intel/*`.
@@ -18,7 +15,8 @@ use axum::extract::{Extension, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use provigil_common::threat_intel::{collector, ThreatCollectorStore, ThreatIntel, ThreatIntelEntry};
+use provigil_common::sync_status::SyncStatus;
+use provigil_common::threat_intel::{collector, intel::{is_shared_hosting, never_an_indicator}};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -41,17 +39,14 @@ struct Index {
     exact: HashMap<String, Vec<Hit>>,
     /// listed ranges (Spamhaus) from the table
     ranges: Vec<(String, Hit)>,
+    /// indicators per kind ("ip", "domain", ...)
+    kinds: HashMap<String, usize>,
     loaded_at: u64,
 }
 
 fn index() -> &'static RwLock<Index> {
     static I: OnceLock<RwLock<Index>> = OnceLock::new();
     I.get_or_init(|| RwLock::new(Index::default()))
-}
-
-fn engine() -> &'static ThreatIntel {
-    static E: OnceLock<ThreatIntel> = OnceLock::new();
-    E.get_or_init(ThreatIntel::new)
 }
 
 fn now() -> u64 {
@@ -73,7 +68,13 @@ fn build(rows: Vec<(String, String, String, String, String, String)>) -> Index {
         }
         let hit = Hit { source, kind: kind.clone(), attack_type, severity, description };
         if kind == "cidr" {
-            ix.ranges.push((value, hit));
+            if !ix.ranges.iter().any(|(r, h)| *r == value && h.source == hit.source) {
+                ix.ranges.push((value, hit));
+            }
+            continue;
+        }
+        // a feed's mistakes: public resolvers, private addresses, a whole file-sharing platform
+        if ip_of(&value).is_some_and(never_an_indicator) || (kind == "domain" && is_shared_hosting(&value)) {
             continue;
         }
         let key = match kind.as_str() {
@@ -81,10 +82,14 @@ fn build(rows: Vec<(String, String, String, String, String, String)>) -> Index {
             _ => value.trim().to_lowercase(),
         };
         let list = ix.exact.entry(key).or_default();
+        if list.is_empty() {
+            *ix.kinds.entry(if kind == "ip:port" { "ip".into() } else { kind }).or_default() += 1;
+        }
         if !list.iter().any(|h| h.source == hit.source) {
             list.push(hit);
         }
     }
+    ix.kinds.insert("cidr".into(), ix.ranges.len());
     ix
 }
 
@@ -92,10 +97,18 @@ async fn reload(state: &AppState) -> Result<usize, String> {
     let rows = state
         .db
         .tenant_client(crate::tenancy::DEFAULT_TENANT)
-        .query("SELECT source, attack_type, severity, ioc_type, ioc_value, description FROM siem_threat_intel FINAL")
+        .query("SELECT source, attack_type, severity, ioc_type, ioc_value, description FROM ndr.threat_intel WHERE expires_at > now()")
         .fetch_all::<(String, String, String, String, String, String)>()
         .await
         .map_err(|e| e.to_string())?;
+    // the platform's indicator lists (the lookup of /api/v1/threat-intel) hold these two feeds
+    for (source, _, _, kind, value, description) in &rows {
+        match (source.as_str(), kind.as_str()) {
+            ("feodo", "ip") => drop(state.threat_intel.insert_entry(siem_cdb::IP_LIST, value, description)),
+            ("urlhaus", "domain") => drop(state.threat_intel.insert_entry(siem_cdb::DOMAIN_LIST, value, description)),
+            _ => {}
+        }
+    }
     let ix = build(rows);
     let n = ix.exact.len() + ix.ranges.len();
     *index().write().unwrap() = ix;
@@ -124,31 +137,25 @@ fn lookup_in(ix: &Index, value: &str) -> Vec<Hit> {
         Some(ip) => {
             hits.extend(ix.exact.get(&ip.to_string()).cloned().unwrap_or_default());
             hits.extend(ix.ranges.iter().filter(|(r, _)| crate::decisions::in_range(ip, r)).map(|(r, h)| Hit { description: format!("{} (listed range {r})", h.description), ..h.clone() }));
-            if hits.is_empty() && engine().is_malicious_ip(&ip.to_string()) {
-                hits.push(Hit { source: "abuse.ch blocklist".into(), kind: "ip".into(), attack_type: "malicious_ip".into(), severity: "HIGH".into(), description: "On the abuse.ch / Spamhaus blocklists".into() });
-            }
         }
         None => {
             let key = v.to_lowercase();
             hits.extend(ix.exact.get(&key).cloned().unwrap_or_default());
-            let looks_hash = matches!(key.len(), 32 | 40 | 64) && key.chars().all(|c| c.is_ascii_hexdigit());
-            if hits.is_empty() && looks_hash && engine().is_malicious_hash(&key) {
-                hits.push(Hit { source: "MalwareBazaar".into(), kind: "hash".into(), attack_type: "malware".into(), severity: "HIGH".into(), description: "Known malware sample".into() });
-            }
-            if hits.is_empty() && !looks_hash && key.contains('.') && engine().is_malicious_domain(&key) {
-                hits.push(Hit { source: "URLhaus".into(), kind: "domain".into(), attack_type: "malware_distribution".into(), severity: "HIGH".into(), description: "Domain serving malware".into() });
+            // a subdomain of a listed domain is listed too
+            let mut parent = key.as_str();
+            while hits.is_empty() {
+                let Some((_, p)) = parent.split_once('.').filter(|(_, p)| p.contains('.')) else { break };
+                parent = p;
+                hits.extend(ix.exact.get(parent).into_iter().flatten().filter(|h| h.kind == "domain").cloned());
             }
         }
     }
     hits
 }
 
-/// Every listed IP address with the feed that lists it (the index, then the blocklists).
+/// Every listed IP address with the feed that lists it.
 pub fn listed_ips() -> Vec<(IpAddr, String)> {
-    let mut out: Vec<(IpAddr, String)> = index().read().unwrap().exact.iter().filter_map(|(k, h)| Some((k.parse().ok()?, h[0].source.clone()))).collect();
-    let known: HashSet<IpAddr> = out.iter().map(|(ip, _)| *ip).collect();
-    out.extend(engine().malicious_ips.iter().map(|ip| *ip).filter(|ip| !known.contains(ip)).map(|ip| (ip, "abuse.ch blocklist".to_string())));
-    out
+    index().read().unwrap().exact.iter().filter_map(|(k, h)| Some((k.parse().ok()?, h[0].source.clone()))).collect()
 }
 
 /// Every listed address range ("1.2.3.0/24") with its feed.
@@ -343,120 +350,69 @@ pub async fn remove_watched(State(state): State<AppState>, Extension(ctx): Exten
 
 // ───────────────────────── collection ─────────────────────────
 
-struct Store(crate::db::ClickHouseDb);
-
-#[async_trait::async_trait]
-impl ThreatCollectorStore for Store {
-    async fn fetch_existing_iocs(&self) -> HashSet<(String, String)> {
-        self.0
-            .tenant_client(crate::tenancy::DEFAULT_TENANT)
-            .query("SELECT source, ioc_value FROM siem_threat_intel")
-            .fetch_all::<(String, String)>()
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .collect()
-    }
-
-    async fn get_api_keys(&self) -> (String, String) {
-        (std::env::var("ABUSEIPDB_API_KEY").unwrap_or_default(), std::env::var("OTX_API_KEY").unwrap_or_default())
-    }
-
-    async fn insert_ioc_entries(&self, existing: &HashSet<(String, String)>, entries: Vec<ThreatIntelEntry>) -> usize {
-        let mut seen = HashSet::new();
-        let new: Vec<ThreatIntelEntry> = entries.into_iter().filter(|e| !existing.contains(&(e.source.clone(), e.ioc_value.clone())) && seen.insert((e.source.clone(), e.ioc_value.clone()))).collect();
-        self.0.insert_threat_intel_entries(&new).await
-    }
-}
-
-/// Collection every 6 hours (first one 30 s after start), the engine hourly, and the index from what is stored.
+/// Every 10 minutes: the feeds that are due (each has its own schedule, kept over restarts), then the
+/// index from what is stored, so an expired indicator goes too.
 pub fn spawn(state: AppState) {
-    let s = state.clone();
     tokio::spawn(async move {
-        load_watchlists(&s).await;
-        let _ = reload(&s).await;
+        load_watchlists(&state).await;
+        let _ = reload(&state).await;
         tokio::time::sleep(Duration::from_secs(30)).await;
+        let ch = crate::sigma::common_config().build_client();
         loop {
-            if s.db.is_connected() {
-                collector::collect_all(&Store(s.db.clone())).await;
-                match reload(&s).await {
+            if state.db.is_connected() {
+                if let Err(e) = collector::adopt_siem_table(&ch).await {
+                    tracing::warn!("threat intel: the SIEM's earlier indicators not taken over: {e}");
+                }
+                if let Err(e) = collector::collect_due(&ch).await {
+                    tracing::warn!("threat intel not collected: {e}");
+                }
+                match reload(&state).await {
                     Ok(n) => tracing::info!("threat intel: {n} indicators indexed"),
                     Err(e) => tracing::warn!("threat intel index not reloaded: {e}"),
                 }
             }
-            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+            tokio::time::sleep(Duration::from_secs(600)).await;
         }
     });
-    let s2 = state.clone();
-    tokio::spawn(async move {
-        loop {
-            engine().refresh().await;
-            if s2.db.is_connected() {
-                persist_malware_bazaar(&s2).await;
-            }
-            tokio::time::sleep(Duration::from_secs(3600)).await;
-        }
-    });
-}
-
-/// MalwareBazaar's hashes (the engine keeps only what it fetched since start) into
-/// `siem_threat_intel` with the other feeds: kept over restarts, in the lookup index, 90 days.
-async fn persist_malware_bazaar(state: &AppState) {
-    let client = state.db.tenant_client(crate::tenancy::DEFAULT_TENANT);
-    let known: HashSet<String> = client.query("SELECT ioc_value FROM siem_threat_intel WHERE ioc_type = 'hash'").fetch_all::<String>().await.unwrap_or_default().into_iter().collect();
-    let today = chrono::Utc::now().format("%Y-%m-%d");
-    let new: Vec<ThreatIntelEntry> = engine()
-        .malicious_hashes
-        .iter()
-        .filter(|h| !known.contains(h.as_str()))
-        .map(|h| ThreatIntelEntry {
-            source: "malwarebazaar".into(),
-            attack_type: "malware".into(),
-            severity: "HIGH".into(),
-            ioc_type: "hash".into(),
-            ioc_value: h.clone(),
-            description: "MalwareBazaar malware sample".into(),
-            threat_pattern: format!("first_seen:{today}"),
-        })
-        .collect();
-    let added = state.db.insert_threat_intel_entries(&new).await;
-    let cutoff = (chrono::Utc::now() - chrono::Duration::days(90)).format("%Y-%m-%d");
-    if let Err(e) = client.query("DELETE FROM siem_threat_intel WHERE source = 'malwarebazaar' AND threat_pattern < ?").bind(format!("first_seen:{cutoff}")).execute().await {
-        tracing::warn!("MalwareBazaar samples older than 90 days not removed: {e}");
-    }
-    if added > 0 {
-        tracing::info!("MalwareBazaar: {added} new hashes stored in ClickHouse");
-        let _ = reload(state).await;
-    }
 }
 
 // ───────────────────────── API ─────────────────────────
 
-/// `GET /api/v1/siem/intel/status`: what the feeds hold.
-pub async fn status(State(state): State<AppState>) -> Json<Value> {
-    let feeds = state
+/// `GET /api/v1/siem/intel/status`: what the feeds hold, when each was last collected, and its error.
+pub async fn status(State(state): State<AppState>) -> Response {
+    let counts = state
         .db
         .tenant_client(crate::tenancy::DEFAULT_TENANT)
-        .query("SELECT source, if(ioc_type = '', 'attack categories', ioc_type), count() FROM siem_threat_intel FINAL GROUP BY source, ioc_type ORDER BY source, ioc_type")
+        .query("SELECT source, if(ioc_type = '', 'attack categories', ioc_type) AS kind, if(kind = 'attack categories', count(), uniqExact(ioc_value)) FROM ndr.threat_intel WHERE expires_at > now() GROUP BY source, kind ORDER BY source, kind")
         .fetch_all::<(String, String, u64)>()
-        .await
-        .unwrap_or_default();
-    let mut by: Vec<Value> = Vec::new();
-    for (source, kind, n) in feeds {
-        match by.iter_mut().find(|f| f["source"] == source) {
-            Some(f) => f["types"][kind] = json!(n),
-            None => by.push(json!({ "source": source, "types": { kind: n } })),
-        }
-    }
-    let e = engine();
+        .await;
+    let synced = provigil_common::sync_status::all(&crate::sigma::common_config().build_client()).await;
+    let (counts, synced) = match (counts, synced) {
+        (Ok(c), Ok(s)) => (c, s),
+        (Err(e), _) => return bad(StatusCode::SERVICE_UNAVAILABLE, &format!("Threat intel not read: {e}")),
+        (_, Err(e)) => return bad(StatusCode::SERVICE_UNAVAILABLE, &format!("Feed status not read: {e}")),
+    };
     let ix = index().read().unwrap();
     Json(json!({
         "status": "ok",
-        "feeds": by,
+        "feeds": feed_rows(counts, synced),
         "indexed": ix.exact.len() + ix.ranges.len(),
         "indexed_at": ix.loaded_at,
-        "blocklists": { "ips": e.ip_count(), "ranges": e.cidr_count(), "hashes": e.hash_count(), "domains": e.domain_count(), "ja3": e.ja3_count(), "refreshed": e.last_refreshed_at.load(std::sync::atomic::Ordering::Relaxed) },
+        "totals": ix.kinds,
     }))
+    .into_response()
+}
+
+/// One row per feed: those with a recorded collection, and any other source in the table.
+fn feed_rows(counts: Vec<(String, String, u64)>, synced: Vec<SyncStatus>) -> Vec<Value> {
+    let mut rows: Vec<Value> = synced.into_iter().filter(|s| s.source != provigil_common::sigma_sync::STATUS).map(|s| json!({ "source": s.source, "types": {}, "sync": s })).collect();
+    for (source, kind, n) in counts {
+        match rows.iter_mut().find(|f| f["source"] == source) {
+            Some(f) => f["types"][kind] = json!(n),
+            None => rows.push(json!({ "source": source, "types": { kind: n } })),
+        }
+    }
+    rows
 }
 
 #[derive(Deserialize)]
@@ -546,7 +502,19 @@ mod tests {
         assert_eq!(lookup_in(&ix, "185.220.101.45")[0].source, "spamhaus", "inside a listed range");
         assert!(lookup_in(&ix, "8.8.8.8").is_empty());
         assert_eq!(lookup_in(&ix, "EVIL.example")[0].source, "urlhaus");
+        assert_eq!(lookup_in(&ix, "cdn.evil.example")[0].source, "urlhaus", "a subdomain of a listed domain");
+        assert!(lookup_in(&ix, "example").is_empty() && lookup_in(&ix, "notevil.example").is_empty());
+        assert_eq!((ix.kinds["ip"], ix.kinds["cidr"], ix.kinds["domain"]), (1, 1, 1));
         assert_eq!(lookup_in(&ix, "cve-2024-3400").len(), 1);
+
+        let wrong = build(vec![row("x", "ip", "8.8.8.8"), row("x", "ip", "192.168.1.1"), row("x", "domain", "raw.githubusercontent.com")]);
+        assert!(wrong.exact.is_empty(), "a feed's mistakes are not indicators");
+        let feeds = feed_rows(
+            vec![("feodo".into(), "ip".into(), 3), ("manual".into(), "ip".into(), 1)],
+            vec![SyncStatus { source: "feodo".into(), last_ok: 5, ..Default::default() }, SyncStatus { source: "otx".into(), needs_key: true, ..Default::default() }, SyncStatus { source: "sigma".into(), ..Default::default() }],
+        );
+        assert_eq!(feeds.iter().map(|f| f["source"].as_str().unwrap()).collect::<Vec<_>>(), ["feodo", "otx", "manual"]);
+        assert_eq!((&feeds[0]["types"]["ip"], &feeds[0]["sync"]["last_ok"], &feeds[1]["sync"]["needs_key"]), (&json!(3), &json!(5), &json!(true)));
 
         let alert = json!({ "data": { "srcip": "45.155.205.233", "dstip": "10.0.0.5", "url": "http://evil.example/x.exe" }, "syscheck": { "sha256_after": "" } });
         let mut want = vec!["45.155.205.233".to_string(), "evil.example".to_string()];

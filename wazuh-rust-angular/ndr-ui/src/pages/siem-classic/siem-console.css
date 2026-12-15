@@ -2492,3 +2492,19 @@
   .telemetry-table td:nth-child(5) { order: 4; flex-basis: 100%; }
   .telemetry-table td:nth-child(6) { order: 5; flex-basis: 100%; }
 }
+
+/* the alert popup's code is read at the first click */
+.popup-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(6, 9, 14, 0.84);
+  color: #e1e2e8;
+  font-size: 14px;
+}
+.popup-spinner { width: 22px; height: 22px; border-radius: 9999px; border: 3px solid #414754; border-top-color: #1d7afc; animation: popupSpin 0.8s linear infinite; }
+@keyframes popupSpin { to { transform: rotate(360deg); } }

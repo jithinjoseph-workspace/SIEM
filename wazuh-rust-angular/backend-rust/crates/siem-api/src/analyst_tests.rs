@@ -113,7 +113,7 @@ async fn analyst_ai_end_to_end() {
     let tenant = format!("aitest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let c = ctx(&tenant);
@@ -432,7 +432,7 @@ async fn analyst_insights_end_to_end() {
     let tenant = format!("instest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let analyst = AuthCtx {
@@ -938,7 +938,7 @@ async fn org_memory_end_to_end() {
         st.db.provision_tenant_db(&t2).await.unwrap(),
     );
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let c = AuthCtx {
@@ -1167,7 +1167,7 @@ async fn swarm_end_to_end() {
     for n in &names {
         dbs.push(st.db.provision_tenant_db(n).await.unwrap());
         st.tenants.write().unwrap().push(
-            serde_json::from_value(json!({ "id": n, "name": n, "ai_enabled": false })).unwrap(),
+            serde_json::from_value(json!({ "id": n, "features": provigil_common::modules::ALL, "name": n, "ai_enabled": false })).unwrap(),
         );
     }
     let (plat, acme, globex, initech, umbrella) =
@@ -1446,7 +1446,7 @@ async fn decisions_end_to_end() {
     let tenant = format!("dectest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let analyst = AuthCtx {
@@ -1700,7 +1700,7 @@ async fn decisions_end_to_end() {
         );
         assert!(crate::decisions::gate_manual(
             &st,
-            &ctx(&tenant),
+            &ctx(&tenant).username,
             &tenant,
             "manual_block",
             "10.6.6.6",
@@ -1765,7 +1765,7 @@ async fn decisions_end_to_end() {
         // a person's block: recorded; a protected asset is refused, an internal host is not
         let m = crate::decisions::gate_manual(
             &st,
-            &ctx(&tenant),
+            &ctx(&tenant).username,
             &tenant,
             "manual_block",
             "198.51.100.9",
@@ -1775,7 +1775,7 @@ async fn decisions_end_to_end() {
         assert!(m.as_ref().unwrap_err().contains("G2"), "{m:?}");
         assert!(crate::decisions::gate_manual(
             &st,
-            &ctx(&tenant),
+            &ctx(&tenant).username,
             &tenant,
             "manual_block",
             "10.5.5.5",
@@ -2073,7 +2073,7 @@ async fn intel_and_investigation_end_to_end() {
     let tenant = format!("invtest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let analyst = AuthCtx {
@@ -2284,7 +2284,7 @@ async fn network_response_end_to_end() {
     let tenant = format!("resptest{}", std::process::id());
     let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
     st.tenants.write().unwrap().push(
-        serde_json::from_value(json!({ "id": tenant, "name": tenant, "ai_enabled": false }))
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
             .unwrap(),
     );
     let body = |r: axum::response::Response| async move {
@@ -2634,6 +2634,86 @@ async fn network_response_end_to_end() {
     if let Err(p) = res {
         std::panic::resume_unwind(p);
     }
+}
+
+/// A playbook of the NDR engine passes the same guardrails, and an approved one goes back to the
+/// engine; a block or isolation sent to a PC counts only when its agent confirms it.
+#[tokio::test]
+#[ignore]
+async fn network_detections_and_agent_confirmation() {
+    use crate::db::DocTable;
+    let st = state().await;
+    assert!(st.db.is_connected(), "ClickHouse is not reachable");
+    let tenant = format!("ndrgate{}", std::process::id());
+    let dbname = st.db.provision_tenant_db(&tenant).await.unwrap();
+    st.tenants.write().unwrap().push(
+        serde_json::from_value(json!({ "id": tenant, "features": provigil_common::modules::ALL, "name": tenant, "ai_enabled": false }))
+            .unwrap(),
+    );
+    let r = std::panic::AssertUnwindSafe(async {
+        // ── network detections ──
+        let pb: provigil_common::soar::SoarNativePlaybook = serde_json::from_value(json!({
+            "id": "ndr-pb", "name": "Isolate beacons", "description": "", "enabled": 1, "cond_field": "score", "cond_op": ">", "cond_value": "0",
+            "action_type": "isolate_host", "action_config": "{}", "run_count": 0, "last_run": null, "created_at": "", "updated_at": "", "tenant_id": tenant,
+        }))
+        .unwrap();
+        let gate = |score: f32, dst: &str| {
+            let hit = provigil_common::soar::SoarContext { score, src_ip: "203.0.113.9".into(), dst_ip: dst.into(), community_id: "1:x".into(), tenant_id: tenant.clone(), ..Default::default() };
+            let (st, pb) = (st.clone(), pb.clone());
+            async move { crate::soar::gate_network_hit(&st, &pb, &hit).await }
+        };
+        assert_eq!(gate(95.0, "10.0.0.5").await, Ok(()), "critical, internal");
+        assert_eq!(gate(95.0, "8.8.8.8").await.unwrap_err().0, "failed", "no internal side");
+        assert_eq!(gate(50.0, "10.0.0.6").await.unwrap_err().0, "awaiting_approval", "weak evidence");
+        let read = |r: axum::response::Response| async move {
+            let b = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+            serde_json::from_slice::<serde_json::Value>(&b).unwrap_or_default()
+        };
+        let list = read(crate::decisions::list(State(st.clone()), Extension(ctx(&tenant))).await).await;
+        let id = || axum::extract::Path(list["pending"][0]["id"].as_str().expect("one is waiting").to_string());
+        let held = read(crate::decisions::get_one(State(st.clone()), Extension(ctx(&tenant)), id()).await).await;
+        assert!(held.to_string().contains("network detection, risk score 50"), "{held}");
+        let params = &held["record"]["params"];
+        assert_eq!((&params["playbook_id"], &params["network"]["dst_ip"]), (&json!("ndr-pb"), &json!("10.0.0.6")));
+        let done = read(crate::decisions::approve(State(st.clone()), Extension(ctx(&tenant)), id()).await).await;
+        assert!(done.to_string().contains("NDR engine could not be asked"), "the engine runs it, nothing here does: {done}");
+
+        // ── the agent's answer ──
+        st.agent_tenants.write().unwrap().insert("777".into(), tenant.clone());
+        let now = chrono::Utc::now();
+        for (id, ip) in [("b-ok", "203.0.113.20"), ("b-bad", "203.0.113.21"), ("b-quiet", "203.0.113.22")] {
+            let created = if id == "b-quiet" { now - chrono::Duration::days(2) } else { now };
+            let b = json!({ "id": id, "src_ip": ip, "agent_id": "777", "status": "pending", "created_at": created.to_rfc3339(), "expires_ts": now.timestamp() + 3600, "tenant_id": tenant });
+            st.db.put_doc(&tenant, DocTable::Blocks, id, &b.to_string()).await.unwrap();
+        }
+        let i = json!({ "id": "i1", "target_ip": "10.0.0.7", "method": "agent_firewall", "status": "pending", "created_at": now.to_rfc3339(), "tenant_id": tenant,
+            "enforcement_detail": json!({ "agent_id": "777", "isolation_id": "iso-1", "expires_ts": now.timestamp() + 3600 }).to_string() });
+        st.db.put_doc(&tenant, DocTable::Isolations, "i1", &i.to_string()).await.unwrap();
+        let mut lines = Vec::new();
+        let mut say = |program: &str, m: &str| lines.push(format!("2026/12/14 10:00:00 {program}: {m}"));
+        for (ip, error) in [("203.0.113.20", None), ("203.0.113.21", Some("Unable to run netsh to add the dir=in rule"))] {
+            say("netsh.exe", &json!({ "command": "add", "parameters": { "alert": { "data": { "srcip": ip } } } }).to_string());
+            error.map(|e| say("netsh.exe", e));
+            say("netsh.exe", "Ended");
+        }
+        say("isolate-host.exe", r#"{"message":"Host isolated","id":"iso-1","status":"success"}"#);
+        crate::agent_confirm::on_lines(&st, "777", &lines).await;
+        crate::response::sweep(&st).await;
+        let blocks = crate::response::list_blocks(State(st.clone()), Extension(ctx(&tenant))).await.0;
+        let mut seen: Vec<_> = blocks["data"].as_array().unwrap().iter().map(|b| (b["id"].as_str().unwrap(), b["status"].as_str().unwrap())).collect();
+        seen.sort();
+        assert_eq!(seen, [("b-ok", "active"), ("b-quiet", "unconfirmed")], "the failed one is not listed as a block");
+        let isos = crate::response::list_isolations(State(st.clone()), Extension(ctx(&tenant))).await.0;
+        assert_eq!(isos["data"][0]["status"], "active");
+    });
+    let res = futures_util::FutureExt::catch_unwind(r).await;
+    st.db
+        .root()
+        .query(&provigil_common::ddl::on_cluster(&format!("DROP DATABASE IF EXISTS `{dbname}`")))
+        .execute()
+        .await
+        .unwrap();
+    res.unwrap();
 }
 
 /// EDR actions refuse what they must before the decision gate and before anything is

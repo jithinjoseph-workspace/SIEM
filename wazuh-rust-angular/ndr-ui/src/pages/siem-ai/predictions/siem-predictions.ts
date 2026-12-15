@@ -1,4 +1,5 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { NeedsLevel } from '../../../services/auth/needs-level';
 import { CommonModule } from '@angular/common';
 import { LucideAngularModule, TrendingUp, TrendingDown, Minus, RefreshCw, Crosshair, Bot } from 'lucide-angular';
 import { SiemService } from '../../../services/siem/siem.service';
@@ -30,7 +31,7 @@ interface Prediction {
 @Component({
   selector: 'app-siem-predictions',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule],
+  imports: [NeedsLevel, CommonModule, LucideAngularModule],
   templateUrl: './siem-predictions.html',
 })
 export class SiemPredictions implements OnInit {

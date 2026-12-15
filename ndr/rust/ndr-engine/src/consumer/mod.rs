@@ -252,9 +252,8 @@ async fn capture_evidence_and_analyze(
     );
     match crate::ai::provider::generate_chat(&ch, sys, &[], &q).await {
         Ok((analysis, _)) => {
-            let safe = analysis.replace('\'', "''");
             let _ = ch.delete_ai_annotations_for_cid(&tenant_id, &cid).await;
-            let _ = ch.add_evidence_annotation(&tenant_id, &bundle_id, &cid, "ARIA-AI", &safe, "ai_analysis").await;
+            let _ = ch.add_evidence_annotation(&tenant_id, &bundle_id, &cid, "ARIA-AI", &analysis, "ai_analysis").await;
             tracing::info!("AI analysis saved for {} cid {}", trigger_label, cid);
         }
         Err(e) => tracing::warn!("AI analysis failed for {} {}: {}", trigger_label, cid, e),

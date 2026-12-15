@@ -60,20 +60,18 @@ export class Users implements OnInit {
   editingUser: any       = null;
 
   newUser = { username: '', password: '', role: 'tenant_admin', tenant_id: '', gmail: '' };
-  userForm = { role: 'tenant_admin', tenant_id: '', active: true, password: '', permissions: '' };
+  userForm = { role: 'tenant_admin', tenant_id: '', active: true, password: '' };
 
   roleOptions = [
     { value: 'tenant_admin',   label: 'Tenant Admin' },
+    { value: 'super_admin',    label: 'Super Admin' },
     { value: 'default_user',   label: 'Default User' },
-    { value: 'admin',          label: 'Platform Admin' },
     { value: 'senior_analyst', label: 'Senior Analyst' },
     { value: 'analyst',        label: 'Analyst' },
     { value: 'viewer',         label: 'Viewer' },
   ];
-  createUserRoleOptions = [
-    { value: 'tenant_admin', label: 'Tenant Admin' },
-    { value: 'default_user', label: 'Default User' },
-  ];
+  // a client's users are made here too, with the role's own pages; the client admin fine-tunes them
+  createUserRoleOptions = this.roleOptions.filter(o => o.value !== 'default_user');
   readonly usernamePattern = /^[A-Za-z0-9._-]+$/;
   savingUser  = false;
   msg         = '';
@@ -347,6 +345,9 @@ export class Users implements OnInit {
     return this.roleOptions.some(o => o.value === role) ? '' : 'Select a valid role';
   }
 
+  /** Users of the platform itself belong to the default tenant. */
+  platformRole(role: string) { return role === 'super_admin' || role === 'default_user'; }
+
   private validateUserTenant(role: string, tenantId: string) {
     if (role === 'tenant_admin' && !tenantId) return 'Tenant is required for tenant admin';
     if (role === 'tenant_admin' && tenantId === 'default') return 'Tenant admin cannot be assigned to default';
@@ -354,19 +355,8 @@ export class Users implements OnInit {
     return '';
   }
 
-  private defaultPermissionsFor(role: string) {
-    switch (role) {
-      case 'tenant_admin':   return 'dashboard,alerts,logs,live,rules,soar,network-map,intel,health,users';
-      case 'admin':          return 'dashboard,alerts,logs,live,rules,soar,network-map,intel,settings,health,users,setup';
-      case 'default_user':   return 'dashboard,alerts,logs,live,rules,soar,network-map,intel,settings,health,setup';
-      case 'senior_analyst': return 'dashboard,alerts,logs,live,rules,soar,network-map,intel,health';
-      case 'analyst':        return 'dashboard,alerts,logs,live,network-map,intel,health';
-      default:               return 'dashboard,alerts,health';
-    }
-  }
-
   private applyRoleTenantRules(user: { role: string; tenant_id: string }) {
-    if (user.role === 'default_user') user.tenant_id = 'default';
+    if (this.platformRole(user.role)) user.tenant_id = 'default';
     else if (user.role !== 'tenant_admin' && !user.tenant_id) user.tenant_id = 'default';
     else if (user.role === 'tenant_admin' && user.tenant_id === 'default') user.tenant_id = '';
   }
@@ -396,7 +386,7 @@ export class Users implements OnInit {
   }
 
   onNewUserRoleChange()  { this.applyRoleTenantRules(this.newUser); }
-  onEditUserRoleChange() { this.applyRoleTenantRules(this.userForm); this.userForm.permissions = this.defaultPermissionsFor(this.userForm.role); }
+  onEditUserRoleChange() { this.applyRoleTenantRules(this.userForm); }
 
   addUser() {
     this.applyRoleTenantRules(this.newUser);
@@ -420,7 +410,7 @@ export class Users implements OnInit {
         }
         this.cdr.detectChanges();
       },
-      error: () => { this.savingUser = false; this.showMsg('Failed to create user', 'error'); this.cdr.detectChanges(); },
+      error: (e: any) => { this.savingUser = false; this.showMsg(e.error?.message || 'Failed to create user', 'error'); this.cdr.detectChanges(); },
     });
   }
 
@@ -444,11 +434,19 @@ export class Users implements OnInit {
     this.editingUser = user;
     this.userForm = {
       role: user.role, tenant_id: user.tenant_id, active: user.active !== false,
-      password: '', permissions: user.permissions || this.defaultPermissionsFor(user.role),
+      password: '',
     };
   }
 
   closeEditUser() { this.editingUser = null; }
+
+  resetMfa(user: any) {
+    if (!confirm(`Turn off two-step sign-in for "${user.username}"? They can then sign in with the password alone until they set it up again.`)) return;
+    this.api.resetUserMfa(user.id).subscribe({
+      next: () => { user.mfa = false; this.showMsg('Two-step sign-in turned off', 'success'); this.cdr.detectChanges(); },
+      error: (e: any) => { this.showMsg(e.error?.message || 'Failed to turn off two-step sign-in', 'error'); this.cdr.detectChanges(); },
+    });
+  }
 
   saveUserEdit() {
     if (!this.editingUser) return;
@@ -461,14 +459,14 @@ export class Users implements OnInit {
 
     this.api.updateUser(this.editingUser.id, {
       role: this.userForm.role, tenant_id: this.userForm.tenant_id || 'default',
-      active: this.userForm.active, password: this.userForm.password, permissions: this.userForm.permissions,
+      active: this.userForm.active, password: this.userForm.password || undefined,
     }).subscribe({
       next: (data: any) => {
         if (data.status === 'ok') { this.editingUser = null; this.loadUsers(); this.showMsg('User updated', 'success'); }
         else { this.showMsg(data.message || 'Failed to update user', 'error'); }
         this.cdr.detectChanges();
       },
-      error: () => { this.showMsg('Failed to update user', 'error'); this.cdr.detectChanges(); },
+      error: (e: any) => { this.showMsg(e.error?.message || 'Failed to update user', 'error'); this.cdr.detectChanges(); },
     });
   }
 

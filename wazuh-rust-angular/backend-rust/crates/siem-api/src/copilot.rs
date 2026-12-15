@@ -351,7 +351,7 @@ impl<'a> Run<'a> {
         let res = match tool {
             Err(e) => Err(e),
             Ok(t) if t.writes() && !t.asked_for(&self.message) => Err(format!("{} was not run: the analyst did not ask for it", t.name())),
-            Ok(t) if t.writes() && !self.ctx.has_permission("soar") => Err(format!("{} needs the SOAR permission", t.name())),
+            Ok(t) if t.writes() && !self.ctx.may("soar", provigil_common::access::Level::Work) => Err(format!("{} needs the SOAR permission", t.name())),
             Ok(t) => self.exec(&t).await,
         };
         let (ok, summary, result) = match res {
@@ -1751,7 +1751,7 @@ pub async fn status(State(state): State<AppState>, Extension(ctx): Extension<Aut
     Json(json!({
         "status": "ok", "ai": !providers.is_empty(), "ai_enabled_for_tenant": enabled,
         "model": providers.first().map(|p| p.model.clone()), "provider": providers.first().map(|p| p.name.clone()),
-        "can_change_cases": ctx.has_permission("soar"),
+        "can_change_cases": ctx.may("soar", provigil_common::access::Level::Work),
     }))
 }
 

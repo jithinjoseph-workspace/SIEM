@@ -37,6 +37,8 @@ export class Settings implements OnInit {
     error      = '';
 
     isSuperAdmin = false;
+    /** Thresholds are the client admin's; the others see them. */
+    isAdmin = false;
 
     thresholds = {
         store_threshold:    10,
@@ -86,6 +88,7 @@ export class Settings implements OnInit {
     ngOnInit() {
         const user = this.auth.getUser();
         this.isSuperAdmin = user?.role === 'super_admin';
+        this.isAdmin = this.auth.isAdmin() || this.auth.isTenantAdmin();
         this.loadSettings();
     }
 

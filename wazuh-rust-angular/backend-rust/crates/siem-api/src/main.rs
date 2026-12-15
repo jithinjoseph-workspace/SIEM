@@ -73,6 +73,7 @@ pub mod syslog_tenancy;
 pub mod tamper;
 pub mod segments;
 pub mod tenancy;
+mod page_rules;
 pub mod vuln_report;
 pub mod vulnerability;
 // per-tenant alert e-mails and PDF reports, sent through the platform SMTP account
@@ -83,6 +84,9 @@ pub mod soar;
 pub mod soar_integrations;
 mod soar_identity;
 mod xdr_engine;
+// responses: the NDR engine's questions, and the agents' confirmations
+mod ndr_link;
+mod agent_confirm;
 mod node_tls;
 pub mod tenant_reports;
 // Active Directory connector and AD security report (specs/ad-connector.md)
@@ -393,28 +397,7 @@ async fn main() {
         });
     }
 
-    let active_responses = Arc::new(RwLock::new(vec![
-        ActiveResponseRecord {
-            id: "ar-001".to_string(),
-            command: "firewall-drop".to_string(),
-            target_ip: "198.51.100.42".to_string(),
-            agent_id: "001".to_string(),
-            reason: "Rule 5710: Multiple SSH authentication failures detected".to_string(),
-            triggered_at: Utc::now() - chrono::Duration::minutes(5),
-            duration_seconds: 600,
-            status: "Active".to_string(),
-        },
-        ActiveResponseRecord {
-            id: "ar-002".to_string(),
-            command: "host-deny".to_string(),
-            target_ip: "203.0.113.88".to_string(),
-            agent_id: "001".to_string(),
-            reason: "Rule 31101: Web vulnerability directory traversal probe".to_string(),
-            triggered_at: Utc::now() - chrono::Duration::minutes(45),
-            duration_seconds: 1800,
-            status: "Expired".to_string(),
-        },
-    ]));
+    let active_responses = Arc::new(RwLock::new(Vec::new()));
 
     let auth_keystore = Arc::new(RwLock::new(siem_crypto::keys::KeyStore::new()));
     let risk_fabric = Arc::new(siem_risk_fabric::RiskFabricEngine::new(data_file_path("risk_fabric_config.json")));
@@ -609,6 +592,7 @@ async fn main() {
     platform::mark_start();
     sigma::spawn(state.clone());
     response::spawn(state.clone());
+    ndr_link::spawn(state.clone());
     // ClickHouse can restart (and its Keeper start over) while siem-api keeps running
     {
         let db = state.db.clone();
@@ -698,8 +682,6 @@ async fn main() {
     // XDR correlation (A2-A6); the corroboration above skips clients with it on
     xdr_engine::spawn(state.clone());
 
-    // Start background scheduled Threat Intelligence feed ingestion worker (refreshes external feeds every 60m)
-    spawn_threat_intel_feed_scheduler(state.clone());
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -849,6 +831,9 @@ async fn main() {
     let active_response_dispatcher = {
         let ar_state = state.clone();
         Arc::new(move |agent_id: &str, action_type: &str, target: &str| {
+            if !licence::agent_has_edr(&ar_state, agent_id) {
+                return;
+            }
             tracing::info!(
                 "IntentEngine: Dispatching Live Active Response: {} on agent '{}' (target: '{}')",
                 action_type,
@@ -891,7 +876,7 @@ async fn main() {
                 reason: format!("Intent Preemptive Countermeasure: {}", action_type),
                 triggered_at: chrono::Utc::now(),
                 duration_seconds: 3600,
-                status: "Active (Dispatched to Host)".to_string(),
+                status: agent_confirm::SENT.to_string(),
             };
             ar_state.active_responses.write().unwrap().insert(0, rec.clone());
 
@@ -956,6 +941,9 @@ async fn main() {
     let deception_deploy_dispatcher = {
         let dec_state = state.clone();
         Arc::new(move |agent_id: &str, cmd: &serde_json::Value| {
+            if !licence::agent_has_edr(&dec_state, agent_id) {
+                return;
+            }
             tracing::info!("DeceptionEngine: Dispatching automated decoy deployment to agent '{}'", agent_id);
             dec_state.pending_commands.write().unwrap()
                 .entry(agent_id.to_string())
@@ -1019,6 +1007,7 @@ async fn main() {
         .route("/api/server-info", get(get_server_info_handler))
         .route("/api/v1/stats", get(get_stats))
         .route("/api/v1/alerts", get(get_alerts))
+        .route("/api/v1/alerts/:id", get(get_alert))
         .route("/api/v1/agents", get(get_agents))
         .route("/api/v1/agents/:id", delete(delete_agent_handler))
         .route("/api/v1/agents/:id/keepalive", post(api_agent_keepalive_handler))
@@ -1040,7 +1029,7 @@ async fn main() {
         )
         .route("/api/rules/:id/toggle", post(rules_api::toggle))
         .route("/api/rules/reload", post(rules_api::reload))
-        .route("/api/rules/sync-community", post(rules_api::sync_community))
+        .route("/api/rules/sync-community", get(sigma::sync_state).post(rules_api::sync_community))
         .route("/api/v1/ai/analyze", post(ai_assist::analyze))
         .route("/api/v1/ai/chat", post(ai_assist::chat))
         .route("/api/v1/agents/:id/live/:what", get(get_agent_live_handler))
@@ -1614,6 +1603,7 @@ async fn main() {
             put(soar::update_playbook).delete(soar::delete_playbook),
         )
         .route("/api/soar/native/templates", get(soar::get_playbook_templates))
+        .route("/api/soar/tools", get(soar::get_tools))
         .route("/api/soar/runs", get(soar::get_runs))
         .route(
             "/api/soar/cases",
@@ -2031,7 +2021,7 @@ async fn scope_engine(
     } else if deception {
         ctx.is_super() || ctx.is_tenant_admin()
     } else {
-        ctx.has_permission("siem-active-response")
+        ctx.may("siem-active-response|siem-agents", provigil_common::access::Level::Work)
     };
     if !allowed {
         let msg = if deception { "Only an admin changes the decoys" } else { "Running a response needs the active-response permission" };
@@ -2161,6 +2151,7 @@ async fn get_stats(
         low_alerts,
         active_agents,
         total_agents,
+        total_rules: state.engine.list_rules().len(),
     })
 }
 
@@ -2168,39 +2159,117 @@ async fn get_stats(
 struct AlertsQuery {
     limit: Option<usize>,
     min_level: Option<u8>,
+    max_level: Option<u8>,
+    /// a text to search every stored alert for
+    q: Option<String>,
+    /// "list": only what a list shows ([`list_row`]), without the alerts an exception hides
+    view: Option<String>,
+    /// a list with the hidden ones too
+    #[serde(default)]
+    hidden: bool,
+}
+
+/// An alert as a list shows it, about a fifth of the whole: the log's start, the decoded fields
+/// a page acts on and the process. `partial` tells the page that GET /api/v1/alerts/:id has the rest.
+fn list_row(a: &Alert) -> serde_json::Value {
+    let mut data = serde_json::Map::new();
+    if let Some(i) = a.data.get("incident") {
+        data.insert("incident".into(), i.clone());
+    }
+    if let Some(win) = a.data.get("win") {
+        let pick = |part: &str, keys: &[&str]| -> serde_json::Map<String, serde_json::Value> {
+            keys.iter().filter_map(|k| win[part].get(*k).map(|v| (k.to_string(), v.clone()))).collect()
+        };
+        data.insert("win".into(), serde_json::json!({
+            "system": pick("system", &["eventID", "computer"]),
+            "eventdata": pick("eventdata", &["processGuid", "processId", "image", "sourceProcessGuid", "sourceProcessId", "sourceImage", "newProcessName"]),
+        }));
+    }
+    let d = &a.decoded;
+    serde_json::json!({
+        "id": a.id, "timestamp": a.timestamp, "rule": a.rule, "agent": a.agent, "location": a.location,
+        "full_log": a.full_log.chars().take(300).collect::<String>(),
+        "decoded": { "decoder_name": d.decoder_name, "src_ip": d.src_ip, "dst_ip": d.dst_ip, "user": d.user, "program_name": d.program_name, "file_path": d.file_path },
+        "data": data, "partial": true,
+    })
+}
+
+/// The search of [`db::DatabaseService::fetch_alerts`] over an alert in memory (ClickHouse down).
+fn alert_has_text(a: &Alert, q: &str) -> bool {
+    let q = q.to_lowercase();
+    let m = a.rule.mitre.as_ref();
+    let d = &a.decoded;
+    [
+        Some(a.full_log.as_str()), Some(&a.rule.description), m.map(|m| m.id.as_str()), m.map(|m| m.tactic.as_str()), m.map(|m| m.technique.as_str()),
+        Some(&a.agent.name), Some(&a.agent.ip), d.src_ip.as_deref(), d.dst_ip.as_deref(), d.user.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|t| t.to_lowercase().contains(&q))
+        || a.rule.id.to_string().contains(&q)
 }
 
 async fn get_alerts(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
     Query(params): Query<AlertsQuery>,
-) -> Json<Vec<Alert>> {
-    let limit = params.limit.unwrap_or(100);
-    let min_level = params.min_level.unwrap_or(0);
+) -> axum::response::Response {
+    let limit = params.limit.unwrap_or(100).min(5000);
+    let levels = params.min_level.unwrap_or(0)..=params.max_level.unwrap_or(u8::MAX);
+    let q = params.q.as_deref().unwrap_or("").trim();
     let scope = ctx.scope();
 
-    // Persisted alerts come from the tenant's own ClickHouse database.
-    if state.db.is_connected() {
-        if let Some(ch_rows) = state.db.fetch_alerts(&scope, limit, min_level).await {
-            if !ch_rows.is_empty() {
-                let mut alerts: Vec<Alert> = ch_rows
-                    .into_iter()
-                    .map(|r| tenancy::tag_alert(r.to_alert(), &scope))
-                    .collect();
-                incidents::attach(&state, &scope, &mut alerts).await;
-                return Json(alerts);
-            }
-        }
-    }
+    let list = params.view.as_deref() == Some("list");
+    let hide = if list && !params.hidden { suppressions::active(&state, &scope).await } else { Vec::new() };
+    // shortcut: exceptions are applied after reading, from 5 times the rows: where they hide most of
+    // the newest alerts the list is shorter than `limit`; put them in the query if that is seen
+    let read = if hide.is_empty() { limit } else { (limit * 5).min(5000) };
 
-    let mut filtered: Vec<Alert> = scoped_alerts(&state, &ctx)
-        .into_iter()
-        .filter(|a| a.rule.level >= min_level)
-        .collect();
-    filtered.reverse(); // Most recent first
-    filtered.truncate(limit);
-    incidents::attach(&state, &scope, &mut filtered).await;
-    Json(filtered)
+    // Persisted alerts come from the tenant's own ClickHouse database.
+    let mut alerts: Vec<Alert> = match state.db.fetch_alerts(&scope, read, levels.clone(), q).await {
+        // a search that finds nothing is an answer; an empty table can be one not written yet
+        Some(rows) if !rows.is_empty() || !q.is_empty() => rows.into_iter().map(|r| tenancy::tag_alert(r.to_alert(), &scope)).collect(),
+        _ => scoped_alerts(&state, &ctx)
+            .into_iter()
+            .rev() // Most recent first
+            .filter(|a| levels.contains(&a.rule.level) && (q.is_empty() || alert_has_text(a, q)))
+            .take(limit)
+            .collect(),
+    };
+    if !hide.is_empty() {
+        alerts.retain(|a| !suppressions::hides(&hide, a));
+        alerts.truncate(limit);
+    }
+    incidents::attach(&state, &scope, &mut alerts).await;
+    if list {
+        return Json(alerts.iter().map(list_row).collect::<Vec<_>>()).into_response();
+    }
+    Json(alerts).into_response()
+}
+
+#[derive(Deserialize)]
+struct AlertAt {
+    /// the alert's time, ms
+    at: u64,
+}
+
+/// One whole alert of the caller's tenant, for the page that opens it from a list.
+async fn get_alert(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<AuthCtx>,
+    Path(id): Path<uuid::Uuid>,
+    Query(q): Query<AlertAt>,
+) -> Result<Json<Alert>, StatusCode> {
+    let scope = ctx.scope();
+    let alert = match state.db.fetch_alert(&scope, &id.to_string(), q.at).await {
+        Some(r) => tenancy::tag_alert(r.to_alert(), &scope),
+        // raised a moment ago, not written yet
+        None => scoped_alerts(&state, &ctx).into_iter().find(|a| a.id == id).ok_or(StatusCode::NOT_FOUND)?,
+    };
+    let mut one = [alert];
+    incidents::attach(&state, &scope, &mut one).await;
+    let [alert] = one;
+    Ok(Json(alert))
 }
 
 async fn get_agents(
@@ -3419,12 +3488,19 @@ async fn ws_alerts_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
+    Query(params): Query<AlertsQuery>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_socket(socket, state, ctx))
+    let list = params.view.as_deref() == Some("list");
+    ws.on_upgrade(move |socket| handle_ws_socket(socket, state, ctx, list))
 }
 
-/// Live alerts of the caller's tenant only.
-async fn handle_ws_socket(mut socket: WebSocket, state: AppState, ctx: AuthCtx) {
+/// Live alerts of the caller's tenant only; `list`: as [`list_row`]s.
+async fn handle_ws_socket(mut socket: WebSocket, state: AppState, ctx: AuthCtx, list: bool) {
+    if !ctx.has_permission("siem-alerts|siem-dashboard|alerts") {
+        // said inside the stream: a refused upgrade tells the browser nothing and it would retry for ever
+        let _ = socket.send(Message::Text(r#"{"type":"error","code":"NO_LIVE_PAGE","message":"Your user has no page that shows live alerts"}"#.into())).await;
+        return;
+    }
     let mut rx = state.broadcast_tx.subscribe();
     let is_super = ctx.is_super() && ctx.requested_tenant.is_none();
     let scope = ctx.scope();
@@ -3439,7 +3515,8 @@ async fn handle_ws_socket(mut socket: WebSocket, state: AppState, ctx: AuthCtx) 
         if !is_super && tenant != scope {
             continue;
         }
-        if let Ok(json_str) = serde_json::to_string(&alert) {
+        let json = if list { serde_json::to_string(&list_row(&alert)) } else { serde_json::to_string(&alert) };
+        if let Ok(json_str) = json {
             if socket.send(Message::Text(json_str)).await.is_err() {
                 break;
             }
@@ -3765,7 +3842,7 @@ async fn provigil_agent_action(
             let duration = payload.get("duration_seconds").and_then(|v| v.as_u64()).unwrap_or(3600);
             let method = payload.get("method").and_then(|v| v.as_str());
             let tenant = tenancy::tenant_of(&state.agent_tenants.read().unwrap(), agent_id);
-            if let Err(m) = decisions::gate_manual(state, ctx, &tenant, "manual_block", &target, serde_json::json!({ "agent_id": agent_id, "ip": target, "seconds": duration })).await {
+            if let Err(m) = decisions::gate_manual(state, &ctx.username, &tenant, "manual_block", &target, serde_json::json!({ "agent_id": agent_id, "ip": target, "seconds": duration })).await {
                 return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "status": "error", "message": m }))).into_response();
             }
             return block_on_agent(state, ctx, agent_id, &target, duration, "Manual SOC operator block", method).await;
@@ -3832,7 +3909,7 @@ async fn edr_agent_action(
     let gate = |name: &'static str, params: serde_json::Value| {
         let ip = ip.clone();
         let tenant = tenant.clone();
-        async move { decisions::gate_manual(state, ctx, &tenant, name, &ip, params).await }
+        async move { decisions::gate_manual(state, &ctx.username, &tenant, name, &ip, params).await }
     };
     let r: Result<String, String> = match action {
         "kill_process" => {
@@ -4000,7 +4077,7 @@ async fn block_on_agent(
                 reason: reason.to_string(),
                 triggered_at: Utc::now(),
                 duration_seconds: timeout,
-                status: "Active".to_string(),
+                status: agent_confirm::SENT.to_string(),
             };
             state
                 .active_responses
@@ -4012,7 +4089,7 @@ async fn block_on_agent(
                 "ProVigil agent {agent_id}: block {ip} for {timeout}s by {}",
                 ctx.username
             );
-            let m = format!("{ip} blocked on the agent for {timeout} s");
+            let m = format!("Block of {ip} sent to the agent for {timeout} s; it shows as Active when the agent confirms it");
             (
                 StatusCode::CREATED,
                 Json(serde_json::json!({ "status": "success", "message": m, "record": rec })),
@@ -4105,6 +4182,9 @@ pub struct MitreMapping {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AiAnalysisResponse {
+    /// One of ai_assist.rs `VERDICTS`: a proposal, a person closes the case.
+    pub verdict: String,
+    pub verdict_reason: String,
     pub classification: String,
     pub confidence_score: u8,
     pub severity: String,
@@ -4300,80 +4380,6 @@ async fn get_threat_intel_all_tenants_handler(
         "unique_domains": unique_domains,
         "detected_in_network": detected_in_network
     }))
-}
-
-fn spawn_threat_intel_feed_scheduler(state: AppState) {
-    tokio::spawn(async move {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(12))
-            .user_agent("Provigil-Aether-SIEM/1.0")
-            .build()
-            .unwrap_or_default();
-
-        loop {
-            info!("Running scheduled Threat Intelligence feed sync...");
-
-            // 1. Fetch Feodo Tracker (Botnet C2 IP feed)
-            match client
-                .get("https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.json")
-                .send()
-                .await
-            {
-                Ok(resp) => {
-                    if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        let entries = provigil_common::threat_intel::feeds::parse_feodo(&json);
-                        let count = entries.len();
-                        for e in entries {
-                            let ip = e.ioc_value.split(':').next().unwrap_or(&e.ioc_value);
-                            state
-                                .threat_intel
-                                .insert_entry("malicious_ips", ip, &e.description);
-                        }
-                        // ClickHouse gets them from the batched collector (intel.rs)
-                        info!(
-                            "Feodo Tracker feed synced: {} botnet C2 IPs in the threat table",
-                            count
-                        );
-                    }
-                }
-                Err(err) => {
-                    tracing::debug!("Feodo Tracker fetch skipped (offline or timeout): {}", err);
-                }
-            }
-
-            // 2. Fetch URLhaus (Malicious domains and URLs)
-            match client
-                .get("https://urlhaus.abuse.ch/downloads/json/recent/")
-                .send()
-                .await
-            {
-                Ok(resp) => {
-                    if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        let entries = provigil_common::threat_intel::feeds::parse_urlhaus(&json);
-                        let count = entries.len();
-                        for e in entries {
-                            if e.ioc_type == "domain" {
-                                state.threat_intel.insert_entry(
-                                    "malicious_domains",
-                                    &e.ioc_value,
-                                    &e.description,
-                                );
-                            }
-                        }
-                        info!(
-                            "URLhaus feed synced: {} malicious indicators in the threat table",
-                            count
-                        );
-                    }
-                }
-                Err(err) => {
-                    tracing::debug!("URLhaus fetch skipped: {}", err);
-                }
-            }
-
-            tokio::time::sleep(tokio::time::Duration::from_secs(3600)).await;
-        }
-    });
 }
 
 async fn get_threat_intel_handler(State(state): State<AppState>) -> impl IntoResponse {
@@ -5794,7 +5800,7 @@ async fn post_active_response_block(
         return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "status": "error", "message": "A valid IP address is required" }))).into_response();
     }
     let tenant = tenancy::tenant_of(&state.agent_tenants.read().unwrap(), &agent_id);
-    if let Err(m) = decisions::gate_manual(&state, &ctx, &tenant, "manual_block", &req.ip, serde_json::json!({ "agent_id": agent_id, "ip": req.ip, "seconds": req.duration_seconds.unwrap_or(3600) })).await {
+    if let Err(m) = decisions::gate_manual(&state, &ctx.username, &tenant, "manual_block", &req.ip, serde_json::json!({ "agent_id": agent_id, "ip": req.ip, "seconds": req.duration_seconds.unwrap_or(3600) })).await {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({ "status": "error", "message": m }))).into_response();
     }
     if provigil_manager::is_provigil_agent(&agent_id).await {
@@ -5813,29 +5819,8 @@ async fn post_active_response_block(
         )
         .await;
     }
-    let rec = ActiveResponseRecord {
-        id: format!("ar-{}", uuid::Uuid::new_v4().to_string()[..8].to_string()),
-        command: req.command.unwrap_or_else(|| "firewall-drop".to_string()),
-        target_ip: req.ip.clone(),
-        agent_id,
-        reason: req
-            .reason
-            .unwrap_or_else(|| "Manual SOC operator block".to_string()),
-        triggered_at: Utc::now(),
-        duration_seconds: req.duration_seconds.unwrap_or(3600),
-        status: "Active".to_string(),
-    };
-    state
-        .active_responses
-        .write()
-        .unwrap()
-        .insert(0, rec.clone());
-    persist::save_active_response(&state, &rec).await;
-    (
-        StatusCode::CREATED,
-        Json(serde_json::json!({ "status": "success", "record": rec })),
-    )
-        .into_response()
+    // no ProVigil agent: nothing can block there
+    (StatusCode::CONFLICT, Json(serde_json::json!({ "status": "error", "message": "This computer has no ProVigil agent that can block; nothing was done" }))).into_response()
 }
 
 async fn post_active_response_unblock(
@@ -7845,3 +7830,51 @@ mod agent_key_tests {
     }
 }
 
+
+#[cfg(test)]
+mod alert_list_tests {
+    use super::*;
+
+    fn alert() -> Alert {
+        serde_json::from_value(serde_json::json!({
+            "id": "bd0ae0dd-c965-4bb2-8a9c-d3679bef1dd1", "timestamp": "2026-12-14T10:24:30.563Z", "location": "EventChannel",
+            "rule": { "id": 92153, "level": 10, "description": "Vault library loaded", "groups": ["attack.t1555"], "mitre": null },
+            "agent": { "id": "8088", "name": "win-node", "ip": "10.0.0.7" }, "full_log": format!("{}é needle", "é".repeat(400)),
+            "decoded": { "decoder_name": "d", "src_ip": "203.0.113.9", "extra": { "big": "x" } },
+            "data": { "win": { "system": { "eventID": "7", "message": "long text" }, "eventdata": { "processGuid": "{G}", "image": "C:\\a.exe", "commandLine": "long" } }, "incident": { "id": "c1" } },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_list_row_keeps_what_a_list_shows_and_says_it_is_short() {
+        let r = list_row(&alert());
+        assert_eq!(r["partial"], true);
+        assert_eq!(r["full_log"].as_str().unwrap().chars().count(), 300, "cut between characters");
+        assert_eq!(r["data"]["win"], serde_json::json!({ "system": { "eventID": "7" }, "eventdata": { "processGuid": "{G}", "image": "C:\\a.exe" } }));
+        assert_eq!((&r["data"]["incident"]["id"], &r["decoded"]["src_ip"]), (&"c1".into(), &"203.0.113.9".into()));
+        assert!(r["decoded"].get("extra").is_none());
+    }
+
+    #[test]
+    fn an_exception_hides_its_program_only_and_never_a_critical_alert() {
+        let field = siem_suppression::FieldMatch { path: "data.win.eventdata.image".into(), contains: "C:\\a.exe".into() };
+        let r = siem_suppression::Request { rule_id: Some(92153), agent_id: Some("8088".into()), field: Some(field), permanent: true, ..Default::default() };
+        let list = [siem_suppression::Suppression::new("s".into(), r, "manual", 100, "me", 0).unwrap()];
+        let mut a = alert();
+        assert!(suppressions::hides(&list, &a));
+        a.rule.level = 12;
+        assert!(!suppressions::hides(&list, &a));
+        a.rule.level = 10;
+        a.data.get_mut("win").unwrap()["eventdata"]["image"] = "C:\\b.exe".into();
+        assert!(!suppressions::hides(&list, &a));
+    }
+
+    #[test]
+    fn the_search_covers_the_log_the_rule_the_agent_and_the_addresses() {
+        for q in ["NEEDLE", "vault", "92153", "win-node", "10.0.0.7", "203.0.113"] {
+            assert!(alert_has_text(&alert(), q), "{q}");
+        }
+        assert!(!alert_has_text(&alert(), "other"));
+    }
+}

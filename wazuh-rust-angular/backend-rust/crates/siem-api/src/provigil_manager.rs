@@ -1395,7 +1395,7 @@ async fn route_ar(msg: &str, origin: &str) -> Result<(), String> {
 }
 
 /// The responses the engine sends for ProVigil agents become their commands.
-async fn engine_responses(home: PathBuf) {
+async fn engine_responses(home: PathBuf, state: AppState) {
     let rx = match provigil_ipc::aio::DatagramReceiver::bind(home.join(provigil_ipc::queue::AGENT_AR_QUEUE)).await {
         Ok(r) => r,
         Err(e) => {
@@ -1407,7 +1407,11 @@ async fn engine_responses(home: PathBuf) {
         match rx.recv(provigil_ipc::MAX_MESSAGE).await {
             Ok(m) => {
                 let text = String::from_utf8_lossy(&m);
-                if let Err(e) = route_ar(text.trim_end_matches('\0'), "engine").await {
+                let text = text.trim_end_matches('\0');
+                if ar_target(text).is_some_and(|(id, _)| !crate::licence::agent_has_edr(&state, &id)) {
+                    continue;
+                }
+                if let Err(e) = route_ar(text, "engine").await {
                     warn!("engine response not delivered: {e}");
                 }
             }
@@ -1436,7 +1440,7 @@ fn into_state(mut r: CommandRow, state: &str) -> CommandRow {
     r
 }
 
-fn agent_key(id: &str) -> String {
+pub(crate) fn agent_key(id: &str) -> String {
     id.parse::<u32>()
         .map(|n| format!("{n:03}"))
         .unwrap_or_else(|_| id.to_string())
@@ -1619,6 +1623,7 @@ pub async fn on_agent_ar_lines(
     ip: &str,
     lines: Vec<String>,
 ) {
+    crate::agent_confirm::on_lines(state, &agent_key(agent_id), &lines).await;
     let now = Utc::now().to_rfc3339();
     let vs: Vec<serde_json::Value> = lines
         .into_iter()
@@ -1787,19 +1792,33 @@ pub async fn restore_file(agent_id: &str, id: &str) -> Result<(), String> {
 }
 
 /// The manager addresses an isolated host keeps reaching: `SIEM_LAN_IP` (else
-/// `MANAGER_IP`) and `EDR_ISOLATION_ALLOW` (comma-separated, e.g. a NAT address).
+/// `MANAGER_IP`), a hosted server's public address (in `GATEWAY_PUBLIC_HOSTS`: agents know no
+/// other) and `EDR_ISOLATION_ALLOW` (comma-separated, e.g. a NAT address).
 pub fn isolation_allow() -> Vec<std::net::Ipv4Addr> {
     let own = std::env::var("SIEM_LAN_IP")
         .or_else(|_| std::env::var("MANAGER_IP"))
         .unwrap_or_default();
     let extra = std::env::var("EDR_ISOLATION_ALLOW").unwrap_or_default();
-    let mut v: Vec<std::net::Ipv4Addr> = own
-        .split(',')
-        .chain(extra.split(','))
-        .filter_map(|a| a.trim().parse().ok())
-        .collect();
-    v.dedup();
+    let public = std::env::var("GATEWAY_PUBLIC_HOSTS").unwrap_or_default();
+    ipv4s(&[&own, &public, &extra])
+}
+
+/// The IPv4 addresses in comma lists of names and addresses, each once.
+fn ipv4s(lists: &[&str]) -> Vec<std::net::Ipv4Addr> {
+    let mut v: Vec<std::net::Ipv4Addr> = Vec::new();
+    for a in lists.iter().flat_map(|l| l.split(',')).filter_map(|a| a.trim().parse().ok()) {
+        if !v.contains(&a) {
+            v.push(a);
+        }
+    }
     v
+}
+
+#[cfg(test)]
+#[test]
+fn an_isolated_pc_keeps_a_hosted_servers_public_address() {
+    let got: Vec<String> = ipv4s(&["10.0.0.4", "soc.example.com, 203.0.113.9", "203.0.113.9,"]).iter().map(|a| a.to_string()).collect();
+    assert_eq!(got, ["10.0.0.4", "203.0.113.9"]);
 }
 
 /// EDR: isolates the agent's host for `timeout` s (its execd lifts it then, even
@@ -2262,7 +2281,7 @@ pub fn start(state: AppState, keys_in_clickhouse: bool) {
 
     let s = state.clone();
     tokio::spawn(async move { agent_status_loop(s).await });
-    tokio::spawn(engine_responses(home));
+    tokio::spawn(engine_responses(home, state.clone()));
     // the stored SMTP settings win over the files (a fresh manager home gets them too)
     let s = state.clone();
     tokio::spawn(async move {
@@ -3397,7 +3416,7 @@ mod engine_responses_tests {
         // a gateway marked it at its first keepalive
         restore_http_queue(vec!["783".into()]);
 
-        tokio::spawn(engine_responses(home.clone()));
+        tokio::spawn(engine_responses(home.clone(), crate::test_state::state().await));
         let cfg = Config::load(&home, &home.join("etc/ossec.conf"), false).expect("config");
         let log = Arc::new(ServiceLog::new(provigil_daemon::Log::open(&home, "provigil-analysisd"), true));
         let service = Service::new(cfg, &log, false).expect("ruleset");

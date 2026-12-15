@@ -38,7 +38,10 @@ impl AppState {
                 return lic.features.clone();
             }
         }
-        self.db.get_tenant_features(tenant_id).await.unwrap_or_else(|_| vec!["ndr".into()])
+        self.db.get_tenant_features(tenant_id).await.unwrap_or_else(|e| {
+            tracing::error!("modules of client '{tenant_id}' not read, none given: {e}");
+            vec![]
+        })
     }
 }
 
@@ -145,14 +148,21 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         // Public — no JWT required
         .route("/api/auth/login",            post(routes::login::handle))
-        .route("/api/auth/mfa/verify",       post(routes::mfa::handle))
+        .route("/api/auth/mfa/verify",       post(routes::mfa::verify))
         .route("/api/auth/refresh",          post(routes::refresh::handle))
         .route("/api/auth/logout",           post(routes::logout::handle))
         .route("/api/auth/reset-password",   post(routes::password::handle))
         .route("/api/auth/check-username",   get(routes::login::check_username))
         // Authenticated — JWT required (validated inside the handler)
         .route("/api/auth/me",               get(routes::me::handle))
+        // Two-step sign-in (the user's own; reset: an admin, for another user)
+        .route("/api/auth/mfa/status",                   get(routes::mfa::status))
+        .route("/api/auth/mfa/setup",                    post(routes::mfa::setup))
+        .route("/api/auth/mfa/enable",                   post(routes::mfa::enable))
+        .route("/api/auth/mfa/disable",                  post(routes::mfa::disable))
+        .route("/api/auth/mfa/reset/:id",                post(routes::mfa::reset))
         // User management
+        .route("/api/auth/users/roles",                  get(routes::users::roles))
         .route("/api/auth/users",                        get(routes::users::list))
         .route("/api/auth/users",                        post(routes::users::create))
         .route("/api/auth/users/:id",                    put(routes::users::update))
@@ -332,13 +342,11 @@ async fn provision_licence_admin(db: &db::AuthDb, lic: &license::LicenseClaims) 
             Err(_) => tokio::time::sleep(std::time::Duration::from_secs(5)).await,
         }
     }
-    if !lic.features.is_empty() {
-        for _ in 0..30 {
-            if db.set_tenant_features(&tenant, &lic.features).await.is_ok() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    for _ in 0..30 {
+        if db.set_tenant_features(&tenant, &lic.features).await.is_ok() {
+            break;
         }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     }
     if exists {
         return;

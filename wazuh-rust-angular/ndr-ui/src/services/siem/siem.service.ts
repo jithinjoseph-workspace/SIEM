@@ -78,6 +78,7 @@ export class SiemService {
       this.ws.onmessage = (event) => {
         try {
           const alert = JSON.parse(event.data);
+          if (alert.code === 'NO_LIVE_PAGE') { this.ws!.onclose = null; return; } // asking again answers the same
           this.alertStream$.next(alert);
         } catch {}
       };
@@ -102,14 +103,14 @@ export class SiemService {
   getStats(): Observable<SiemStats> {
     return this.http.get<SiemStats>(`${this.apiUrl}/api/v1/stats`).pipe(
       catchError(() => of({
-        total_events: 142850,
-        total_alerts: 42,
-        critical_alerts: 5,
-        high_alerts: 12,
-        medium_alerts: 18,
-        low_alerts: 7,
-        active_agents: 4,
-        total_agents: 4
+        total_events: 0,
+        total_alerts: 0,
+        critical_alerts: 0,
+        high_alerts: 0,
+        medium_alerts: 0,
+        low_alerts: 0,
+        active_agents: 0,
+        total_agents: 0
       }))
     );
   }

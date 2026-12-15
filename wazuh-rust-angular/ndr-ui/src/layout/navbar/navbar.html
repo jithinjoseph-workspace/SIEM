@@ -153,6 +153,10 @@
           <lucide-icon [name]="SettingsIcon" class="w-4 h-4"></lucide-icon>
           <span>Settings</span>
         </button>
+        <button (click)="showUserMenu=false; goToSecurity()" class="dropdown-item">
+          <lucide-icon [name]="SecurityIcon" class="w-4 h-4"></lucide-icon>
+          <span>Two-step sign-in</span>
+        </button>
         <button (click)="showUserMenu=false; goToSupport()" class="dropdown-item">
           <lucide-icon [name]="HelpCircleIcon" class="w-4 h-4"></lucide-icon>
           <span>Support</span>

@@ -1,5 +1,7 @@
 # ProVigil on three PCs
 
+For one server in our cloud that serves many clients, see CLOUD.md.
+
 PC 1 is the master (Windows): agents, the analysis services, siem-api, the console and sign-in.
 PC 2 is the data lake (Ubuntu 22.04 or 24.04): ClickHouse with every event, alert, case and setting.
 PC 3 is the AI node (Ubuntu, a GPU with about 16 GB of memory): a local model server.

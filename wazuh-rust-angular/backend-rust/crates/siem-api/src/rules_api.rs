@@ -415,22 +415,22 @@ pub async fn reload(State(state): State<AppState>) -> Response {
     }
 }
 
-/// `POST /api/rules/sync-community` (platform admin): new SigmaHQ rules into
+/// `POST /api/rules/sync-community` (platform admin): new and changed SigmaHQ rules into
 /// ClickHouse in the background; one sync at a time across every siem-api (Valkey lock).
 pub async fn sync_community(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> Response {
     if !ctx.is_super() {
-        return err(StatusCode::FORBIDDEN, "SigmaHQ community rules are shared by every tenant: the platform admin syncs them (they also sync weekly by themselves)");
+        return err(StatusCode::FORBIDDEN, "SigmaHQ community rules are shared by every tenant: the platform admin syncs them (they also sync daily by themselves)");
     }
     if !crate::tenancy::valkey_lock(SYNC_LOCK, 1800).await {
         return Json(json!({ "status": "already_running", "message": "A SigmaHQ sync is already running; check back in a few minutes" })).into_response();
     }
     tokio::spawn(async move {
         match crate::sigma::sync_community(&state).await {
-            Ok((saved, loaded)) => {
-                tracing::info!("rules: SigmaHQ sync saved {saved} new rule(s); {loaded} loaded")
+            Ok((s, loaded)) => {
+                tracing::info!("rules: SigmaHQ sync: {} new, {} changed; {loaded} loaded", s.added, s.updated)
             }
             Err(e) => tracing::warn!("rules: SigmaHQ sync failed: {e}"),
         }

@@ -166,17 +166,22 @@ CREATE TABLE IF NOT EXISTS ndr.tenant_agent_keys (
 ) ENGINE = ReplacingMergeTree()
 ORDER BY tenant_id;
 
-CREATE TABLE IF NOT EXISTS ndr.siem_threat_intel (
-    id String,
-    source LowCardinality(String),
-    attack_type LowCardinality(String),
-    severity LowCardinality(String),
-    ioc_type LowCardinality(String),
-    ioc_value String,
-    description String,
-    threat_pattern String
-) ENGINE = ReplacingMergeTree()
-ORDER BY (ioc_type, ioc_value);
+-- the platform's threat indicators (SIEM and NDR): siem-api collects the feeds into it
+CREATE TABLE IF NOT EXISTS ndr.threat_intel (
+    id String DEFAULT generateUUIDv4(),
+    source String,
+    attack_type String,
+    severity String DEFAULT 'MEDIUM',
+    ioc_type String DEFAULT '',
+    ioc_value String DEFAULT '',
+    description String DEFAULT '',
+    raw String DEFAULT '{}',
+    collected_at DateTime DEFAULT now(),
+    expires_at DateTime DEFAULT now() + INTERVAL 7 DAY,
+    threat_pattern String DEFAULT ''
+) ENGINE = MergeTree()
+ORDER BY (attack_type, collected_at)
+TTL expires_at;
 
 -- 8. Multi-Tenant Auth & Users (Shared auth-service)
 CREATE DATABASE IF NOT EXISTS ndr;

@@ -328,7 +328,7 @@ pub fn tenant_user_sql(db: &str, password: &str, cluster: Option<&str>) -> Vec<S
         format!("CREATE USER IF NOT EXISTS `{u}`{on} IDENTIFIED WITH sha256_password BY '{password}' DEFAULT DATABASE `{db}`"),
         format!("ALTER USER `{u}`{on} IDENTIFIED WITH sha256_password BY '{password}' DEFAULT DATABASE `{db}`"),
         format!("GRANT{on} {TENANT_GRANTS} ON `{db}`.* TO `{u}`"),
-        format!("GRANT{on} SELECT ON `{}`.`siem_threat_intel` TO `{u}`", crate::tenancy::DEFAULT_DB),
+        format!("GRANT{on} SELECT ON `{}`.`threat_intel` TO `{u}`", crate::tenancy::DEFAULT_DB),
     ]
 }
 
@@ -837,21 +837,14 @@ impl ClickHouseDb {
         "#;
         let _ = run_ddl(&client, &create_incidents_sql).await;
 
-        // SIEM threat-intel feed IOCs (NDR keeps its own `threat_intel` table in `ndr`)
-        let create_threat_intel_sql = r#"
-            CREATE TABLE IF NOT EXISTS siem_threat_intel (
-                id String,
-                source LowCardinality(String),
-                attack_type LowCardinality(String),
-                severity LowCardinality(String),
-                ioc_type LowCardinality(String),
-                ioc_value String,
-                description String,
-                threat_pattern String
-            ) ENGINE = ReplacingMergeTree()
-            ORDER BY (ioc_type, ioc_value);
-        "#;
-        let _ = run_ddl(&client, &create_threat_intel_sql).await;
+        // the platform's threat indicators, shared with the NDR engine
+        use provigil_common::threat_intel::collector;
+        let _ = run_ddl(&client, collector::TABLE_DDL).await;
+        if collector::table_ttl_is_old(&crate::sigma::common_config().build_client()).await {
+            if let Err(e) = run_ddl(&client, collector::TABLE_TTL).await {
+                warn!("threat intel: the indicators' expiry rule not updated: {e}");
+            }
+        }
         // the batches of the daemons' streams already stored: a replay skips them
         let _ = run_ddl(&client, &"CREATE TABLE IF NOT EXISTS siem_stream_marks (source LowCardinality(String), first_seq UInt64, last_seq UInt64, at DateTime DEFAULT now()) ENGINE = MergeTree ORDER BY (source, last_seq) TTL at + INTERVAL 7 DAY").await;
         let _ = run_ddl(&client, crate::activity::DDL).await;
@@ -958,7 +951,7 @@ impl ClickHouseDb {
             }
         }
 
-        info!("SIEM tables ready in '{}' (siem_events, siem_alerts, siem_agents, xdr_incidents, siem_threat_intel, agent_registry, tenant_agent_keys, soar_*)", database);
+        info!("SIEM tables ready in '{}' (siem_events, siem_alerts, siem_agents, xdr_incidents, threat_intel, agent_registry, tenant_agent_keys, soar_*)", database);
         restore_lost_replicas(&root_client).await;
         apply_retention(&root_client).await;
         is_available.store(true, Ordering::SeqCst);
@@ -1958,42 +1951,6 @@ impl ClickHouseDb {
         }
     }
 
-    /// Many entries in one INSERT (one ClickHouse part); the number written.
-    pub async fn insert_threat_intel_entries(
-        &self,
-        entries: &[provigil_common::threat_intel::ThreatIntelEntry],
-    ) -> usize {
-        if entries.is_empty() || !self.is_connected() {
-            return 0;
-        }
-        let Ok(mut insert) = self.client.insert("siem_threat_intel") else {
-            return 0;
-        };
-        for e in entries {
-            let row = ClickHouseThreatIntelRow {
-                id: uuid::Uuid::new_v4().to_string(),
-                source: e.source.clone(),
-                attack_type: e.attack_type.clone(),
-                severity: e.severity.clone(),
-                ioc_type: e.ioc_type.clone(),
-                ioc_value: e.ioc_value.clone(),
-                description: e.description.clone(),
-                threat_pattern: e.threat_pattern.clone(),
-            };
-            if let Err(err) = insert.write(&row).await {
-                warn!("threat intel entries not stored: {err}");
-                return 0;
-            }
-        }
-        match insert.end().await {
-            Ok(()) => entries.len(),
-            Err(err) => {
-                warn!("threat intel entries not stored: {err}");
-                0
-            }
-        }
-    }
-
     pub async fn insert_or_update_agent(&self, tenant_id: &str, agent: &Agent) {
         if self.is_connected() {
             self.insert_agents(tenant_id, std::slice::from_ref(agent)).await;
@@ -2239,18 +2196,6 @@ pub struct ClickHouseAgentKeyRow {
 }
 
 #[derive(Debug, Clone, clickhouse::Row, Serialize, Deserialize)]
-pub struct ClickHouseThreatIntelRow {
-    pub id: String,
-    pub source: String,
-    pub attack_type: String,
-    pub severity: String,
-    pub ioc_type: String,
-    pub ioc_value: String,
-    pub description: String,
-    pub threat_pattern: String,
-}
-
-#[derive(Debug, Clone, clickhouse::Row, Serialize, Deserialize)]
 pub struct ClickHouseIncidentRow {
     pub incident_id: String,
     pub timestamp: u64,
@@ -2287,7 +2232,7 @@ mod tests {
         assert_eq!(v[0], "CREATE USER IF NOT EXISTS `pv_ndr_acme` IDENTIFIED WITH sha256_password BY 'p4ss' DEFAULT DATABASE `ndr_acme`");
         assert_eq!(v[1], "ALTER USER `pv_ndr_acme` IDENTIFIED WITH sha256_password BY 'p4ss' DEFAULT DATABASE `ndr_acme`");
         assert_eq!(v[2], format!("GRANT {} ON `ndr_acme`.* TO `pv_ndr_acme`", super::TENANT_GRANTS));
-        assert_eq!(v[3], "GRANT SELECT ON `ndr`.`siem_threat_intel` TO `pv_ndr_acme`");
+        assert_eq!(v[3], "GRANT SELECT ON `ndr`.`threat_intel` TO `pv_ndr_acme`");
         assert_eq!(v.len(), 4);
         // nothing that reaches past the database: users, files, URLs, other servers, the whole server
         for p in ["ACCESS", "USER", "FILE", "URL", "REMOTE", "S3", "SYSTEM", "SOURCES", "ALL", "DATABASE"] {

@@ -510,6 +510,10 @@ services:
       - INSTALL_DIR=/app
       - PROVIGIL_MANAGER=${PROVIGIL_MANAGER:-0}
       - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY}
+      # threat feeds that need a free key: without one its feed stays off
+      - ABUSECH_AUTH_KEY=${ABUSECH_AUTH_KEY:-}
+      - OTX_API_KEY=${OTX_API_KEY:-}
+      - ABUSEIPDB_API_KEY=${ABUSEIPDB_API_KEY:-}
       - LICENSE_TOKEN=${LICENSE_TOKEN}
       - RUST_LOG=info
     depends_on:

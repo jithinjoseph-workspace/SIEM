@@ -1412,7 +1412,7 @@ async fn build_evidence_bundle_inner(
             .collect::<Vec<_>>().join(", ");
         query_ch(&http, &ch_url, &ch_user, &ch_pass, &format!(
             "SELECT ioc_value, attack_type, severity, source, description \
-             FROM ndr.threat_intel WHERE ioc_value IN ({}) LIMIT 10", ip_list
+             FROM ndr.threat_intel WHERE ioc_value IN ({}) AND expires_at > now() LIMIT 10", ip_list
         )).await
     } else { json!([]) };
 

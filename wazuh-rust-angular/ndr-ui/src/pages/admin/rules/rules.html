@@ -5,6 +5,7 @@
     <div>
       <h3 class="rules-title">Rules Management</h3>
       <p>SIGMA detection rules applied to ProVigil Sentry and ProVigil Scout events.</p>
+      <p *ngIf="ruleSync">SigmaHQ rules: <app-sync-status [sync]="ruleSync"></app-sync-status></p>
     </div>
     <div class="panel-actions">
       <button class="secondary-action" (click)="loadRules()">

@@ -393,24 +393,6 @@ async fn main() {
             _ => None,
         };
 
-    // ── Seed in-memory threat-intel from persisted IOC watchlist ─────────
-    {
-        let ch_wl = ch_storage_arc.clone();
-        let ti_wl = ti_ref.clone();
-        tokio::spawn(async move {
-            match ch_wl.load_watchlist_iocs().await {
-                Ok(iocs) if !iocs.is_empty() => {
-                    let n = iocs.len();
-                    for (ioc_type, value) in iocs {
-                        ti_wl.add_ioc(&ioc_type, &value);
-                    }
-                    tracing::info!("Loaded {} manual IOCs from ioc_watchlist", n);
-                }
-                _ => {}
-            }
-        });
-    }
-
     // ── Background: Threat tasks with Redis leader election ───────────────
     let sensor_ip: Option<std::net::IpAddr> = std::env::var("HOST_IP").ok()
         .and_then(|s| s.trim().parse().ok());
@@ -591,27 +573,26 @@ async fn main() {
         });
     }
 
-    // ── Background: threat intel refresh (every 60 min) ───────────────────
-    // Fix background refresh — refresh NOW then every 60 min
-if role.full_platform() {
-    let ti = ti_ref.clone();
-    let ch_storage = ch_storage_arc.clone();
-    tokio::spawn(async move {
-        loop {
-            ti.refresh().await;
-            let snapshot_entries = ti.snapshot_entries("runtime_refresh");
-            if !snapshot_entries.is_empty() {
-                match ch_storage.persist_threat_intel_entries(snapshot_entries).await {
-                    Ok(inserted) => tracing::info!("Threat intel runtime snapshot persisted to ClickHouse: {} entries", inserted),
-                    Err(err) => tracing::warn!("Threat intel runtime snapshot persist failed: {}", err),
+    // ── Background: the platform's threat indicators into memory (every 10 min) ──
+    // siem-api collects the feeds into ndr.threat_intel for every product; engines only read them.
+    if role.full_platform() || role.consumer() {
+        let ti = ti_ref.clone();
+        let ch_storage = ch_storage_arc.clone();
+        tokio::spawn(async move {
+            loop {
+                let loaded = match ch_storage.load_watchlist_iocs().await {
+                    Ok(watchlist) => ti.load(&ch_storage.client, &watchlist).await.map_err(anyhow::Error::from),
+                    Err(e) => Err(e),
+                };
+                match loaded {
+                    Ok(n) => tracing::info!("Threat intel: {} indicators loaded", n),
+                    Err(e) => tracing::warn!("Threat intel not reloaded, the last indicators stay in use: {}", e),
                 }
+                tokio::time::sleep(tokio::time::Duration::from_secs(600)).await;
             }
-            tokio::time::sleep(
-                tokio::time::Duration::from_secs(3600)
-            ).await;
-        }
-    });
-}
+        });
+    }
+
     // ── Background: vendor backfill via Redis SET ─────────────────────────
     // On startup: seed Redis SET with all existing Unknown-vendor assets.
     // Worker: SPOP one item, OUI lookup, write DB. Sleeps 1s when set empty.
@@ -723,6 +704,8 @@ if role.full_platform() {
                         let path = entry.path();
                         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
                         if ext != "yml" && ext != "yaml" { continue; }
+                        // SigmaHQ's rules come from the daily sync (siem-api), for every client
+                        if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("community_")) { continue; }
                         if let Ok(content) = std::fs::read_to_string(&path) {
                             if let Ok(doc) = serde_yaml::from_str::<std::collections::HashMap<String, serde_yaml::Value>>(&content) {
                                 let id = doc.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -799,7 +782,6 @@ if role.full_platform() {
         });
     }
 
-    // ── Weekly SigmaHQ community rules auto-updater ────────────────────────
     // Remove any blocked rules that slipped into the DB (e.g. before blocklist existed)
     if role.full_platform() {
         let ch_bl = ch_storage_arc.clone();
@@ -808,15 +790,6 @@ if role.full_platform() {
                 let _ = ch_bl.delete_community_rule(id).await;
             }
         });
-    }
-
-    if role.full_platform() {
-        detection::spawn_sigma_updater(
-            rules_dir.clone(),
-            redis_url.clone(),
-            state.detection.clone(),
-            state.ch_storage.clone(),
-        );
     }
 
     // ── Multi-flow correlator (Tier 1/2/3 cross-flow detection) ───────────
@@ -887,7 +860,7 @@ if role.full_platform() {
         .route("/api/scale-status", get(api::get_scale_status))
         .route("/api/rules",          get(api::get_rules).post(api::create_rule))
         .route("/api/rules/reload",   post(api::reload_rules_api))     // ← MUST be before /:id
-        .route("/api/rules/sync-community", post(api::sync_community_rules_api))
+        .route("/api/rules/sync-community", get(api::rule_sync_state).post(api::sync_community_rules_api))
         .route("/api/rules/hit-counts", get(api::get_rule_hit_counts))
         .route("/api/rules/:id",      get(api::get_rule_by_id).delete(api::delete_rule))
         .route("/api/threat-map",        get(api::get_threat_map))

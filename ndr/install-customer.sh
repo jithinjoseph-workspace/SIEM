@@ -328,6 +328,9 @@ GATEWAY_INTERNAL_TOKEN=${GATEWAY_INTERNAL_TOKEN:-$(openssl rand -hex 32)}
 # the server's DNS name, and what a hosted server tells its agents (--domain); a reinstall keeps them
 SITE_DOMAIN=${PV_DOMAIN:-$(env_get SITE_DOMAIN)}
 GATEWAY_PUBLIC_HOSTS=${PV_PUBLIC_HOSTS:-$(env_get GATEWAY_PUBLIC_HOSTS)}
+ABUSECH_AUTH_KEY=$(env_get ABUSECH_AUTH_KEY)
+OTX_API_KEY=$(env_get OTX_API_KEY)
+ABUSEIPDB_API_KEY=$(env_get ABUSEIPDB_API_KEY)
 SITE_NAME_1=${SITE_DOMAIN%%,*}
 
 # Only on a fresh install: a reinstall keeps the existing .env, whose sign-in secret, licence
@@ -963,6 +966,9 @@ TENANT_ADMIN_PASS=$TENANT_ADMIN_PASS
 SUPER_ADMIN_PASS=$SUPER_ADMIN_PASS
 AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET}
 GATEWAY_INTERNAL_TOKEN=${GATEWAY_INTERNAL_TOKEN}
+ABUSECH_AUTH_KEY=$ABUSECH_AUTH_KEY
+OTX_API_KEY=$OTX_API_KEY
+ABUSEIPDB_API_KEY=$ABUSEIPDB_API_KEY
 ENVEOF
 log ".env generated"
 
@@ -1172,7 +1178,10 @@ grep -q "^SIEM_API_MEM=" "$INSTALL_DIR/.env" || echo "SIEM_API_MEM=$(( MEM_GB/4 
 if [ "$DEPLOY_MODE" = "hybrid" ]; then log "Hybrid mode — using cloud: $CLOUD_KAFKA"; else log "Starting: $PV_SERVICES"; fi
 # The other images (Kafka, ClickHouse, ...) are downloaded here; a broken download (a layer whose
 # checksum does not match, a dropped connection) is tried again rather than stopping the install.
+# The offline kit has them all: no download there (a site without internet, and the registry's
+# :latest would replace the kit's images).
 for TRY in 1 2 3; do
+    [ -n "${PV_OFFLINE_DIR:-}" ] && break
     sudo docker compose -f docker-compose.yml -f docker-compose.customer.yml \
         --profile onpremise pull --ignore-buildable -q $PV_SERVICES 2>/tmp/ndr_cust_err && break
     [ "$TRY" = 3 ] && err "Downloading the images failed 3 times ($(tail -3 /tmp/ndr_cust_err 2>/dev/null)) — check the network, then re-run."

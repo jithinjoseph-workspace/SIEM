@@ -95,21 +95,26 @@
   <div *ngIf="status() as s" class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-sm">
     <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-4 lg:col-span-2">
       <div class="font-semibold text-white mb-2">Feeds ({{ s.indexed | number }} indicators, indexed {{ when(s.indexed_at) }})</div>
-      <p *ngIf="s.feeds.length === 0" class="text-slate-500">The first collection runs shortly after the SIEM starts, then every 6 hours.</p>
-      <div *ngFor="let f of s.feeds" class="flex justify-between border-t border-slate-800/60 py-1.5">
-        <span class="font-mono text-slate-300">{{ f.source }}</span><span class="text-slate-400">{{ types(f.types) }}</span>
+      <p *ngIf="s.feeds.length === 0" class="text-slate-500">The first collection runs shortly after the server starts, then every 6 hours.</p>
+      <div *ngFor="let f of s.feeds" class="border-t border-slate-800/60 py-1.5">
+        <div class="flex justify-between gap-3">
+          <span class="font-mono text-slate-300">{{ f.source }}</span><span class="text-slate-400 text-right">{{ types(f.types) }}</span>
+        </div>
+        <app-sync-status *ngIf="f.sync" [sync]="f.sync"></app-sync-status>
       </div>
     </div>
     <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
-      <div class="font-semibold text-white mb-2">Blocklists (hourly)</div>
+      <div class="font-semibold text-white mb-2">In use now</div>
       <div class="grid grid-cols-2 gap-y-1 text-slate-400">
-        <span>IP addresses</span><span class="text-right text-slate-200">{{ s.blocklists.ips | number }}</span>
-        <span>Address ranges</span><span class="text-right text-slate-200">{{ s.blocklists.ranges | number }}</span>
-        <span>File hashes</span><span class="text-right text-slate-200">{{ s.blocklists.hashes | number }}</span>
-        <span>Domains</span><span class="text-right text-slate-200">{{ s.blocklists.domains | number }}</span>
-        <span>TLS (JA3)</span><span class="text-right text-slate-200">{{ s.blocklists.ja3 | number }}</span>
+        <span>IP addresses</span><span class="text-right text-slate-200">{{ s.totals.ip ?? 0 | number }}</span>
+        <span>Address ranges</span><span class="text-right text-slate-200">{{ s.totals.cidr ?? 0 | number }}</span>
+        <span>Domains</span><span class="text-right text-slate-200">{{ s.totals.domain ?? 0 | number }}</span>
+        <span>URLs</span><span class="text-right text-slate-200">{{ s.totals.url ?? 0 | number }}</span>
+        <span>File hashes</span><span class="text-right text-slate-200">{{ s.totals.hash ?? 0 | number }}</span>
+        <span>Exploited CVEs</span><span class="text-right text-slate-200">{{ s.totals.cve ?? 0 | number }}</span>
+        <span>TLS (JA3)</span><span class="text-right text-slate-200">{{ s.totals.ja3 ?? 0 | number }}</span>
       </div>
-      <div class="text-[11px] text-slate-500 mt-2">Updated {{ when(s.blocklists.refreshed) }}</div>
+      <p class="text-[11px] text-slate-500 mt-2">Shared by every product. An indicator leaves when its feed drops it, or after 30 days (file hashes: 90).</p>
     </div>
   </div>
   <app-intel-exchange></app-intel-exchange>

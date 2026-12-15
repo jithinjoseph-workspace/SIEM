@@ -86,7 +86,7 @@ pub async fn match_iocs(
         "SELECT ioc_value, source, attack_type, severity, description \
          FROM ndr.threat_intel \
          WHERE ioc_type = 'ip' AND ioc_value IN ({}) \
-         AND collected_at >= now() - INTERVAL 7 DAY \
+         AND expires_at > now() \
          GROUP BY ioc_value, source, attack_type, severity, description",
         ip_list
     );
@@ -154,7 +154,7 @@ pub async fn match_iocs(
                  FROM ndr.threat_intel \
                  WHERE ioc_type IN ('domain','hostname') \
                    AND ioc_value IN ({domain_list}) \
-                   AND collected_at >= now() - INTERVAL 7 DAY \
+                   AND expires_at > now() \
                  GROUP BY ioc_value, source, attack_type, severity, description"
             ))
             .fetch_all().await.unwrap_or_default();
@@ -213,7 +213,7 @@ pub async fn match_iocs(
                  FROM ndr.threat_intel \
                  WHERE ioc_type IN ('hash','md5','sha256','sha1') \
                    AND ioc_value IN ({hash_list}) \
-                   AND collected_at >= now() - INTERVAL 7 DAY \
+                   AND expires_at > now() \
                  GROUP BY ioc_value, source, attack_type, severity, description"
             ))
             .fetch_all().await.unwrap_or_default();

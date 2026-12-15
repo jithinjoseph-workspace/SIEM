@@ -10,26 +10,18 @@
 //! automatically when feeds change their format.
 
 use super::ThreatIntelEntry;
-use chrono::Duration;
 
 // ── CISA Known Exploited Vulnerabilities ─────────────────────────────────────
 
-/// Parse the CISA KEV JSON feed.
-/// Only returns vulnerabilities added in the last 90 days to keep the table lean.
+/// Parse the CISA KEV JSON feed: every entry, since a known-exploited CVE never stops being one.
 pub fn parse_cisa_kev(data: &serde_json::Value) -> Vec<ThreatIntelEntry> {
     let vulns = match data["vulnerabilities"].as_array() {
         Some(v) => v,
         None => return vec![],
     };
-    let cutoff = (chrono::Utc::now() - Duration::days(90)).date_naive();
     let mut out = Vec::new();
 
-    for v in vulns.iter().take(200) {
-        let date_added = v["dateAdded"].as_str().unwrap_or("");
-        if let Ok(added) = chrono::NaiveDate::parse_from_str(date_added, "%Y-%m-%d") {
-            if added < cutoff { continue; }
-        }
-
+    for v in vulns {
         let cve        = v["cveID"].as_str().unwrap_or("");
         let vendor     = v["vendorProject"].as_str().unwrap_or("");
         let product    = v["product"].as_str().unwrap_or("");
@@ -151,7 +143,7 @@ pub fn parse_otx(data: &serde_json::Value) -> Vec<ThreatIntelEntry> {
                     source: "otx".into(),
                     attack_type: attack_type.clone(),
                     severity: "MEDIUM".into(),
-                    ioc_type: ioc_type.to_string(),
+                    ioc_type: otx_type(ioc_type),
                     ioc_value: ioc_val.to_string(),
                     description: desc_short.clone(),
                     threat_pattern: threat_pattern.clone(),
@@ -160,6 +152,16 @@ pub fn parse_otx(data: &serde_json::Value) -> Vec<ThreatIntelEntry> {
         }
     }
     out
+}
+
+/// OTX's own type names ("IPv4", "FileHash-SHA256") as the table's.
+fn otx_type(t: &str) -> String {
+    match t {
+        "IPv4" | "IPv6" => "ip".into(),
+        "domain" | "hostname" => "domain".into(),
+        t if t.starts_with("FileHash-") => "hash".into(),
+        t => t.to_lowercase(),
+    }
 }
 
 // ── Emerging Threats ─────────────────────────────────────────────────────────
@@ -227,12 +229,6 @@ pub fn parse_feodo(data: &serde_json::Value) -> Vec<ThreatIntelEntry> {
         // Only include confirmed active C2 servers
         if status == "offline" { continue; }
 
-        let ioc_value = if port > 0 {
-            format!("{}:{}", ip, port)
-        } else {
-            ip.to_string()
-        };
-
         let description = format!(
             "{} C2 server in {} — confirmed botnet infrastructure",
             malware, country
@@ -248,10 +244,57 @@ pub fn parse_feodo(data: &serde_json::Value) -> Vec<ThreatIntelEntry> {
             attack_type: "c2_communication".into(),
             severity:    "HIGH".into(),
             ioc_type:    "ip".into(),
-            ioc_value,
+            ioc_value:   ip.to_string(),
             description,
             threat_pattern,
         });
+    }
+    out
+}
+
+/// SSLBL's JA3 CSV: TLS client fingerprints of malware.
+pub fn parse_sslbl_ja3(text: &str) -> Vec<ThreatIntelEntry> {
+    csv_lines(text)
+        .filter(|c| c[0].len() == 32 && c[0].chars().all(|x| x.is_ascii_hexdigit()))
+        .map(|c| {
+            let reason = c.last().filter(|_| c.len() > 1).map_or("malware", String::as_str);
+            ThreatIntelEntry {
+                source: "sslbl".into(),
+                attack_type: "c2_communication".into(),
+                severity: "HIGH".into(),
+                ioc_type: "ja3".into(),
+                ioc_value: c[0].to_lowercase(),
+                description: format!("TLS fingerprint of {reason}"),
+                threat_pattern: format!("SSLBL: JA3 {} is the TLS client fingerprint of {reason}.", c[0]),
+            }
+        })
+        .collect()
+}
+
+/// The lines of an abuse.ch CSV file, unquoted; `#` lines are comments (no field holds a comma).
+fn csv_lines(text: &str) -> impl Iterator<Item = Vec<String>> + '_ {
+    text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| l.split(',').map(|c| c.trim().trim_matches('"').trim().to_string()).collect())
+}
+
+// ── MalwareBazaar (abuse.ch) ─────────────────────────────────────────────────
+
+/// The samples of MalwareBazaar's `get_recent` answer, each as its SHA-256, SHA-1 and MD5.
+pub fn parse_malwarebazaar(data: &serde_json::Value) -> Vec<ThreatIntelEntry> {
+    let mut out = Vec::new();
+    for s in data["data"].as_array().into_iter().flatten() {
+        let family = s["signature"].as_str().filter(|f| !f.is_empty()).unwrap_or("malware");
+        for k in ["sha256_hash", "sha1_hash", "md5_hash"] {
+            let Some(h) = s[k].as_str().filter(|h| matches!(h.len(), 32 | 40 | 64) && h.chars().all(|c| c.is_ascii_hexdigit())) else { continue };
+            out.push(ThreatIntelEntry {
+                source: "malwarebazaar".into(),
+                attack_type: "malware".into(),
+                severity: "HIGH".into(),
+                ioc_type: "hash".into(),
+                ioc_value: h.to_lowercase(),
+                description: format!("MalwareBazaar sample: {family}"),
+                threat_pattern: format!("first_seen:{}", s["first_seen"].as_str().unwrap_or("")),
+            });
+        }
     }
     out
 }
@@ -318,7 +361,8 @@ pub fn parse_urlhaus(data: &serde_json::Value) -> Vec<ThreatIntelEntry> {
         });
 
         // Also add the host as a domain IOC — deduplicated across URLs from same host
-        if !host.is_empty() && seen_hosts.insert(host.to_string()) {
+        // (not a sharing platform an attacker put a file on: its other users are no threat)
+        if !host.is_empty() && !super::intel::is_shared_hosting(host) && seen_hosts.insert(host.to_string()) {
             let ioc_type = if host.parse::<std::net::IpAddr>().is_ok() { "ip" } else { "domain" };
             out.push(ThreatIntelEntry {
                 source:      "urlhaus".into(),
@@ -511,4 +555,22 @@ pub fn categories_to_attack(cats: &str) -> String {
     if c.contains("exploit") || c.contains("sql"){ return "exploitation".into(); }
     if c.contains("ddos")                        { return "denial_of_service".into(); }
     "general_threat".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn abuse_ch_lists() {
+        let j = parse_sslbl_ja3("# x\nja3_md5,Firstseen,Lastseen,Listingreason\nB386946A5A44D1DDCC843BC75336DFCE,2017-07-14 18:08:15,2019-07-27 20:42:54,Dridex\n");
+        assert_eq!((j.len(), j[0].ioc_value.as_str(), j[0].description.as_str()), (1, "b386946a5a44d1ddcc843bc75336dfce", "TLS fingerprint of Dridex"));
+        let m = parse_malwarebazaar(&json!({ "data": [{ "sha256_hash": "A".repeat(64), "md5_hash": "b".repeat(32), "sha1_hash": "short", "signature": null }] }));
+        assert_eq!(m.iter().map(|e| e.ioc_value.len()).collect::<Vec<_>>(), [64, 32]);
+        let u = parse_urlhaus(&json!({ "urls": [{ "url_status": "online", "url": "https://raw.githubusercontent.com/a/b.exe", "host": "raw.githubusercontent.com" }, { "url_status": "online", "url": "http://evil.example/x", "host": "evil.example" }] }));
+        assert_eq!(u.iter().map(|e| e.ioc_type.as_str()).collect::<Vec<_>>(), ["url", "url", "domain"], "a sharing platform is not listed as a whole");
+        let f = parse_feodo(&json!([{ "ip_address": "50.16.16.211", "dst_port": 443, "status": "online" }]));
+        assert_eq!(f[0].ioc_value, "50.16.16.211", "an address traffic can match, without the port");
+    }
 }

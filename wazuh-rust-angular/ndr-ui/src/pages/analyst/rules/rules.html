@@ -8,6 +8,7 @@
         <h2 class="rules-title">Rules</h2>
         <p class="rules-sub" *ngIf="ndr">SIGMA detection rules applied to ProVigil Sentry and ProVigil Scout events.</p>
         <p class="rules-sub" *ngIf="!ndr">ProVigil's ruleset (read-only) and your custom rules. A custom rule is a Sigma rule checked on every event your agents send, from the moment you save it.</p>
+        <p class="rules-sub" *ngIf="ruleSync">SigmaHQ rules: <app-sync-status [sync]="ruleSync"></app-sync-status></p>
       </div>
     </div>
     <div class="rules-actions">
@@ -21,7 +22,7 @@
         [disabled]="syncing"
         class="ghost-btn"
         type="button"
-        title="Fetch new SigmaHQ community rules (they also sync weekly)"
+        title="Fetch new SigmaHQ community rules (they also sync daily)"
       >
         <lucide-icon [name]="DownloadIcon" class="w-4 h-4"></lucide-icon>
         {{ syncing ? 'Syncing…' : 'Sync Rules' }}

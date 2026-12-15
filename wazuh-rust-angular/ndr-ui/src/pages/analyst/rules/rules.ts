@@ -1,6 +1,7 @@
 ﻿import { ActivatedRoute } from '@angular/router';
 import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { NeedsLevel } from '../../../services/auth/needs-level';
+import { SyncStatus } from '../../../components/sync-status/sync-status';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
@@ -12,7 +13,7 @@ import { reportRxjsError } from '../../../services/error-reporter/error-reporter
 @Component({
   selector: 'app-rules',
   standalone: true,
-  imports: [NeedsLevel, CommonModule, LucideAngularModule, FormsModule],
+  imports: [NeedsLevel, CommonModule, LucideAngularModule, FormsModule, SyncStatus],
   templateUrl: './rules.html',
   styleUrl: './rules.css'
 })
@@ -134,7 +135,7 @@ export class Rules extends RulesBase implements OnInit {
     return this.rulesActiveTotal + this.agentSRules.filter(r => r.status === 'ACTIVE').length;
   }
 
-  ngOnInit() { this.loadRules(); }
+  ngOnInit() { this.loadRules(); this.loadRuleSync(); }
 
   loadRules() {
     this.rules = [];

@@ -1,4 +1,3 @@
-pub mod collector;
 pub mod analyzer;
 pub mod predictor;
 pub mod patterns;
@@ -182,24 +181,6 @@ fn spawn_threat_tasks(
     // gets called (which only ever happens on whichever instance currently
     // holds - or once held - the leader election).
 
-    // Only collect external feeds if any active tenant purchased threat_intel.
-    // Not leader-gated below: collector.rs wraps a loop shared with siem-engine
-    // in provigil-common, out of scope for this fix - flagged separately.
-    {
-        let ch_feat = Arc::clone(&ch);
-        tokio::spawn(async move {
-            let any_ti = ch_feat.client
-                .query("SELECT count() FROM ndr.tenants WHERE active = 1 AND positionCaseInsensitive(features, 'threat_intel') > 0")
-                .fetch_one::<u64>()
-                .await
-                .unwrap_or(0);
-            if any_ti > 0 {
-                collector::spawn_collector(ch_feat);
-            } else {
-                tracing::info!("No tenant has threat_intel — external feed collector skipped");
-            }
-        });
-    }
     predictor::spawn_predictor(Arc::clone(&ch), Arc::clone(&trusted), Arc::clone(&is_leader));
     patterns::spawn_pattern_sync(Arc::clone(&ch), Arc::clone(&chain_trigger), Arc::clone(&redis), Arc::clone(&is_leader));
     chain_matcher::spawn_chain_matcher(Arc::clone(&ch), Arc::clone(&chain_trigger), Arc::clone(&trusted), Arc::clone(&asn), Arc::clone(&is_leader));

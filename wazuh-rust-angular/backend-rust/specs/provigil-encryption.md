@@ -152,7 +152,7 @@ plain inside the firewall zone.
 Status 2026-12-09: **partly built**; not yet tested against a running ClickHouse.
 - Per client: each client database `ndr_<id>` has its own user `pv_ndr_<id>` (`db.rs`
   `ensure_tenant_user`, made when the client's tables are set up at each start), granted
-  everything inside that database and `SELECT` on `ndr.siem_threat_intel`, nothing else (no other
+  everything inside that database and `SELECT` on `ndr.threat_intel`, nothing else (no other
   database, no users, files, URLs, other servers). Its password is random, made at every start and
   kept only in siem-api's memory (nothing stored, nothing to leak or rotate). All of the client's
   queries (`tenant_client`) run as it. The default tenant (`ndr`, also the shared database) keeps

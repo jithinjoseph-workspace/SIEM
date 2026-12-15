@@ -4,5 +4,5 @@
 
 pub mod updater;
 pub mod multiflow;
-pub use updater::{spawn_sigma_updater, sync_now};
+pub use updater::sync_now;
 pub use provigil_common::detection::{DetectionEngine, SigmaRule, DetectionMatch, parse_rule_content};

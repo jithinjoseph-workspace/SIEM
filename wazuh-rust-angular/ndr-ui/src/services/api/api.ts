@@ -324,6 +324,9 @@ export class Api {
   reloadRules(ndr?: boolean): Observable<any> {
     return this.http.post(`${this.rulesUrl(ndr)}/rules/reload`, {});
   }
+  getRuleSync(ndr?: boolean): Observable<any> {
+    return this.http.get(`${this.rulesUrl(ndr)}/rules/sync-community`);
+  }
   syncCommunityRules(ndr?: boolean): Observable<any> {
     return this.http.post(`${this.rulesUrl(ndr)}/rules/sync-community`, {});
   }

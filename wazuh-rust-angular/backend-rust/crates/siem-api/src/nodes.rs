@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(v.len(), 3, "{v:?}");
         assert!(v[0].starts_with("CREATE USER IF NOT EXISTS `pv_ndr_acme` IDENTIFIED WITH sha256_password BY '") && v[0].ends_with("DEFAULT DATABASE `ndr_acme`"));
         assert!(v[1].starts_with("GRANT SELECT, INSERT") && v[1].ends_with("ON `ndr_acme`.* TO `pv_ndr_acme`"));
-        assert_eq!(v[2], "GRANT SELECT ON `ndr`.`siem_threat_intel` TO `pv_ndr_acme`");
+        assert_eq!(v[2], "GRANT SELECT ON `ndr`.`threat_intel` TO `pv_ndr_acme`");
         assert!(v.iter().all(|q| !q.contains("ALTER USER") && !q.contains("ON CLUSTER")));
     }
 

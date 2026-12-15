@@ -12,12 +12,14 @@ Windows PCs -> Windows collector -------------/                              one
 
 Examples use `soc.example.com` (the server's public name) and `203.0.113.9` (its public address).
 
-**Status, 2026-12-14:** the `--domain` option is tested with the installer's own text in an Ubuntu
-container, not yet with a full install in a cloud. Do the trial in step 8 before the first client.
+**Status, 2026-12-15:** 1.0.51 was installed with `--domain` from start to finish on a clean Ubuntu 24.04
+(offline kit, SIEM licence): certificate names, sign-in, licensed modules, threat feeds and Sigma rules are
+right. Not yet tried: a real cloud machine, agents over the internet, NDR in the same install. Do the trial
+in step 8 before the first client.
 
 ## 1. Before you start
 
-- [ ] A ProVigil release that has `--domain` (releases made before 2026-12-14 do not).
+- [ ] ProVigil 1.0.51 or newer (older releases do not have `--domain`).
 - [ ] A licence for **our own company** as its tenant, with the modules we sell. Make it in the console
       where ProVigil issues licences: `/admin/tenants`, the licence button of that tenant, **Licence file**.
       Clients we host do not need a licence file; their modules are set in step 6. The licence's number
@@ -137,6 +139,11 @@ The collector guide is COLLECTOR.md, the PC kit's is GUIDE.md.
   sudo docker exec -i clickhouse1 sh -c 'clickhouse-client --user ndr --password "$CLICKHOUSE_PASSWORD"' \
     <<< "INSERT INTO ndr.user_mfa (user_id, secret, backup) SELECT id, '', '' FROM ndr.users FINAL WHERE username = 'admin'"
   ```
+- **Threat feeds with a key:** URLhaus, ThreatFox and MalwareBazaar need a free key from abuse.ch, OTX and
+  AbuseIPDB their own. Write them in `/opt/provigil/.env` (`ABUSECH_AUTH_KEY=`, `OTX_API_KEY=`,
+  `ABUSEIPDB_API_KEY=`), then 
+  `cd /opt/provigil && sudo docker compose -f docker-compose.yml -f docker-compose.customer.yml up -d siem-api`. The Threat Intel
+  page shows each feed's last sync. The server needs the internet for feeds and Sigma rules.
 - **E-mail:** `/admin/smtp-config`. `/admin/telemetry` shows the server's health and the licence.
 - **Moving the server:** install on the new one from a snapshot, change the A record, then run the
   installer again with `--domain`, so agents learn the new address. They follow the name.

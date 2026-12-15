@@ -794,7 +794,7 @@ pub async fn process_correlation_hit(state: &AppState, hit: CorrelationHit) {
         let mut ioc_matches: Vec<(String, String)> = vec![]; // (matched_ip, feed_source)
         for ip in [src, dst] {
             if !ip.is_empty() && ip != "-" && ti.is_malicious_ip(ip) {
-                ioc_matches.push((ip.to_string(), "feodo".to_string()));
+                ioc_matches.push((ip.to_string(), "threat_feeds".to_string()));
             }
         }
         if !ioc_matches.is_empty() {
@@ -2756,10 +2756,17 @@ pub async fn get_threat_intel(State(state): State<AppState>, headers: axum::http
         "total_malicious_domains": total_domains,
         "detected_in_network":     detected,
         "last_refresh":            summary["last_refresh"].as_str().unwrap_or("never"),
-        "refresh_interval":        "Every 60 minutes",
+        "refresh_interval":        "Every 6 hours",
+        "sync":                    feed_sync(&state).await,
         "feed_summary":            summary,
         "sources":                merged_sources,
     }))
+}
+
+/// When each feed was last collected and what went wrong (siem-api records it), for the console.
+async fn feed_sync(state: &AppState) -> Vec<provigil_common::sync_status::SyncStatus> {
+    let all = provigil_common::sync_status::all(&state.ch_storage.client).await.unwrap_or_default();
+    all.into_iter().filter(|s| s.source != provigil_common::sigma_sync::STATUS).collect()
 }
 
 // GET /api/admin/threat-intel-all-tenants — platform-wide threat-intel hits
@@ -2816,7 +2823,8 @@ pub async fn get_threat_intel_all_tenants(State(state): State<AppState>, headers
         "total_malicious_domains": total_domains,
         "detected_in_network":     detected,
         "last_refresh":            summary["last_refresh"].as_str().unwrap_or("never"),
-        "refresh_interval":        "Every 60 minutes",
+        "refresh_interval":        "Every 6 hours",
+        "sync":                    feed_sync(&state).await,
         "feed_summary":            summary,
         "sources":                merged_sources,
     }))
@@ -3066,7 +3074,7 @@ pub async fn lookup_ioc(
         "ioc":          ioc,
         "type":         ioc_type,
         "is_malicious": is_malicious,
-        "source":       "abuse.ch (Feodo + MalwareBazaar + URLhaus)"
+        "source":       "ProVigil threat feeds"
     }))
 }
 pub async fn add_manual_ioc(
@@ -3167,6 +3175,12 @@ pub async fn reload_rules_api(
 }
 
 /// Admin-only: fetch latest SigmaHQ community network rules right now.
+/// `GET /api/rules/sync-community`: when the SigmaHQ rules were last synced, for the Rules page.
+pub async fn rule_sync_state(State(state): State<AppState>) -> Json<Value> {
+    let all = provigil_common::sync_status::all(&state.ch_storage.client).await.unwrap_or_default();
+    Json(json!({ "status": "ok", "sync": all.into_iter().find(|s| s.source == provigil_common::sigma_sync::STATUS) }))
+}
+
 pub async fn sync_community_rules_api(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -3216,7 +3230,7 @@ pub async fn sync_community_rules_api(
     let admin_sub  = claims.sub.clone();
     tokio::spawn(async move {
         match crate::detection::sync_now(&rules_dir, &redis_url, &detection, &ch_storage).await {
-            Ok(count) => tracing::info!("Admin {} SigmaHQ sync complete: {} rules added or repaired", admin_sub, count),
+            Ok(s)     => tracing::info!("Admin {} SigmaHQ sync complete: {} rules added, {} updated", admin_sub, s.added, s.updated),
             Err(e)    => tracing::warn!("Admin {} SigmaHQ sync failed: {}", admin_sub, e),
         }
         // Release lock regardless of outcome
@@ -3562,19 +3576,23 @@ pub async fn delete_rule(
     if rule_id.chars().any(|c| !c.is_ascii_alphanumeric() && c != '-' && c != '_') {
         return Json(json!({"status": "error", "message": "Invalid rule ID"}));
     }
-    // Delete from ClickHouse
-    let ch_deleted = state.ch_storage.delete_sigma_rule(&rule_id, &tenant_id).await.is_ok();
-    
-    // Also remove state from ClickHouse rules_state
-    state.ch_storage.delete_rule_state(&rule_id, &tenant_id).await.ok();
+    use crate::storage::clickhouse::RuleRemoval;
+    let removed = match state.ch_storage.remove_rule(&rule_id, &tenant_id).await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("Rule {} not deleted: {}", rule_id, e);
+            return Json(json!({"status": "error", "message": "The rule could not be deleted (database)"}));
+        }
+    };
 
-    // Also delete from disk if present
     let rules_dir = std::env::var("RULES_DIR")
         .unwrap_or_else(|_| "rules".to_string());
-    let file_path = format!("{}/{}.yml", rules_dir, rule_id);
-    let disk_deleted = std::fs::remove_file(&file_path).is_ok();
+    // the files are the default tenant's: the next start would import its deleted rule again
+    if removed == RuleRemoval::Deleted && tenant_id == "default" {
+        let _ = std::fs::remove_file(format!("{}/{}.yml", rules_dir, rule_id));
+    }
 
-    if ch_deleted || disk_deleted {
+    if removed != RuleRemoval::NotFound {
         // Reload rules
         let (active, overrides) = load_rules_from_clickhouse(&state.ch_storage, &rules_dir).await;
         let count = active.len();
@@ -3592,9 +3610,14 @@ pub async fn delete_rule(
             }
         });
 
-        tracing::info!("Rule deleted: {}", rule_id);
+        tracing::info!("Rule {} removed for '{}': {:?}", rule_id, tenant_id, removed);
+        let (status, message) = match removed {
+            RuleRemoval::SwitchedOff => ("disabled", "This ProVigil rule is shared, so it was switched off for your organisation, not deleted"),
+            _ => ("deleted", "Rule deleted"),
+        };
         Json(json!({
-            "status": "deleted",
+            "status": status,
+            "message": message,
             "id":     rule_id,
             "active_rules": count
         }))
@@ -8828,9 +8851,9 @@ pub async fn get_bundle_contents(
                 matches.push(json!({
                     "ioc_type":   "ip",
                     "ioc_value":  ip,
-                    "source":     "abuse.ch",
+                    "source":     "threat feeds",
                     "confidence": 90,
-                    "description": format!("{} is listed in the abuse.ch malicious IP feed (Feodo Tracker)", ip)
+                    "description": format!("{} is listed in the platform's threat feeds", ip)
                 }));
             }
         }
@@ -8838,7 +8861,7 @@ pub async fn get_bundle_contents(
         let live_threat_intel = json!({
             "checked_ips": checked,
             "matches":     matches,
-            "source":      "in-memory (Feodo Tracker / abuse.ch)"
+            "source":      "ProVigil threat feeds (live)"
         });
 
         if let Some(obj) = live.as_object_mut() {

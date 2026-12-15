@@ -14,13 +14,14 @@ import {
   Filter, ChevronUp, ChevronDown, Eye, Cpu, FileWarning
 } from 'lucide-angular';
 import { AuthService } from '../../../services/auth/auth';
+import { Sync, SyncStatus } from '../../../components/sync-status/sync-status';
 
 type Tab = 'overview' | 'ioc-tools' | 'watchlist' | 'feeds' | 'geo';
 
 @Component({
   selector: 'app-intel',
   standalone: true,
-  imports: [NeedsLevel, CommonModule, LucideAngularModule, FormsModule],
+  imports: [NeedsLevel, CommonModule, LucideAngularModule, FormsModule, SyncStatus],
   templateUrl: './intel.html',
   styleUrl: './intel.css'
 })
@@ -33,6 +34,7 @@ export class Intel implements OnInit, OnDestroy {
   source       = '';
   lastRefresh  = '';
   feedSources: any[] = [];
+  feedSync: Sync[] = [];
   loading      = true;
 
   // ── Detected in network ───────────────────────────────────────────────────
@@ -142,13 +144,19 @@ export class Intel implements OnInit, OnDestroy {
         this.source        = data.source || 'abuse.ch';
         this.detectedInNetwork = data.detected_in_network || [];
         this.feedSources   = data.sources || [];
-        this.lastRefresh   = data.last_refresh ? `${data.last_refresh} UTC` : '';
+        this.feedSync      = data.sync || [];
+        this.lastRefresh   = data.last_refresh || '';
         this.syncDetectedNetworkAlerts(this.liveAlerts);
         this.loading = false;
         this.cdr.detectChanges();
       },
       error: () => { this.loading = false; this.cdr.detectChanges(); }
     });
+  }
+
+  /** "1,200 ip · 30 url": what one feed has in the table. */
+  feedTypes(source: string): string {
+    return this.feedSources.filter(f => f.source === source && f.ioc_type).map(f => `${(+f.unique_values).toLocaleString()} ${f.ioc_type}`).join(' · ');
   }
 
   switchTab(tab: Tab) {

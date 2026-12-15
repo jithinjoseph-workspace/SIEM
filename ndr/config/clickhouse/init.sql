@@ -102,7 +102,7 @@ ORDER BY (tenant_id, run_ts, src_ip)
 TTL run_ts + INTERVAL 30 DAY;
 
 -- Hourly supervised model per client (ml/mod.rs): logistic regression trained on the verdicts of
--- closed cases (incident_outcomes); weights as JSON, cross-validated accuracy.
+-- closed cases (incident_outcomes), weights as JSON, cross-validated accuracy.
 CREATE TABLE IF NOT EXISTS ndr.ml_models ON CLUSTER ndr_cluster (
     tenant_id   String,
     model       LowCardinality(String),
@@ -806,7 +806,7 @@ CREATE TABLE IF NOT EXISTS ndr.threat_intel ON CLUSTER ndr_cluster
 )
 ENGINE = ReplicatedMergeTree('/clickhouse/tables/all/ndr/threat_intel', '{replica}')
 ORDER BY (attack_type, collected_at)
-TTL collected_at + INTERVAL 30 DAY;
+TTL expires_at;
 
 CREATE TABLE IF NOT EXISTS ndr.exposure_profile ON CLUSTER ndr_cluster
 (

@@ -682,8 +682,6 @@ async fn main() {
     // XDR correlation (A2-A6); the corroboration above skips clients with it on
     xdr_engine::spawn(state.clone());
 
-    // Start background scheduled Threat Intelligence feed ingestion worker (refreshes external feeds every 60m)
-    spawn_threat_intel_feed_scheduler(state.clone());
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
@@ -1031,7 +1029,7 @@ async fn main() {
         )
         .route("/api/rules/:id/toggle", post(rules_api::toggle))
         .route("/api/rules/reload", post(rules_api::reload))
-        .route("/api/rules/sync-community", post(rules_api::sync_community))
+        .route("/api/rules/sync-community", get(sigma::sync_state).post(rules_api::sync_community))
         .route("/api/v1/ai/analyze", post(ai_assist::analyze))
         .route("/api/v1/ai/chat", post(ai_assist::chat))
         .route("/api/v1/agents/:id/live/:what", get(get_agent_live_handler))
@@ -4382,80 +4380,6 @@ async fn get_threat_intel_all_tenants_handler(
         "unique_domains": unique_domains,
         "detected_in_network": detected_in_network
     }))
-}
-
-fn spawn_threat_intel_feed_scheduler(state: AppState) {
-    tokio::spawn(async move {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(12))
-            .user_agent("Provigil-Aether-SIEM/1.0")
-            .build()
-            .unwrap_or_default();
-
-        loop {
-            info!("Running scheduled Threat Intelligence feed sync...");
-
-            // 1. Fetch Feodo Tracker (Botnet C2 IP feed)
-            match client
-                .get("https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.json")
-                .send()
-                .await
-            {
-                Ok(resp) => {
-                    if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        let entries = provigil_common::threat_intel::feeds::parse_feodo(&json);
-                        let count = entries.len();
-                        for e in entries {
-                            let ip = e.ioc_value.split(':').next().unwrap_or(&e.ioc_value);
-                            state
-                                .threat_intel
-                                .insert_entry("malicious_ips", ip, &e.description);
-                        }
-                        // ClickHouse gets them from the batched collector (intel.rs)
-                        info!(
-                            "Feodo Tracker feed synced: {} botnet C2 IPs in the threat table",
-                            count
-                        );
-                    }
-                }
-                Err(err) => {
-                    tracing::debug!("Feodo Tracker fetch skipped (offline or timeout): {}", err);
-                }
-            }
-
-            // 2. Fetch URLhaus (Malicious domains and URLs)
-            match client
-                .get("https://urlhaus.abuse.ch/downloads/json/recent/")
-                .send()
-                .await
-            {
-                Ok(resp) => {
-                    if let Ok(json) = resp.json::<serde_json::Value>().await {
-                        let entries = provigil_common::threat_intel::feeds::parse_urlhaus(&json);
-                        let count = entries.len();
-                        for e in entries {
-                            if e.ioc_type == "domain" {
-                                state.threat_intel.insert_entry(
-                                    "malicious_domains",
-                                    &e.ioc_value,
-                                    &e.description,
-                                );
-                            }
-                        }
-                        info!(
-                            "URLhaus feed synced: {} malicious indicators in the threat table",
-                            count
-                        );
-                    }
-                }
-                Err(err) => {
-                    tracing::debug!("URLhaus fetch skipped: {}", err);
-                }
-            }
-
-            tokio::time::sleep(tokio::time::Duration::from_secs(3600)).await;
-        }
-    });
 }
 
 async fn get_threat_intel_handler(State(state): State<AppState>) -> impl IntoResponse {

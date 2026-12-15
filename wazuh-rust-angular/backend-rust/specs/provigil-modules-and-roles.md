@@ -279,7 +279,9 @@ Limits:
   sees them although the Roles table says "-".
 - Live response needs Full on Agent Fleet. An analyst with Work on Active Response can act from the agent page.
 - An open SIEM live stream stays open until it disconnects, also when the user lost access meanwhile.
-- Deleting an NDR rule removes the rule file that all clients share. Older fault, not changed here.
+- Fixed afterwards (2026-12-14): deleting a shared NDR rule as the default organisation removed it for every
+  client, and as another client switched it on again. Now a shared rule is only switched off for the client
+  that deletes it; a client's own rule is deleted.
 
 ## Step 7, what was built
 

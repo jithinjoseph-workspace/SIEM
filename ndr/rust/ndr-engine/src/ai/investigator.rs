@@ -269,7 +269,7 @@ async fn gather_context(
                 "SELECT ioc_value, attack_type, severity, description
                  FROM ndr.threat_intel
                  WHERE ioc_value IN ({ip_list})
-                 AND ioc_type IN ('ip','ip4','ip6')
+                 AND ioc_type IN ('ip','ip4','ip6') AND expires_at > now()
                  LIMIT 10",
                 ip_list = ip_list
             )).fetch_all::<IntelRow>().await {

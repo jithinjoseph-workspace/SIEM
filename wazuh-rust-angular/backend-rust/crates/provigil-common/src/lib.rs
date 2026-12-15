@@ -18,6 +18,7 @@ pub mod secrets;
 #[cfg(feature = "soar")]
 pub mod soar;
 pub mod sigma_sync;
+pub mod sync_status;
 pub mod tenant;
 pub mod threat_intel;
 

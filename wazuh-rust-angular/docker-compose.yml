@@ -151,16 +151,111 @@ services:
     depends_on:
       - siem-api
 
-  # 7. Rust NDR Microservice (Network Detection & Response)
-  # Un-comment to run NDR backend microservice alongside SIEM:
-  # ndr-api:
-  #   image: your-ndr-backend:latest
-  #   container_name: xdr-ndr-api
-  #   restart: always
-  #   environment:
-  #     - NDR_PORT=8090
-  #     - CLICKHOUSE_URL=http://clickhouse:8123
-  #     - CLICKHOUSE_DB=ndr
+  # 7. NDR: one Kafka broker and one engine, for a single PC. Only with the profile:
+  #   docker compose --profile ndr up -d --no-deps --build kafka kafka-init ndr-engine
+  # The console's dev server reaches the engine at 127.0.0.1:13000 (ndr-ui/proxy*.json).
+  # More than one broker or engine: ndr/docker-compose.yml.
+  kafka:
+    image: apache/kafka:4.2.0
+    container_name: xdr-kafka
+    profiles: ["ndr"]
+    restart: unless-stopped
+    mem_limit: 1g
+    # Docker 29 starts containers at 1024 open files: each connection or log segment is one
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      CLUSTER_ID: "2RGQj2hlSfOoltzP3aUfng"
+      # one broker: one copy of everything
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_MS: "3600000"
+      KAFKA_LOG_RETENTION_BYTES: "536870912"
+      KAFKA_LOG_SEGMENT_BYTES: "134217728"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 30s # each check starts a JVM
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  kafka-init:
+    image: apache/kafka:4.2.0
+    container_name: xdr-kafka-init
+    profiles: ["ndr"]
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["bash", "-c",
+      "K='/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --replication-factor 1' \
+      && $$K --topic ndr-events --partitions 9 \
+      && $$K --topic siem-logs --partitions 9 \
+      && $$K --topic siem-correlations --partitions 3 \
+      && $$K --topic siem-compliance --partitions 3 \
+      && $$K --topic siem-parse-errors --partitions 3"]
+
+  ndr-engine:
+    build: { context: .., dockerfile: ndr/rust/Dockerfile }
+    container_name: xdr-ndr-engine
+    profiles: ["ndr"]
+    restart: unless-stopped
+    mem_limit: 1536m
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
+    stop_grace_period: 5s
+    ports:
+      - "127.0.0.1:13000:3000"
+    environment:
+      - KAFKA_BROKERS=kafka:9092
+      - CLICKHOUSE_URL=http://clickhouse:8123
+      - CLICKHOUSE_USER=ndr
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
+      - VALKEY_URL=redis://valkey:6379
+      - REDIS_URL=redis://valkey:6379
+      - "JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env}" # the same value as auth-service
+      - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY:-}
+      - NDR_AGENT_URL=http://host.docker.internal:3001
+      - NDR_AGENT_SECRET=${NDR_AGENT_SECRET:-}
+      - SENSOR_MODE=agent
+      - HOST_IP=${SIEM_LAN_IP:-}
+      - INSTANCE_ID=1
+      - ENGINE_NAME=ndr-engine-1
+      - RULES_DIR=/app/ndr-engine/rules
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ../ndr/rust/ndr-engine/rules:/app/ndr-engine/rules:ro
+      - ../ndr/rust/ndr-engine/data:/app/ndr-engine/data:ro
+      - ../ndr/config:/app/config:ro
+      - ndr_files:/opt/ndr # packet captures and evidence
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+      valkey:
+        condition: service_started
 
 volumes:
   clickhouse_data:
@@ -170,4 +265,8 @@ volumes:
   caddy_config:
     driver: local
   siem_data:
+    driver: local
+  kafka_data:
+    driver: local
+  ndr_files:
     driver: local

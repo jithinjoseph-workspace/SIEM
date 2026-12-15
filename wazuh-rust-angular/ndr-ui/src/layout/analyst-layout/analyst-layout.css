@@ -612,12 +612,16 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
   font-weight: 700 !important;
   letter-spacing: -0.02em !important;
   line-height: 1.15 !important;
-  text-transform: uppercase !important;
+  text-transform: none !important;
 }
 
 /* Crisp visibility for section/panel headings and eyebrows */
-.analyst-layout .analyst-content [class*="eyebrow"] {
+.analyst-layout .analyst-content [class*="eyebrow"],
+.analyst-layout .analyst-content .alerts-kicker,
+.analyst-layout .analyst-content .platform-subtitle,
+.analyst-layout .analyst-content .header-breadcrumbs {
   color: #D2BBFF !important;
+  font-size: 11px !important;
 }
 
 .analyst-layout .analyst-content .panel-head h3,

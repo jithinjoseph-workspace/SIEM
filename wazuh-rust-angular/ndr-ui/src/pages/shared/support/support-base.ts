@@ -183,7 +183,7 @@ export abstract class SupportBase implements OnInit, OnDestroy {
   get pageTitle(): string {
     if (this.isSuperAdmin) return 'Platform Support & Escalations';
     if (this.isTenantAdmin) return 'Tenant Support Center';
-    return 'Support Center';
+    return 'Support center';
   }
 
   get pageDescription(): string {

@@ -32,7 +32,7 @@
   margin-bottom: 0.6rem;
   color: rgba(244, 63, 94, 0.8);
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.22em;
@@ -49,7 +49,6 @@
   font-size: clamp(1.9rem, 3.5vw, 2.7rem);
   font-weight: 800;
   line-height: 1.04;
-  text-transform: uppercase;
   letter-spacing: 0.06em;
   background: linear-gradient(120deg, #dbeafe 0%, #a5f3fc 35%, #f0abfc 70%, #a855f7 100%);
   background-size: 280% auto;
@@ -1768,7 +1767,7 @@ html:not([data-theme="light"]) .alerts-shell {
 /* Typography Overrides */
 .alerts-header h2 { font-size: 2.25rem !important; text-transform: none !important; letter-spacing: normal !important; color: #ffffff !important; background: none !important; -webkit-text-fill-color: #ffffff !important; }
 .alerts-header p { font-size: 1rem !important; color: #94a3b8 !important; }
-.alerts-kicker { font-size: 0.85rem !important; color: #38bdf8 !important; }
+.alerts-kicker { font-size: 11px !important; color: #38bdf8 !important; }
 .alerts-action { font-size: 0.95rem !important; border-radius: 0.5rem !important; padding: 0.65rem 1.25rem !important; border: 1px solid rgba(255,255,255,0.15) !important; background: #0b0914 !important; color: #ffffff !important; }
 .alerts-action.secondary:hover { background: #1f2937 !important; border-color: rgba(255,255,255,0.25) !important; }
 

@@ -62,7 +62,7 @@
 .page-eyebrow {
   color: #a855f7;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.22em;
   text-transform: uppercase;
@@ -75,7 +75,6 @@
   font-family: var(--font-display);
   font-size: clamp(26px, 3vw, 40px);
   font-weight: 700;
-  text-transform: uppercase;
   line-height: 1.05;
   letter-spacing: -0.025em;
   background: linear-gradient(120deg, #f0f4ff 0%, #f0abfc 45%, #3d9eff 100%);
@@ -100,7 +99,7 @@
   background: rgba(168, 85, 247, 0.07);
   color: #a855f7;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   flex-shrink: 0;
@@ -645,7 +644,7 @@
   border-radius: 8px;
   border: 1px solid transparent;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;

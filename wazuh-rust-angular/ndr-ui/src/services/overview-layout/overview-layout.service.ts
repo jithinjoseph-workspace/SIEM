@@ -234,7 +234,7 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
     service: 'ndr',
     category: 'Status',
     defaultColSpan: 4,
-    defaultRowSpan: 1,
+    defaultRowSpan: 2,
     minColSpan: 3,
     maxColSpan: 8,
   },
@@ -244,7 +244,7 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
     description: 'D3 donut chart breaking down detections by criticality.',
     service: 'ndr',
     category: 'Visualization',
-    defaultColSpan: 3,
+    defaultColSpan: 4,
     defaultRowSpan: 2,
     minColSpan: 3,
     maxColSpan: 6,
@@ -255,7 +255,7 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
     description: 'D3 horizontal bar chart of highest observed destination IPs.',
     service: 'ndr',
     category: 'Visualization',
-    defaultColSpan: 3,
+    defaultColSpan: 4,
     defaultRowSpan: 2,
     minColSpan: 3,
     maxColSpan: 6,
@@ -266,7 +266,7 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
     description: 'D3 chart of top application-layer network protocols.',
     service: 'ndr',
     category: 'Visualization',
-    defaultColSpan: 3,
+    defaultColSpan: 6,
     defaultRowSpan: 2,
     minColSpan: 3,
     maxColSpan: 6,
@@ -277,7 +277,7 @@ export const OVERVIEW_WIDGET_REGISTRY: Record<OverviewWidgetKey, WidgetDefinitio
     description: 'Detection rate, hourly events, correlation hits, and active alert ratio.',
     service: 'ndr',
     category: 'KPI',
-    defaultColSpan: 3,
+    defaultColSpan: 6,
     defaultRowSpan: 2,
     minColSpan: 3,
     maxColSpan: 6,
@@ -547,12 +547,12 @@ function buildNdrSection(): OverviewSectionConfig {
       makeWidget('ndr.threat-map', 6, 2),
       makeWidget('ndr.network-topology', 6, 2),
       makeWidget('ndr.live-event-stream', 8, 2),
-      makeWidget('ndr.top-src-ips', 4, 1),
-      makeWidget('ndr.agent-telemetry', 4, 1),
-      makeWidget('ndr.severity-donut', 3, 2),
-      makeWidget('ndr.top-dst-ips', 3, 2),
-      makeWidget('ndr.protocol-pie', 3, 2),
-      makeWidget('ndr.network-posture', 3, 2),
+      makeWidget('ndr.top-src-ips', 4, 2),
+      makeWidget('ndr.agent-telemetry', 4, 2),
+      makeWidget('ndr.severity-donut', 4, 2),
+      makeWidget('ndr.top-dst-ips', 4, 2),
+      makeWidget('ndr.protocol-pie', 6, 2),
+      makeWidget('ndr.network-posture', 6, 2),
     ],
   };
 }
@@ -700,12 +700,42 @@ export class OverviewLayoutService {
     const hasNdr = this.auth.hasFeature('ndr');
     const hasSiem = this.auth.hasFeature('siem');
     const hasEdr = this.auth.hasFeature('edr');
-    const sections = config.sections.filter((sec) => {
-      if (sec.service === 'ndr') return hasNdr;
-      if (sec.service === 'siem') return hasSiem;
-      if (sec.service === 'edr') return hasEdr;
-      return true;
-    });
+    const sections = config.sections
+      .filter((sec) => {
+        if (sec.service === 'ndr') return hasNdr;
+        if (sec.service === 'siem') return hasSiem;
+        if (sec.service === 'edr') return hasEdr;
+        return true;
+      })
+      .map((sec) => {
+        if (sec.id !== 'ndr-core') return sec;
+        const legacyTargets: Record<string, number> = {
+          'ndr.agent-telemetry': 4,
+          'ndr.severity-donut': 3,
+          'ndr.top-dst-ips': 3,
+          'ndr.protocol-pie': 3,
+          'ndr.network-posture': 3,
+        };
+        const isLegacyRow = Object.entries(legacyTargets).every(([k, span]) => {
+          const w = sec.widgets.find((item) => item.widgetKey === k);
+          return w && w.colSpan === span;
+        });
+        if (!isLegacyRow) return sec;
+        const balanced: Record<string, { colSpan: number; rowSpan: 1 | 2 | 3 }> = {
+          'ndr.top-src-ips': { colSpan: 4, rowSpan: 2 },
+          'ndr.agent-telemetry': { colSpan: 4, rowSpan: 2 },
+          'ndr.severity-donut': { colSpan: 4, rowSpan: 2 },
+          'ndr.top-dst-ips': { colSpan: 4, rowSpan: 2 },
+          'ndr.protocol-pie': { colSpan: 6, rowSpan: 2 },
+          'ndr.network-posture': { colSpan: 6, rowSpan: 2 },
+        };
+        return {
+          ...sec,
+          widgets: sec.widgets.map((w) =>
+            balanced[w.widgetKey] ? { ...w, ...balanced[w.widgetKey] } : w
+          ),
+        };
+      });
     return { ...config, sections };
   }
 

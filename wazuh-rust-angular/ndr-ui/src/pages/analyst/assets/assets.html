@@ -117,7 +117,7 @@
           <div class="iso-grid-bg"></div>
           
           <!-- SVG Curved Lines -->
-          <svg class="iso-svg-lines" viewBox="0 0 500 250">
+          <svg class="iso-svg-lines" viewBox="0 0 500 250" preserveAspectRatio="none">
             <!-- Curve to Top Left (Workstations) -->
             <path d="M 250 145 C 180 145, 140 100, 100 100" fill="none" stroke="#00e5ff" stroke-width="2" class="glow-line blue-line" />
             <!-- Curve to Bottom Left (Servers) -->
@@ -135,28 +135,28 @@
           </div>
 
           <!-- Floating Cards -->
-          <div class="iso-card card-blue" style="top: 15%; left: 8%;">
+          <div class="iso-card card-blue">
             <div class="iso-card-icon blue"><lucide-icon [name]="MonitorIcon"></lucide-icon></div>
             <div class="iso-card-text">
               <div class="lbl">Workstations</div>
               <div class="val">{{ stats.workstations.count }}</div>
             </div>
           </div>
-          <div class="iso-card card-green" style="top: 55%; left: 8%;">
+          <div class="iso-card card-green">
             <div class="iso-card-icon green"><lucide-icon [name]="ServerIcon"></lucide-icon></div>
             <div class="iso-card-text">
               <div class="lbl">Servers</div>
               <div class="val">{{ stats.servers.count }}</div>
             </div>
           </div>
-          <div class="iso-card card-red" style="top: 5%; right: 8%;">
+          <div class="iso-card card-red">
             <div class="iso-card-icon red"><lucide-icon [name]="CpuIcon"></lucide-icon></div>
             <div class="iso-card-text">
               <div class="lbl">IoT Devices</div>
               <div class="val">{{ stats.iot.count }}</div>
             </div>
           </div>
-          <div class="iso-card card-purple" style="top: 45%; right: 8%;">
+          <div class="iso-card card-purple">
             <div class="iso-card-icon purple"><lucide-icon [name]="NetworkIcon"></lucide-icon></div>
             <div class="iso-card-text">
               <div class="lbl">Networking</div>

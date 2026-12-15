@@ -13,6 +13,7 @@ import { HttpClient } from '@angular/common/http';
   standalone: true,
   imports: [CommonModule, FormsModule],
   templateUrl: './siem-identity.html',
+  styleUrls: ['./siem-identity.css'],
 })
 export class SiemIdentity implements OnInit, OnDestroy {
   private http = inject(HttpClient);
@@ -151,11 +152,10 @@ export class SiemIdentity implements OnInit, OnDestroy {
   when(ts: number): string { return ts ? new Date(ts * 1000).toLocaleString() : 'never'; }
 
   riskClass(r: number): string {
-    return r >= 70 ? 'text-red-400' : r >= 40 ? 'text-amber-400' : 'text-slate-300';
+    return r >= 70 ? 'high' : r >= 40 ? 'medium' : 'low';
   }
 
   sevClass(s: string): string {
-    return ({ critical: 'bg-red-500/20 text-red-300', high: 'bg-orange-500/20 text-orange-300',
-              medium: 'bg-amber-500/20 text-amber-300' } as any)[s] || 'bg-slate-700/50 text-slate-300';
+    return ({ critical: 'critical', high: 'high', medium: 'medium' } as any)[s] || 'low';
   }
 }

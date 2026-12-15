@@ -115,23 +115,23 @@
   gap: 12px;
   padding: 8px 14px;
   border-radius: 8px;
-  border: 1px solid #005a32;
-  background: #002b18;
+  border: 1px solid #1e3a2f;
+  background: #0b1612;
 }
 
 .metric-pill--blue {
-  border: 1px solid #003380;
-  background: #001f4d;
+  border: 1px solid #1e3a8a;
+  background: #0c1426;
 }
 
 .metric-pill--red {
-  border: 1px solid #7f0019;
-  background: #3f000d;
+  border: 1px solid #7f1d1d;
+  background: #1f0b0e;
 }
 
 .metric-pill--amber {
-  border: 1px solid #7a4200;
-  background: #4a2800;
+  border: 1px solid #78350f;
+  background: #1c1208;
 }
 
 .metric-icon {
@@ -1245,26 +1245,26 @@
   padding: 12px 14px;
   min-width: 112px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  background: #09121d;
+  border: 1px solid #22222a;
+  background: #0d0d12;
   flex-shrink: 0;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
   position: relative;
   overflow: hidden;
 }
 
 .dsb-chip:hover {
-  border-color: rgba(0, 229, 255, 0.3);
-  box-shadow: 0 0 15px rgba(0, 229, 255, 0.1) inset;
-  background: #0d1b2a;
+  border-color: #3f3f4e;
+  box-shadow: none;
+  background: #14141c;
 }
 
 .dsb-chip--active {
-  background: #00e5ff !important;
-  border-color: #00e5ff !important;
-  box-shadow: 0 0 20px rgba(0, 229, 255, 0.3) !important;
-  transform: translateY(-1px);
+  background: #7c3aed !important;
+  border-color: #8b5cf6 !important;
+  box-shadow: none !important;
+  transform: none;
 }
 
 /* Chip 3-row sub-elements */
@@ -1685,24 +1685,36 @@
 
 
 .dsb-chip--active {
-  background: rgba(232, 121, 249, 0.07) !important;
-  border-color: rgba(232, 121, 249, 0.32) !important;
-  box-shadow: 0 0 18px rgba(232, 121, 249, 0.07) inset, 0 3px 12px rgba(232, 121, 249, 0.07) !important;
-  transform: translateY(-2px);
+  background: #7c3aed !important;
+  border-color: #8b5cf6 !important;
+  box-shadow: none !important;
+  transform: none;
+}
+
+.dsb-chip--active .dsb-chip__role,
+.dsb-chip--active .dsb-chip__ip,
+.dsb-chip--active .dsb-chip__count {
+  color: #ffffff !important;
+}
+
+.dsb-chip--active .dsb-chip__type {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.16) !important;
 }
 
 .dsb-chip--gw {
-  border-color: rgba(248,195,106,0.15) !important;
+  border-color: #423115 !important;
+  background: #110f0a !important;
 }
 
 .dsb-chip--gw.dsb-chip--active {
-  background: rgba(248,195,106,0.07) !important;
-  border-color: rgba(248,195,106,0.3) !important;
-  box-shadow: 0 0 18px rgba(248,195,106,0.06) inset, 0 3px 12px rgba(248,195,106,0.06) !important;
+  background: #7c3aed !important;
+  border-color: #8b5cf6 !important;
+  box-shadow: none !important;
 }
 
-.dsb-chip--gw .dsb-chip__ip      { color: #9a7c3a; }
-.dsb-chip--gw.dsb-chip--active .dsb-chip__ip { color: #fcd072 !important; }
+.dsb-chip--gw .dsb-chip__ip { color: #fbbf24; }
+.dsb-chip--gw.dsb-chip--active .dsb-chip__ip { color: #ffffff !important; }
 
 /* ══════════════════════════════════════════════════
    RESPONSIVE

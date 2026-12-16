@@ -37,7 +37,7 @@
 .answer :where(p) { margin: 0 0 0.5rem; }
 .answer :where(ul) { margin: 0 0 0.5rem 1.1rem; list-style: disc; }
 .answer :where(li) { margin: 0.15rem 0; }
-.answer :where(code) { font-family: ui-monospace, monospace; font-size: 0.85em; padding: 0 4px; border-radius: 4px; background: rgba(51, 65, 85, 0.6); }
+.answer :where(code) { font-family: var(--font-mono); font-size: 0.85em; padding: 0 4px; border-radius: 4px; background: rgba(51, 65, 85, 0.6); }
 .answer :where(strong) { color: #fff; }
 
 .thread { scrollbar-width: thin; scrollbar-color: #1e293b transparent; overscroll-behavior: contain; }

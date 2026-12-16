@@ -27,7 +27,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -42,7 +42,7 @@
 
 .rc-header h1 {
   margin: 6px 0 4px;
-  font-family: var(--font-display, "Space Grotesk", sans-serif);
+  font-family: var(--font-display);
   font-size: clamp(30px, 3.6vw, 40px);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -52,7 +52,7 @@
 
 .rc-header p {
   margin: 0;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-family: var(--font-sans);
   font-size: 14px;
   color: #A1A1AA;
 }
@@ -72,7 +72,7 @@
 .rc-tab {
   padding: 8px 16px;
   border-radius: 8px;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;
   color: #A1A1AA;
@@ -110,7 +110,7 @@
   background: #0D0D12;
   border: 1px solid rgba(161, 161, 170, 0.18);
   color: #A1A1AA;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   align-self: flex-start;
 }
@@ -131,7 +131,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -147,7 +147,7 @@
   background: #08080C;
   border: 1px solid rgba(161, 161, 170, 0.24);
   color: #F4F4F5;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 500;
   outline: none;
@@ -172,7 +172,7 @@
   min-height: 38px;
   padding: 0 16px;
   border-radius: 8px;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -227,7 +227,7 @@
 
 .rc-card-head h2 {
   margin: 0;
-  font-family: var(--font-display, "Space Grotesk", sans-serif);
+  font-family: var(--font-display);
   font-size: 14px;
   font-weight: 700;
   color: #FFFFFF;
@@ -235,7 +235,7 @@
 }
 
 .rc-card-meta {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   color: #A1A1AA;
 }
@@ -255,7 +255,7 @@
   padding: 12px 18px;
   background: #0A0A0E;
   border-bottom: 1px solid rgba(161, 161, 170, 0.16);
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.07em;
@@ -310,7 +310,7 @@
 }
 
 .rc-cell-mono {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
@@ -320,7 +320,7 @@
   justify-content: center;
   padding: 3px 9px;
   border-radius: 999px;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
 }
@@ -392,7 +392,7 @@
 }
 
 .rc-rule-rank {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: #A1A1AA;
@@ -400,7 +400,7 @@
 }
 
 .rc-rule-count {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: #D4D4D8;
@@ -419,7 +419,7 @@
 }
 
 .rc-note {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   color: #A1A1AA;
 }

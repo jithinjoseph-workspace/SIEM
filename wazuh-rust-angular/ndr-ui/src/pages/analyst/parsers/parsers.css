@@ -38,7 +38,7 @@
 
 /* Code & Monospace Fonts */
 .parsers-page pre, .parsers-page code {
-  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-family: var(--font-mono);
 }
 
 /* Custom Scrollbars */

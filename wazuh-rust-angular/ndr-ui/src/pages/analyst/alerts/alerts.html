@@ -1,7 +1,7 @@
 <div class="alerts-shell animate-in slide-in-from-bottom-4 duration-500">
   <div class="alerts-header">
     <div>
-      <span class="alerts-kicker">Detection Console</span>
+      <span class="alerts-kicker">// Detection Console</span>
       <h2>Alerts & detections</h2>
       <p>Real-time threat landscape monitoring</p>
     </div>
@@ -10,9 +10,9 @@
       <button *ngIf="suppressedCount > 0" (click)="clearDismissed()" class="alerts-action secondary" type="button">
         Show {{ suppressedCount }} dismissed
       </button>
-      <button (click)="loadAlerts()" class="alerts-action secondary" type="button">
-        <lucide-icon [name]="RefreshIcon" class="w-3.5 h-3.5"></lucide-icon>
-        Refresh
+      <button (click)="loadAlerts()" class="aegis-refresh-btn" type="button">
+        <span class="aegis-refresh-badge"><lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon></span>
+        <span>Refresh</span>
       </button>
     </div>
   </div>

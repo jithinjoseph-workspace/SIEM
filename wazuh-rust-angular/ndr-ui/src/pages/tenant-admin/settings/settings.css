@@ -357,7 +357,7 @@ input[type="range"]::-moz-range-thumb {
   transition: background 0.15s;
   flex-shrink: 0;
   line-height: 1;
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .stepper-btn:hover { background: rgba(79,140,255,0.15); }
 .stepper-btn:active { background: rgba(79,140,255,0.25); }
@@ -450,7 +450,7 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   transition: all 0.18s ease;
   white-space: nowrap;
 }
@@ -520,7 +520,7 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid rgba(79,140,255,0.20);
   border-radius: 8px;
   color: var(--tx1);
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.6;
   padding: 10px 14px;
@@ -1082,7 +1082,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .key-pill-box code {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 12.5px;
   color: #f0abfc;
 }

@@ -20,22 +20,34 @@
 
     <div class="logs-header">
       <div class="logs-header-left">
-        <div class="eyebrow">Network Telemetry</div>
+        <div class="eyebrow">// Network Telemetry</div>
         <h2 class="logs-title">Network logs</h2>
         <p class="logs-subtitle">Deep packet inspection — ProVigil Sentry &amp; ProVigil Scout</p>
+      </div>
+    </div>
 
-        <div class="logs-status-strip">
-          <div class="status-box">
+    <div class="logs-toolbar">
+      <div class="logs-status-strip">
+        <div class="status-box">
+          <span class="status-icon-badge" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+          <div class="status-body">
             <span class="status-label">Visible</span>
             <strong>{{ filteredLogs.length }}</strong>
           </div>
-          <div class="status-box">
+        </div>
+        <div class="status-box">
+          <span class="status-icon-badge" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+          </span>
+          <div class="status-body">
             <span class="status-label">Buffer</span>
             <strong>{{ logs.length }}</strong>
           </div>
-          <div class="sensor-pills" *ngIf="sensorIds.length">
-            <span class="sensor-pill" *ngFor="let sid of sensorIds">{{ sid }}</span>
-          </div>
+        </div>
+        <div class="sensor-pills" *ngIf="sensorIds.length">
+          <span class="sensor-pill" *ngFor="let sid of sensorIds">{{ sid }}</span>
         </div>
       </div>
 
@@ -56,22 +68,21 @@
             <option *ngFor="let a of applications" [value]="a.protocol">{{ a.protocol.toUpperCase() }} ({{ a.count }})</option>
           </select>
 
-          <div class="export-group">
-            <select [(ngModel)]="timeRange" (change)="onTimeRangeChange()" class="clean-select">
-              <option [ngValue]="24">1 Day</option>
-              <option [ngValue]="168">7 Days</option>
-            </select>
-            <div class="export-divider"></div>
-            <select [(ngModel)]="exportFormat" class="clean-select">
-              <option value="csv">CSV</option>
-              <option value="json">JSON</option>
-              <option value="pdf">PDF</option>
-            </select>
-            <button (click)="exportLogs()" class="export-btn" [title]="'Export as ' + exportFormat.toUpperCase()">
-              <lucide-icon [name]="DownloadIcon" class="action-icon"></lucide-icon>
-              Export
-            </button>
-          </div>
+          <select [(ngModel)]="timeRange" (change)="onTimeRangeChange()" class="clean-select" aria-label="Time range">
+            <option [ngValue]="24">1 Day</option>
+            <option [ngValue]="168">7 Days</option>
+          </select>
+
+          <select [(ngModel)]="exportFormat" class="clean-select" aria-label="Export format">
+            <option value="csv">CSV</option>
+            <option value="json">JSON</option>
+            <option value="pdf">PDF</option>
+          </select>
+
+          <button (click)="exportLogs()" class="export-btn" [title]="'Export as ' + exportFormat.toUpperCase()">
+            <lucide-icon [name]="DownloadIcon" class="action-icon"></lucide-icon>
+            Export
+          </button>
         </div>
       </div>
     </div>
@@ -141,7 +152,9 @@
           </div>
 
           <div *ngIf="filteredLogs.length === 0" class="logs-state compact">
-            <lucide-icon [name]="SearchIcon" class="state-icon"></lucide-icon>
+            <div class="state-icon-box">
+              <lucide-icon [name]="SearchIcon" class="state-icon"></lucide-icon>
+            </div>
             <strong>No matching logs</strong>
             <span>Try a different IP, protocol, or source filter.</span>
           </div>

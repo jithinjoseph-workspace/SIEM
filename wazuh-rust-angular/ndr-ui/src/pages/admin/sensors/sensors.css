@@ -108,7 +108,7 @@
 
 .sns-badge-status {
   color: #fbbf24;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 .sns-headline {
@@ -180,7 +180,7 @@
 .sns-clock-time {
   font-size: 13px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   color: #f1f5f9;
   letter-spacing: 0.04em;
 }
@@ -273,7 +273,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -286,7 +286,7 @@
   align-items: center;
   padding: 3px 8px;
   border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -365,7 +365,7 @@
 }
 
 .radar-center-pct {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 800;
   line-height: 1;
@@ -431,7 +431,7 @@
 }
 
 .vault-token-count {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 24px;
   font-weight: 800;
   line-height: 1;
@@ -615,7 +615,7 @@
 }
 
 .foot-chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   padding: 2px 7px;
   border-radius: 4px;
@@ -808,7 +808,7 @@ select.sns-input {
 }
 
 .sns-command-strip code {
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   font-size: 12px;
   color: #34d399;
   white-space: nowrap;
@@ -933,7 +933,7 @@ select.sns-input {
 .probe-sub {
   font-size: 11px;
   color: #64748b;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
 }
 
 .tenant-tag {
@@ -956,7 +956,7 @@ select.sns-input {
   background: rgba(251, 191, 36, 0.08);
   border: 1px solid rgba(251, 191, 36, 0.22);
   color: #fbbf24;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
 }
 
@@ -1003,7 +1003,7 @@ select.sns-input {
 }
 
 .mono-text {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
 }
 
@@ -1093,7 +1093,7 @@ select.sns-input {
 }
 
 .command-snippet code {
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   font-size: 11.5px;
   color: #34d399;
   overflow-x: auto;
@@ -1160,7 +1160,7 @@ select.sns-input {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -1173,7 +1173,7 @@ select.sns-input {
   align-items: center;
   padding: 3px 8px;
   border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1295,7 +1295,7 @@ select.sns-input {
 }
 
 .b-chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   padding: 2px 7px;
   border-radius: 4px;

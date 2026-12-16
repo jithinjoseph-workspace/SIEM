@@ -3,10 +3,7 @@
   <!-- ── PAGE HEADER ──────────────────────────────────────────────────────── -->
   <div class="intel-header">
     <div class="intel-header-left">
-      <div class="intel-eyebrow">
-        <lucide-icon [name]="ShieldCheckIcon" class="w-3 h-3"></lucide-icon>
-        THREAT INTELLIGENCE CENTER
-      </div>
+      <div class="intel-eyebrow">// THREAT INTELLIGENCE CENTER</div>
       <h1 class="intel-title">Threat intelligence</h1>
       <p class="intel-subtitle">
         Public threat feeds, shared with the SIEM
@@ -14,9 +11,9 @@
       </p>
     </div>
     <div class="intel-header-right">
-      <button class="btn-refresh" (click)="loadIntel()" [class.spinning]="loading">
-        <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
-        Refresh
+      <button class="aegis-refresh-btn" (click)="loadIntel()">
+        <span class="aegis-refresh-badge"><lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.spinning]="loading"></lucide-icon></span>
+        <span>Refresh</span>
       </button>
     </div>
   </div>

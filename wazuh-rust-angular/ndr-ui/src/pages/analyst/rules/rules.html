@@ -1,10 +1,10 @@
-﻿<div class="rules-shell" [class.form-open]="showForm">
+<div class="rules-shell" [class.form-open]="showForm">
 
   <!-- ── Header ──────────────────────────────────── -->
   <header class="rules-header">
     <div class="rules-title-block">
       <div>
-        <div class="eyebrow">Detection Engine</div>
+        <div class="eyebrow">// Detection Engine</div>
         <h2 class="rules-title">Rules</h2>
         <p class="rules-sub" *ngIf="ndr">SIGMA detection rules applied to ProVigil Sentry and ProVigil Scout events.</p>
         <p class="rules-sub" *ngIf="!ndr">ProVigil's ruleset (read-only) and your custom rules. A custom rule is a Sigma rule checked on every event your agents send, from the moment you save it.</p>
@@ -12,9 +12,9 @@
       </div>
     </div>
     <div class="rules-actions">
-      <button (click)="loadRules()" class="ghost-btn" type="button">
-        <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
-        Refresh
+      <button (click)="loadRules()" class="aegis-refresh-btn" type="button">
+        <span class="aegis-refresh-badge"><lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon></span>
+        <span>Refresh</span>
       </button>
       <button
         *ngIf="isAdmin"

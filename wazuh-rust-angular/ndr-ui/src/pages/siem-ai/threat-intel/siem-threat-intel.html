@@ -1,28 +1,30 @@
-<div class="p-6 w-full max-w-[1400px] mx-auto space-y-6 text-slate-200">
-  <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-800 pb-5">
+<div class="p-6 w-full max-w-[1400px] mx-auto space-y-6 text-zinc-200">
+  <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/[0.08] pb-5">
     <div>
+      <div class="aegis-eyebrow">// Threat Intelligence</div>
       <h1 class="text-2xl font-bold text-white flex items-center gap-2">
         <lucide-angular [img]="GlobeIcon" class="w-6 h-6 text-cyan-400"></lucide-angular>
         Threat intel
       </h1>
-      <p class="text-sm text-slate-400 mt-1 max-w-3xl">
+      <p class="text-sm text-zinc-400 mt-1 max-w-3xl">
         Known-bad IP addresses, address ranges, domains, file hashes and exploited CVEs from public feeds (abuse.ch,
         Spamhaus, Emerging Threats, CISA). Alerts involving them are flagged as threat intel, so SOAR playbooks and the
         AI guardrails treat them as strong evidence.
       </p>
     </div>
-    <button (click)="load()" class="inline-flex items-center gap-2 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm rounded-lg border border-slate-700">
-      <lucide-angular [img]="RefreshIcon" class="w-4 h-4" [class.animate-spin]="loading()"></lucide-angular> Refresh
+    <button (click)="load()" class="aegis-refresh-btn">
+      <span class="aegis-refresh-badge"><lucide-angular [img]="RefreshIcon" class="w-4 h-4" [class.animate-spin]="loading()"></lucide-angular></span>
+      <span>Refresh</span>
     </button>
   </div>
 
   <div *ngIf="error()" role="alert" class="p-3 rounded-lg border border-rose-800 bg-rose-950/40 text-rose-300 text-sm">{{ error() }}</div>
 
-  <form (ngSubmit)="lookup()" class="bg-slate-900/60 rounded-xl border border-slate-800 p-4 space-y-3">
+  <form (ngSubmit)="lookup()" class="bg-[#0a0a0d] rounded-xl border border-white/[0.08] p-4 space-y-3">
     <label for="ti-q" class="text-sm font-semibold text-white block">Look up an indicator</label>
     <div class="flex gap-2">
-      <input id="ti-q" name="q" [(ngModel)]="q" placeholder="IP address, domain, file hash or CVE" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono">
-      <button type="submit" class="inline-flex items-center gap-2 px-4 py-2 bg-cyan-700 hover:bg-cyan-600 text-white text-sm font-semibold rounded-lg">
+      <input id="ti-q" name="q" [(ngModel)]="q" placeholder="IP address, domain, file hash or CVE" class="flex-1 bg-[#111116] border border-white/[0.1] rounded-lg px-3 py-2 text-sm font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-cyan-500/60">
+      <button type="submit" class="inline-flex items-center gap-2 px-4 py-2 bg-[#a931ff] hover:bg-[#931cf0] text-white text-sm font-semibold rounded-lg border border-[#a931ff]/40 shadow-[0_2px_10px_rgba(169,49,255,0.25)] transition">
         <lucide-angular [img]="SearchIcon" class="w-4 h-4"></lucide-angular> Look up
       </button>
     </div>
@@ -38,35 +40,35 @@
     </div>
   </form>
 
-  <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-4 space-y-3">
+  <div class="bg-[#0a0a0d] rounded-xl border border-white/[0.08] p-4 space-y-3">
     <div>
       <div class="text-sm font-semibold text-white">Your watchlist</div>
-      <p class="text-xs text-slate-400 mt-1">IPs, file hashes and domains your team listed (here, or when closing a SOAR case). Only your organisation sees them; in your alerts they count as threat intel, for SOAR playbooks and the AI decisions.</p>
+      <p class="text-xs text-zinc-400 mt-1">IPs, file hashes and domains your team listed (here, or when closing a SOAR case). Only your organisation sees them; in your alerts they count as threat intel, for SOAR playbooks and the AI decisions.</p>
     </div>
     <form (ngSubmit)="addWatched()" class="flex flex-wrap gap-2">
       <label for="wl-value" class="sr-only">Indicator</label>
-      <input id="wl-value" name="wlValue" [(ngModel)]="newValue" placeholder="IP, MD5 / SHA-1 / SHA-256 or domain" class="flex-1 min-w-[220px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm font-mono">
+      <input id="wl-value" name="wlValue" [(ngModel)]="newValue" placeholder="IP, MD5 / SHA-1 / SHA-256 or domain" class="flex-1 min-w-[220px] bg-[#111116] border border-white/[0.1] rounded-lg px-3 py-1.5 text-sm font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-cyan-500/60">
       <label for="wl-group" class="sr-only">Group</label>
-      <input id="wl-group" name="wlGroup" [(ngModel)]="newGroup" placeholder="Group (optional, e.g. APT29)" class="w-56 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm">
-      <button type="submit" [disabled]="!newValue.trim()" class="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white text-sm rounded-lg">Add</button>
+      <input id="wl-group" name="wlGroup" [(ngModel)]="newGroup" placeholder="Group (optional, e.g. APT29)" class="w-56 bg-[#111116] border border-white/[0.1] rounded-lg px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-cyan-500/60">
+      <button type="submit" [disabled]="!newValue.trim()" class="px-3 py-1.5 bg-[#a931ff] hover:bg-[#931cf0] disabled:opacity-50 text-white text-sm font-semibold rounded-lg border border-[#a931ff]/40 shadow-[0_2px_10px_rgba(169,49,255,0.25)] transition">Add</button>
     </form>
     <div *ngIf="watchError()" role="alert" class="text-xs text-rose-300">{{ watchError() }}</div>
-    <div *ngIf="watchlist().length === 0" class="text-xs text-slate-500">Nothing listed yet.</div>
-    <div class="divide-y divide-slate-800/60 text-sm">
+    <div *ngIf="watchlist().length === 0" class="text-xs text-zinc-500">Nothing listed yet.</div>
+    <div class="divide-y divide-white/[0.06] text-sm">
       <div *ngFor="let w of watchlist()" class="py-1.5 flex flex-wrap items-center gap-3">
-        <span class="text-[11px] uppercase text-slate-500 w-14">{{ w.kind }}</span>
-        <span class="font-mono text-slate-200">{{ w.value }}</span>
-        <span *ngIf="w.group" class="text-xs px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-200">{{ w.group }}</span>
-        <span class="text-[11px] text-slate-500">by {{ w.added_by }} · {{ when(w.added_at) }}</span>
+        <span class="text-[11px] uppercase text-zinc-500 w-14">{{ w.kind }}</span>
+        <span class="font-mono text-zinc-200">{{ w.value }}</span>
+        <span *ngIf="w.group" class="text-xs px-1.5 py-0.5 rounded bg-[#111116] border border-white/[0.1] text-amber-200">{{ w.group }}</span>
+        <span class="text-[11px] text-zinc-500">by {{ w.added_by }} · {{ when(w.added_at) }}</span>
         <button needsLevel="work" (click)="removeWatched(w)" class="ml-auto text-xs text-rose-300 hover:underline">Remove</button>
       </div>
     </div>
   </div>
 
-  <div class="bg-slate-900/60 rounded-xl border border-slate-800 overflow-x-auto">
+  <div class="bg-[#0a0a0d] rounded-xl border border-white/[0.08] overflow-x-auto">
     <div class="px-4 pt-4 text-sm font-semibold text-white">In your alerts (last 24 hours)</div>
     <table class="w-full text-sm mt-2 table-cards">
-      <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
+      <thead class="text-xs uppercase text-zinc-400 border-b border-white/[0.08] bg-[#111116]">
         <tr>
           <th class="text-left px-4 py-3">Indicator</th>
           <th class="text-left px-4 py-3">Listed by</th>
@@ -78,14 +80,14 @@
         </tr>
       </thead>
       <tbody>
-        <tr *ngIf="matches().length === 0"><td colspan="7" class="px-4 py-8 text-center text-slate-500">No alert of the last 24 hours involves a listed address.</td></tr>
-        <tr *ngFor="let m of matches()" class="border-b border-slate-800/60 align-top">
-          <td class="px-4 py-3 font-mono text-rose-300 whitespace-nowrap">{{ m.value }}<div *ngIf="m.geo as g" class="text-[11px] font-sans text-slate-400">{{ g.country_code }}{{ g.org ? ' · ' + g.org : '' }}</div></td>
-          <td class="px-4 py-3">{{ sources(m.hits) }}<div class="text-[11px] text-slate-500">{{ m.hits[0]?.description }}</div></td>
-          <td class="px-4 py-3 text-right font-semibold">{{ m.alerts }}</td>
-          <td class="px-4 py-3 text-right">{{ m.max_level }}</td>
-          <td class="px-4 py-3 text-slate-400">{{ m.agents.join(', ') }}</td>
-          <td class="px-4 py-3 whitespace-nowrap text-slate-400">{{ when(m.last_seen) }}</td>
+        <tr *ngIf="matches().length === 0"><td colspan="7" class="px-4 py-8 text-center text-zinc-500">No alert of the last 24 hours involves a listed address.</td></tr>
+        <tr *ngFor="let m of matches()" class="border-b border-white/[0.06] align-top">
+          <td class="px-4 py-3 font-mono text-rose-300 whitespace-nowrap">{{ m.value }}<div *ngIf="m.geo as g" class="text-[11px] font-sans text-zinc-400">{{ g.country_code }}{{ g.org ? ' · ' + g.org : '' }}</div></td>
+          <td class="px-4 py-3 text-zinc-200">{{ sources(m.hits) }}<div class="text-[11px] text-zinc-500">{{ m.hits[0]?.description }}</div></td>
+          <td class="px-4 py-3 text-right font-semibold text-zinc-100">{{ m.alerts }}</td>
+          <td class="px-4 py-3 text-right text-zinc-200">{{ m.max_level }}</td>
+          <td class="px-4 py-3 text-zinc-400">{{ m.agents.join(', ') }}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-zinc-400">{{ when(m.last_seen) }}</td>
           <td class="px-4 py-3"><a [routerLink]="['/analyst/siem-investigate']" [queryParams]="{ q: m.value }" class="text-cyan-300 hover:underline whitespace-nowrap">Investigate</a></td>
         </tr>
       </tbody>
@@ -93,28 +95,28 @@
   </div>
 
   <div *ngIf="status() as s" class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-sm">
-    <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-4 lg:col-span-2">
+    <div class="bg-[#0a0a0d] rounded-xl border border-white/[0.08] p-4 lg:col-span-2">
       <div class="font-semibold text-white mb-2">Feeds ({{ s.indexed | number }} indicators, indexed {{ when(s.indexed_at) }})</div>
-      <p *ngIf="s.feeds.length === 0" class="text-slate-500">The first collection runs shortly after the server starts, then every 6 hours.</p>
-      <div *ngFor="let f of s.feeds" class="border-t border-slate-800/60 py-1.5">
+      <p *ngIf="s.feeds.length === 0" class="text-zinc-500">The first collection runs shortly after the server starts, then every 6 hours.</p>
+      <div *ngFor="let f of s.feeds" class="border-t border-white/[0.06] py-1.5">
         <div class="flex justify-between gap-3">
-          <span class="font-mono text-slate-300">{{ f.source }}</span><span class="text-slate-400 text-right">{{ types(f.types) }}</span>
+          <span class="font-mono text-zinc-300">{{ f.source }}</span><span class="text-zinc-400 text-right">{{ types(f.types) }}</span>
         </div>
         <app-sync-status *ngIf="f.sync" [sync]="f.sync"></app-sync-status>
       </div>
     </div>
-    <div class="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
+    <div class="bg-[#0a0a0d] rounded-xl border border-white/[0.08] p-4">
       <div class="font-semibold text-white mb-2">In use now</div>
-      <div class="grid grid-cols-2 gap-y-1 text-slate-400">
-        <span>IP addresses</span><span class="text-right text-slate-200">{{ s.totals.ip ?? 0 | number }}</span>
-        <span>Address ranges</span><span class="text-right text-slate-200">{{ s.totals.cidr ?? 0 | number }}</span>
-        <span>Domains</span><span class="text-right text-slate-200">{{ s.totals.domain ?? 0 | number }}</span>
-        <span>URLs</span><span class="text-right text-slate-200">{{ s.totals.url ?? 0 | number }}</span>
-        <span>File hashes</span><span class="text-right text-slate-200">{{ s.totals.hash ?? 0 | number }}</span>
-        <span>Exploited CVEs</span><span class="text-right text-slate-200">{{ s.totals.cve ?? 0 | number }}</span>
-        <span>TLS (JA3)</span><span class="text-right text-slate-200">{{ s.totals.ja3 ?? 0 | number }}</span>
+      <div class="grid grid-cols-2 gap-y-1 text-zinc-400">
+        <span>IP addresses</span><span class="text-right text-zinc-200">{{ s.totals.ip ?? 0 | number }}</span>
+        <span>Address ranges</span><span class="text-right text-zinc-200">{{ s.totals.cidr ?? 0 | number }}</span>
+        <span>Domains</span><span class="text-right text-zinc-200">{{ s.totals.domain ?? 0 | number }}</span>
+        <span>URLs</span><span class="text-right text-zinc-200">{{ s.totals.url ?? 0 | number }}</span>
+        <span>File hashes</span><span class="text-right text-zinc-200">{{ s.totals.hash ?? 0 | number }}</span>
+        <span>Exploited CVEs</span><span class="text-right text-zinc-200">{{ s.totals.cve ?? 0 | number }}</span>
+        <span>TLS (JA3)</span><span class="text-right text-zinc-200">{{ s.totals.ja3 ?? 0 | number }}</span>
       </div>
-      <p class="text-[11px] text-slate-500 mt-2">Shared by every product. An indicator leaves when its feed drops it, or after 30 days (file hashes: 90).</p>
+      <p class="text-[11px] text-zinc-500 mt-2">Shared by every product. An indicator leaves when its feed drops it, or after 30 days (file hashes: 90).</p>
     </div>
   </div>
   <app-intel-exchange></app-intel-exchange>

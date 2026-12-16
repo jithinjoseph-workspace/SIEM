@@ -13,6 +13,18 @@ import { HttpClient } from '@angular/common/http';
   standalone: true,
   imports: [CommonModule, FormsModule],
   templateUrl: './siem-coverage.html',
+  styles: [`
+    :host {
+      display: block;
+      min-height: 100%;
+      background: #050507;
+      color: #f4f4f5;
+      font-family: var(--font-sans, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+    }
+    table th { font-size: 11px; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.04em; }
+    table td { font-size: 12.5px; }
+    table tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
+  `],
 })
 export class SiemCoverage implements OnInit {
   private http = inject(HttpClient);

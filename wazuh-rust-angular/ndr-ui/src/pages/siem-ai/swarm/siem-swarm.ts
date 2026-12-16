@@ -13,6 +13,18 @@ import { SwarmText } from './swarm-text';
   standalone: true,
   imports: [CommonModule, LucideAngularModule],
   templateUrl: './siem-swarm.html',
+  styles: [`
+    :host {
+      display: block;
+      min-height: 100%;
+      background: #050507;
+      color: #f4f4f5;
+      font-family: var(--font-sans, 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+    }
+    table th { font-size: 11px; color: #a1a1aa; }
+    table td { font-size: 12.5px; }
+    table tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
+  `],
 })
 export class SiemSwarm implements OnInit {
   private siem = inject(SiemService);

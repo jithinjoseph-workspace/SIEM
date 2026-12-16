@@ -10,10 +10,7 @@
   <!-- ── Page Header ─────────────────────────────── -->
   <header class="network-header" *ngIf="!previewMode">
     <div class="header-left">
-      <div class="eyebrow">
-        <span class="eyebrow-dot"></span>
-        Live Topology
-      </div>
+      <div class="eyebrow">// Live Topology</div>
       <h2>Network map</h2>
       <p>Real-time host communication graph · Last hour of traffic <span class="update-text" style="color: #22c55e">· Updated {{ lastUpdated }}</span></p>
     </div>
@@ -59,9 +56,8 @@
         </div>
       </div>
 
-      <button class="refresh-btn" type="button" (click)="loadMap()">
-        <span class="refresh-btn__glow"></span>
-        <lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.spin]="viewState === 'loading'"></lucide-icon>
+      <button class="aegis-refresh-btn" type="button" (click)="loadMap()">
+        <span class="aegis-refresh-badge"><lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.spin]="viewState === 'loading'"></lucide-icon></span>
         <span>Refresh</span>
       </button>
     </div>

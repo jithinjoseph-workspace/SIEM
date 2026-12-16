@@ -162,7 +162,7 @@
 }
 
 .deck-eyebrow {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
   color: #64748b;
@@ -190,7 +190,7 @@
   color: #10b981;
   font-size: 9.5px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.04em;
 }
 
@@ -270,7 +270,7 @@
   font-size: 13.5px;
   font-weight: 800;
   color: #ffffff;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   line-height: 1;
 }
 
@@ -278,7 +278,7 @@
   font-size: 9px;
   font-weight: 700;
   color: #8a94b2;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.06em;
   margin-top: 1px;
 }
@@ -305,7 +305,7 @@
 
 .meta-val {
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   color: #ffffff;
 }
 
@@ -339,7 +339,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 9.5px;
 }
 
@@ -394,7 +394,7 @@
   gap: 4px;
   font-size: 10px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   padding: 3px 6px;
   border-radius: 4px;
   background: #0d0d14;
@@ -432,7 +432,7 @@
   color: #e879f9;
   font-size: 10.5px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .live-dot-ping {
@@ -455,7 +455,7 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 5px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .hud-tag-live {
@@ -489,7 +489,7 @@
   font-size: 11px;
   font-weight: 800;
   color: #e879f9;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .hud-eps-label {
@@ -508,7 +508,7 @@
   font-size: 9.5px;
   font-weight: 600;
   color: #94a3b8;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .sparkline-wrap {
@@ -550,7 +550,7 @@
   align-items: center;
   margin-top: 5px;
   padding: 0 4px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 600;
   color: #64748b;
@@ -581,7 +581,7 @@
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 6px;
   margin: 2px 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .ism-item {
@@ -621,7 +621,7 @@
   font-size: 9.5px;
   font-weight: 700;
   color: #64748b;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.06em;
 }
 
@@ -629,7 +629,7 @@
   font-size: 11px;
   font-weight: 700;
   color: #ffffff;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   white-space: nowrap;
 }
 
@@ -659,7 +659,7 @@
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 6px;
   margin: 4px 0 6px 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .mesh-hud-left {
@@ -699,7 +699,7 @@
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 6px;
   margin: 1px 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .mesh-kpi-item {
@@ -735,7 +735,7 @@
   background: #0d0d14;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 6px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 9.5px;
 }
 
@@ -835,7 +835,7 @@
 .ticker-text {
   font-size: 9.5px;
   color: #8a94b2;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -845,7 +845,7 @@
   font-size: 9.5px;
   font-weight: 700;
   color: #10b981;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.04em;
 }
 
@@ -888,14 +888,14 @@
   font-size: 22px;
   font-weight: 800;
   color: #ffffff;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   line-height: 1;
 }
 
 .seat-max-num {
   font-size: 10px;
   color: #64748b;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   margin-left: 4px;
 }
 
@@ -903,7 +903,7 @@
   font-size: 9.5px;
   font-weight: 700;
   color: #e879f9;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   background: rgba(232, 121, 249, 0.1);
   border: 1px solid rgba(232, 121, 249, 0.25);
   padding: 2px 6px;
@@ -962,7 +962,7 @@
   background: #0d0d14;
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 6px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .tier-cell-hdr {
@@ -1033,7 +1033,7 @@
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 6px;
   margin: 1px 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
   color: #94a3b8;
@@ -1066,7 +1066,7 @@
   text-align: center;
   font-size: 10px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   padding: 2.5px 4px;
   border-radius: 4px;
   white-space: nowrap;
@@ -1223,7 +1223,7 @@
   color: #e879f9;
   font-size: 11px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -1244,7 +1244,7 @@
   color: #e879f9;
   font-size: 11px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.04em;
 }
 
@@ -1329,7 +1329,7 @@
   font-size: 9.5px;
   font-weight: 700;
   color: #64748b;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -1345,7 +1345,7 @@
   font-size: 11.5px;
   font-weight: 700;
   color: #ffffff;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .hud-equalizer-bars {
@@ -1383,7 +1383,7 @@
   font-size: 9.5px;
   font-weight: 700;
   color: #8a94b2;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -1399,7 +1399,7 @@
   border-radius: 10px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), 0 0 16px rgba(232, 121, 249, 0.15);
   pointer-events: none;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .node-hover-header {
@@ -1437,7 +1437,7 @@
   font-size: 9.5px;
   font-weight: 600;
   color: #94a3b8;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .topology-legend-item {
@@ -1569,7 +1569,7 @@
   color: #8a94b2;
   font-size: 9.5px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   padding: 3px 8px;
   border-radius: 6px;
   cursor: pointer;
@@ -1662,7 +1662,7 @@
 .event-sub {
   font-size: 10.5px;
   color: #64748b;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   margin-top: 2px;
 }
 
@@ -1671,7 +1671,7 @@
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 6px;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -1708,7 +1708,7 @@
   padding: 10px 20px;
   background: #0d0d14;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 10px;
   color: #64748b;
 }
@@ -1811,7 +1811,7 @@
   color: #8a94b2;
   font-size: 10px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   padding: 3px 8px;
   border-radius: 5px;
   cursor: pointer;
@@ -1842,7 +1842,7 @@
   border-radius: 9999px;
   font-size: 11px;
   font-weight: 600;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 .chip-magenta {
@@ -2038,7 +2038,7 @@
   font-size: 13.5px;
   font-weight: 700;
   color: #ffffff;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
 }
 
 /* ── ANIMATIONS ──────────────────────────────────────────────────── */

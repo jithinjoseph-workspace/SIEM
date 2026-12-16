@@ -1,5 +1,14 @@
+:host {
+  display: block;
+  min-height: 100%;
+  background: #050507;
+  color: #f4f4f5;
+  font-family: var(--font-sans);
+}
+
 .fim-page {
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  color: #f4f4f5;
 }
 
 @keyframes fadeIn {
@@ -7,21 +16,44 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* FIM Metric Cards */
+/* FIM Metric Cards & Table Panel (Unified Black Surface) */
+.fim-page .grid > div,
+.fim-page .bg-slate-900\/80 {
+  background: #0a0a0d !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
 .fim-page .grid > div {
-  background: rgba(13, 20, 36, 0.75) !important;
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .fim-page .grid > div:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  background: #0e0e13 !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.fim-page .bg-slate-950\/80 {
+  background: #111116 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.fim-page .border-slate-800,
+.fim-page .divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 /* FIM Table */
+.fim-page table th {
+  font-size: 11px;
+  color: #a1a1aa;
+}
+
+.fim-page table td {
+  font-size: 12.5px;
+}
+
 .fim-page table tbody tr:hover {
   background: rgba(255, 255, 255, 0.03) !important;
 }
@@ -31,12 +63,12 @@
   height: 5px;
 }
 .fim-page ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.2);
+  background: #050507;
 }
 .fim-page ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #27272a;
   border-radius: 4px;
 }
 .fim-page ::-webkit-scrollbar-thumb:hover {
-  background: #06b6d4;
+  background: #52525b;
 }

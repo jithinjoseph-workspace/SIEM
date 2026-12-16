@@ -3,16 +3,13 @@
   <!-- ── PAGE HEADER ────────────────────────────────────────────────────── -->
   <div class="retro-header">
     <div class="retro-header-left">
-      <div class="retro-eyebrow">
-        <lucide-icon [name]="RetroIcon" class="w-3 h-3"></lucide-icon>
-        THREAT HUNTING
-      </div>
+      <div class="retro-eyebrow">// THREAT HUNTING</div>
       <h1 class="retro-title">Retrospective detection</h1>
       <p class="retro-subtitle">Search historical alerts for any ProVigil Scout or ProVigil Sentry rule that has fired — pick from the list or type a keyword.</p>
     </div>
-    <button class="btn-refresh" (click)="loadScans()" [disabled]="loading" [class.spinning]="loading">
-      <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
-      Refresh
+    <button class="aegis-refresh-btn" (click)="loadScans()" [disabled]="loading">
+      <span class="aegis-refresh-badge"><lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.spinning]="loading"></lucide-icon></span>
+      <span>Refresh</span>
     </button>
   </div>
 

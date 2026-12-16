@@ -43,11 +43,6 @@
   text-transform: uppercase;
 }
 
-.eyebrow::before {
-  content: '//';
-  opacity: 0.7;
-}
-
 .dashboard-header h2 {
   margin: 6px 0 4px;
   font-family: var(--font-display);

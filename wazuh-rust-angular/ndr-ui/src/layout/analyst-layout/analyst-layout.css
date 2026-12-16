@@ -17,8 +17,9 @@
   position: relative;
   background-color: #050507;
   background-image: none;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
-  color: #E7DFF0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: #e4e4e7;
   scrollbar-width: thin;
   scrollbar-color: #27272A #050507;
   transition: margin-left 0.2s ease, width 0.2s ease;
@@ -585,49 +586,190 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 
 /* ── Analyst-Wide Theme Uniformity (NDR, SIEM, EDR & All Analyst Pages) ── */
 
-/* 1. Uniform Pure Black Main Background */
-.analyst-layout .analyst-content [class*="-page"]:not(.ar-page):not(.ar-doc),
-.analyst-layout .analyst-content [class*="-shell"]:not(.ar-page):not(.ar-doc),
-.analyst-layout .analyst-content .siem-console,
-.analyst-layout .analyst-content .edr-shell {
-  background-color: #050507 !important;
-  background-image: none !important;
+/* 1. Uniform Pure Black Main Background, Overview-Matched Padding & Alignment */
+.analyst-layout .analyst-content *,
+.analyst-layout .analyst-content *::before,
+.analyst-layout .analyst-content *::after {
+  box-sizing: border-box;
 }
 
-/* 2. Uniform White Main Page Titles, Font & Font Size Across All Analyst Pages (Matching Overview) */
-.analyst-layout .analyst-content h1:not(.ar-cover-title),
-.analyst-layout .analyst-content [class*="-header"]:not(.dossier-header):not(.cms-modal-header) h2,
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) {
+  display: block;
+  width: 100%;
+}
+
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > [class*="-page"]:not(.ar-doc),
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > [class*="-shell"]:not(.ar-doc),
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > .siem-console,
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > .edr-shell,
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > div.p-6,
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > div.p-4,
+.analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > div > div.p-4 {
+  background-color: #050507 !important;
+  background-image: none !important;
+  width: 100% !important;
+  max-width: 1480px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  padding: 24px !important;
+}
+
+@media (max-width: 768px) {
+  .analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > [class*="-page"]:not(.ar-doc),
+  .analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > [class*="-shell"]:not(.ar-doc),
+  .analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > .siem-console,
+  .analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > .edr-shell,
+  .analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > div.p-6,
+  .analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > div.p-4,
+  .analyst-layout .analyst-content > :not(router-outlet):not(app-page-notice) > div > div.p-4 {
+    padding: 16px !important;
+  }
+}
+
+.analyst-layout .analyst-content [class*="-header"]:not(.panel-header):not(.kpi-header):not(.modal-header):not(.dossier-header):not(.card-header):not(.chart-header):not(.pred-card-header) {
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* 2. Unified Professional Typography & Hierarchy Across All Analyst Pages */
+.analyst-layout .analyst-content h1:not(.ar-cover-title):not(.tower-title),
+.analyst-layout .analyst-content [class*="-header"]:not(.dossier-header):not(.cms-modal-header):not(.panel-header-row) h2,
 .analyst-layout .analyst-content [class*="-head"]:not(.rc-card-head) h2,
 .analyst-layout .analyst-content header h1,
 .analyst-layout .analyst-content header h2:not(#agent-modal-title):not(#deploy-modal-title),
 .analyst-layout .analyst-content .page-title,
 .analyst-layout .analyst-content .header-title,
-.analyst-layout .analyst-content .intel-title {
+.analyst-layout .analyst-content .intel-title,
+.analyst-layout .analyst-content .retro-title,
+.analyst-layout .analyst-content .alerts-title,
+.analyst-layout .analyst-content .xa-title {
   color: #FFFFFF !important;
   -webkit-text-fill-color: #FFFFFF !important;
   background: none !important;
   text-shadow: none !important;
   font-family: var(--font-display, "Space Grotesk", sans-serif) !important;
-  font-size: clamp(30px, 3.6vw, 40px) !important;
+  font-size: clamp(22px, 1.5vw, 26px) !important;
   font-weight: 700 !important;
   letter-spacing: -0.02em !important;
-  line-height: 1.15 !important;
+  line-height: 1.2 !important;
   text-transform: none !important;
 }
 
+.analyst-layout .analyst-content .page-subtitle,
+.analyst-layout .analyst-content .header-subtitle,
+.analyst-layout .analyst-content .retro-subtitle,
+.analyst-layout .analyst-content .xa-sub,
+.analyst-layout .analyst-content .intel-subtitle,
+.analyst-layout .analyst-content .alerts-subtitle,
+.analyst-layout .analyst-content header > div > p,
+.analyst-layout .analyst-content .page-header p {
+  font-family: var(--font-sans) !important;
+  font-size: 13.5px !important;
+  font-weight: 400 !important;
+  line-height: 1.5 !important;
+  color: #a1a1aa !important;
+}
+
 /* Crisp visibility for section/panel headings and eyebrows */
+.analyst-layout .analyst-content .aegis-eyebrow,
 .analyst-layout .analyst-content [class*="eyebrow"],
 .analyst-layout .analyst-content .alerts-kicker,
 .analyst-layout .analyst-content .platform-subtitle,
 .analyst-layout .analyst-content .header-breadcrumbs {
+  font-family: var(--font-mono) !important;
   color: #D2BBFF !important;
   font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  margin-bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
+.analyst-layout .analyst-content .aegis-eyebrow::before,
+.analyst-layout .analyst-content [class*="eyebrow"]::before,
+.analyst-layout .analyst-content .alerts-kicker::before,
+.analyst-layout .analyst-content .platform-subtitle::before,
+.analyst-layout .analyst-content .header-breadcrumbs::before {
+  content: none !important;
+  display: none !important;
+}
+
+.analyst-layout .analyst-content section > h2,
+.analyst-layout .analyst-content .panel-title,
 .analyst-layout .analyst-content .panel-head h3,
 .analyst-layout .analyst-content .panel-header h4,
-.analyst-layout .analyst-content .card-title {
-  color: #FFFFFF !important;
+.analyst-layout .analyst-content .card-title,
+.analyst-layout .analyst-content .tab-h2 {
+  font-family: var(--font-sans) !important;
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  letter-spacing: -0.01em !important;
+  color: #f4f4f5 !important;
+}
+
+.analyst-layout .analyst-content .panel-subheading {
+  font-family: var(--font-sans) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  color: #e4e4e7 !important;
+}
+
+/* Unified Table Header & Cell Typography */
+.analyst-layout .analyst-content table th {
+  font-family: var(--font-sans) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  color: #a1a1aa !important;
+}
+
+.analyst-layout .analyst-content table td {
+  font-family: var(--font-sans) !important;
+  font-size: 13px !important;
+  line-height: 1.45 !important;
+}
+
+.analyst-layout .analyst-content table td.font-mono,
+.analyst-layout .analyst-content table td .font-mono,
+.analyst-layout .analyst-content table td.mono,
+.analyst-layout .analyst-content table td code {
+  font-family: var(--font-mono) !important;
+  font-size: 12px !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* Unified KPI Card Typography */
+.analyst-layout .analyst-content .kpi-label,
+.analyst-layout .analyst-content .tri-card-label {
+  font-family: var(--font-sans) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+}
+
+.analyst-layout .analyst-content .kpi-value,
+.analyst-layout .analyst-content .kpi-metric-lg,
+.analyst-layout .analyst-content .tri-card strong {
+  font-family: var(--font-sans) !important;
+  font-size: 26px !important;
+  font-weight: 700 !important;
+  line-height: 1.15 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+.analyst-layout .analyst-content .kpi-sub,
+.analyst-layout .analyst-content .kpi-hint,
+.analyst-layout .analyst-content .kpi-subtext {
+  font-family: var(--font-sans) !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
 }
 
 /* 3. Uniform Black-Shade Card Backgrounds & Purple Borders */
@@ -682,4 +824,79 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 .page-notice button {
   margin-left: 12px;
   text-decoration: underline;
+}
+
+/* ── Unified AegisSec Refresh Button across all Analyst Pages ── */
+.analyst-layout .analyst-content .aegis-refresh-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 4px 16px 4px 4px !important;
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, #2B2834 0%, #0F0D18 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  color: #E6E0F0 !important;
+  font-family: var(--font-sans) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 20px !important;
+  letter-spacing: 0.1px !important;
+  box-shadow: none !important;
+  cursor: pointer !important;
+  user-select: none !important;
+  white-space: nowrap !important;
+  transition: all 100ms ease-out !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: none !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn:active:not(:disabled) {
+  transform: scale(0.98) !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn:focus-visible {
+  outline: none !important;
+  border-color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn:disabled {
+  opacity: 0.5 !important;
+  cursor: not-allowed !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn > .aegis-refresh-badge,
+.analyst-layout .analyst-content .aegis-refresh-btn > lucide-icon,
+.analyst-layout .analyst-content .aegis-refresh-btn > lucide-angular {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 8px !important;
+  background: #7C03D3 !important;
+  color: #DFBCFF !important;
+  flex-shrink: 0 !important;
+  transition: filter 100ms ease-out !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn > lucide-icon,
+.analyst-layout .analyst-content .aegis-refresh-btn > lucide-angular {
+  padding: 7px !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn:hover:not(:disabled) > .aegis-refresh-badge,
+.analyst-layout .analyst-content .aegis-refresh-btn:hover:not(:disabled) > lucide-icon,
+.analyst-layout .analyst-content .aegis-refresh-btn:hover:not(:disabled) > lucide-angular {
+  filter: brightness(1.1) !important;
+}
+
+.analyst-layout .analyst-content .aegis-refresh-btn .aegis-refresh-badge svg,
+.analyst-layout .analyst-content .aegis-refresh-btn > lucide-icon svg,
+.analyst-layout .analyst-content .aegis-refresh-btn > lucide-angular svg {
+  width: 18px !important;
+  height: 18px !important;
 }

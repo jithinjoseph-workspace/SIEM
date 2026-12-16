@@ -104,10 +104,10 @@
   align-items: center;
   justify-content: space-between;
   width: 168px;
-  padding: 0 13px;
+  padding: 0 12px;
   border-radius: 8px;
-  border: 1px solid rgba(232, 121, 249, 0.14);
-  background: rgba(11, 9, 20, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #111116;
   backdrop-filter: blur(16px);
   color: #38bdf8;
   font-size: 12px;
@@ -121,29 +121,29 @@
 }
 
 .styled-dropdown:hover {
-  border-color: rgba(232, 121, 249, 0.3);
-  background: rgba(6, 12, 28, 0.92);
-  color: #f0abfc;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: #16161d;
+  color: #E6E0F0;
 }
 
 .styled-dropdown.open {
-  border-color: rgba(232, 121, 249, 0.45);
-  background: rgba(11, 9, 20, 0.98);
-  box-shadow: 0 0 0 3px rgba(232, 121, 249, 0.07);
-  color: #f0abfc;
+  border-color: #A931FF;
+  background: #14121D;
+  box-shadow: none;
+  color: #E6E0F0;
 }
 
 .dropdown-arrow {
   width: 13px;
   height: 13px;
-  color: #2e3e56;
+  color: #D896FF;
   flex-shrink: 0;
   transition: transform 0.22s, color 0.18s;
 }
 
 .dropdown-arrow.rotate {
   transform: rotate(180deg);
-  color: #00e5ff;
+  color: #D896FF;
 }
 
 .dropdown-menu {
@@ -151,10 +151,10 @@
   top: calc(100% + 5px);
   left: 0;
   width: 100%;
-  background: rgba(11, 9, 20, 0.99);
-  backdrop-filter: blur(28px);
-  border: 1px solid rgba(232, 121, 249, 0.2);
-  border-radius: 10px;
+  background: #0F0D18;
+  backdrop-filter: none;
+  border: 1px solid rgba(169, 49, 255, 0.45);
+  border-radius: 8px;
   padding: 6px;
   box-shadow: 0 24px 60px rgba(0,0,0,0.8), 0 0 30px rgba(232, 121, 249,0.04);
   z-index: 200;
@@ -172,26 +172,27 @@
 }
 
 .dropdown-item {
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-radius: 6px;
-  font-size: 11.5px;
-  font-family: var(--font-mono);
-  color: #4a5a74;
+  font-size: 13px;
+  font-family: var(--font-sans);
+  color: #E6E0F0;
   cursor: pointer;
-  font-weight: 700;
-  transition: background 0.12s, color 0.12s, padding-left 0.12s;
+  font-weight: 400;
+  transition: background 0.12s, color 0.12s;
 }
 
 .dropdown-item:hover {
-  background: rgba(232, 121, 249, 0.06);
-  color: #f0abfc;
+  background: #2B2834;
+  color: #FFFFFF;
 }
 
 .dropdown-item.active {
-  background: rgba(232, 121, 249, 0.1);
-  color: #e879f9;
-  padding-left: 14px;
-  border-left: 2px solid #e879f9;
+  background: #A931FF;
+  color: #FFFFFF;
+  font-weight: 500;
+  padding-left: 10px;
+  border-left: none;
 }
 
 /* ── Checkbox ─────────────────────────────────── */
@@ -724,17 +725,18 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.03);
-  color: #94a3b8;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #111116;
+  color: #E6E0F0;
   font-size: 13px;
   cursor: pointer;
 }
 .header-right .time-dropdown:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: #16161d;
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #FFFFFF;
 }
 
 .legend-area {
@@ -1533,7 +1535,7 @@ code {
 }
 
 .platform-subtitle {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: clamp(10px, 0.72vw, 11px);
   font-weight: 700;
   letter-spacing: 0.15em;
@@ -1718,7 +1720,7 @@ code {
 .legend-row .dot.purple { background: #aa00ff; box-shadow: 0 0 10px #aa00ff; }
 .legend-row .lbl { color: #e2e8f0; min-width: clamp(82px, 6.5vw, 105px); font-weight: 500; white-space: nowrap; }
 .legend-row .val { color: #fff; font-weight: 800; min-width: 24px; text-align: right; font-size: clamp(14px, 1.1vw, 18px); }
-.legend-row .pct { color: #94a3b8; font-family: monospace; font-size: clamp(12px, 0.9vw, 14px); min-width: 46px; text-align: right; }
+.legend-row .pct { color: #94a3b8; font-family: var(--font-mono); font-size: clamp(12px, 0.9vw, 14px); min-width: 46px; text-align: right; }
 
 /* Isometric Network */
 .isometric-network {
@@ -1951,7 +1953,7 @@ code {
   display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px;
 }
 .sub-title .cidr {
-  font-size: clamp(12.5px, 0.88vw, 14px); font-weight: 700; color: #e2e8f0; font-family: monospace;
+  font-size: clamp(12.5px, 0.88vw, 14px); font-weight: 700; color: #e2e8f0; font-family: var(--font-mono);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
 .sub-title .arrow {
@@ -1974,7 +1976,7 @@ code {
   background: #ff5b5b; box-shadow: 0 0 8px #ff5b5b;
 }
 .sub-bar-labels {
-  display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-family: monospace;
+  display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-family: var(--font-mono);
 }
 .sub-bar-labels .used { color: #00ff88; white-space: nowrap; }
 .subnet-item.active .sub-bar-labels .used { color: #00ff88; }

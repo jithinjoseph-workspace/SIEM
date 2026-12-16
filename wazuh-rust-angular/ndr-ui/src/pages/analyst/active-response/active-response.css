@@ -1,5 +1,14 @@
+:host {
+  display: block;
+  min-height: 100%;
+  background: #050507;
+  color: #f4f4f5;
+  font-family: var(--font-sans);
+}
+
 .ar-page {
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  color: #f4f4f5;
 }
 
 @keyframes fadeIn {
@@ -7,12 +16,30 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Active Response Containment Panels */
+/* Active Response Containment Panels (Unified Black Surface) */
 .ar-page .bg-slate-900\/80 {
-  background: rgba(13, 20, 36, 0.75) !important;
-  backdrop-filter: blur(12px);
+  background: #0a0a0d !important;
   border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.ar-page .bg-slate-950 {
+  background: #111116 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.ar-page .border-slate-800,
+.ar-page .divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.ar-page table th {
+  font-size: 11px;
+  color: #a1a1aa;
+}
+
+.ar-page table td {
+  font-size: 12.5px;
 }
 
 .ar-page table tbody tr:hover {
@@ -24,12 +51,12 @@
   height: 5px;
 }
 .ar-page ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.2);
+  background: #050507;
 }
 .ar-page ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #27272a;
   border-radius: 4px;
 }
 .ar-page ::-webkit-scrollbar-thumb:hover {
-  background: #f43f5e;
+  background: #52525b;
 }

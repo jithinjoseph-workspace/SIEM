@@ -173,7 +173,7 @@
   border-radius: 999px;
   background: rgba(10, 7, 19, 0.92);
   border: 1px solid rgba(168, 85, 247, 0.4);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -238,7 +238,7 @@
   border-radius: 999px;
   background: rgba(12, 9, 22, 0.9);
   border: 1px solid rgba(168, 85, 247, 0.32);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -309,7 +309,7 @@
 }
 
 .emblem-tag {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -331,7 +331,7 @@
 
 .emblem-hero-title {
   margin: 4px 0 2px;
-  font-family: 'Rajdhani', 'Inter', sans-serif;
+  font-family: var(--font-display);
   font-size: clamp(2rem, 2.8vw, 2.75rem);
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -355,7 +355,7 @@
   border: 1px solid rgba(232, 121, 249, 0.55);
   background: linear-gradient(135deg, #980abb 0%, #7c3aed 55%, #f97316 130%);
   color: #ffffff;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.88rem;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -392,7 +392,7 @@
   border-radius: 8px;
   background: rgba(152, 10, 187, 0.14);
   border: 1px solid rgba(232, 121, 249, 0.28);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -545,7 +545,7 @@
 }
 
 .login-card-heading {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-size: 1.15rem;
   font-weight: 700;
   color: #ffffff;
@@ -702,7 +702,7 @@
   padding: 0.78rem 1rem 0.78rem 2.75rem;
   color: #f8fafc;
   font-size: 0.875rem;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
   box-sizing: border-box;
@@ -753,7 +753,7 @@
   color: #ffffff;
   border: 1px solid rgba(232, 121, 249, 0.45);
   border-radius: 12px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-size: 0.84rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -808,7 +808,7 @@
   margin-right: 0.25rem;
 }
 .hint-cred {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.7125rem;
   color: #69f6b8;
   background: rgba(105, 246, 184, 0.07);

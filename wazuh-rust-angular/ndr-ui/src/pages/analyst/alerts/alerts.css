@@ -439,7 +439,7 @@
 .entity-sev-dot { display: none; }
 
 .entity-ip {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 0.73rem;
   font-weight: 600;
   color: rgba(255,255,255,0.9);
@@ -450,7 +450,7 @@
   min-width: 0;
 }
 
-.entity-score { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; font-weight: 800; font-size: 0.82rem; color: #f43f5e; }
+.entity-score { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 0.82rem; color: #f43f5e; }
 .entity-count { font-size: 0.63rem; color: rgba(255,255,255,0.3); white-space: nowrap; }
 .entity-tags  { display: flex; flex-wrap: wrap; gap: 3px; }
 
@@ -1457,7 +1457,7 @@
 }
 
 .node-ip {
-  font-family: monospace; font-size: 9px; font-weight: 700;
+  font-family: var(--font-mono); font-size: 9px; font-weight: 700;
   color: rgba(255,255,255,0.9); letter-spacing: -0.03em; white-space: nowrap;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
@@ -1535,7 +1535,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .rule-chip-flow { display: flex; align-items: center; gap: 3px; margin-top: 3px; }
-.flow-ip    { font-size: 11px; color: rgba(255,255,255,0.4); font-family: monospace; }
+.flow-ip    { font-size: 11px; color: rgba(255,255,255,0.4); font-family: var(--font-mono); }
 .rule-chip-arrow { font-size: 11px; color: rgba(255,255,255,0.28); flex-shrink: 0; }
 .rule-chip-ts {
   font-size: 10px; color: rgba(255,255,255,0.3); font-family: var(--font-mono);

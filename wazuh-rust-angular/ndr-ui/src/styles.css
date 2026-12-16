@@ -1,25 +1,29 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Rajdhani", sans-serif;
-  --font-sans: "Inter", sans-serif;
+  --font-display: "Space Grotesk", "Inter", sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
 }
 
 :root {
+  --font-display: "Space Grotesk", "Inter", sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
   --sidebar-w: clamp(204px, 15.2vw, 252px);
   --sa-sidebar-w: clamp(196px, 14.2vw, 236px);
   --topbar-h: clamp(54px, 3.6vw, 64px);
   --space-page: clamp(14px, 1.5vw, 26px);
   --space-card: clamp(14px, 1.35vw, 22px);
   --gap-grid: clamp(12px, 1.1vw, 18px);
-  --fs-xs: clamp(0.68rem, 0.65rem + 0.15vw, 0.78rem);
-  --fs-sm: clamp(0.76rem, 0.72rem + 0.18vw, 0.88rem);
-  --fs-base: clamp(0.84rem, 0.8rem + 0.2vw, 0.96rem);
-  --fs-lg: clamp(1rem, 0.92rem + 0.35vw, 1.25rem);
-  --fs-xl: clamp(1.25rem, 1.1rem + 0.65vw, 1.75rem);
-  --fs-kpi: clamp(1.35rem, 1.15rem + 0.8vw, 2rem);
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-sub: 13.5px;
+  --fs-lg: 15px;
+  --fs-xl: 24px;
+  --fs-kpi: 26px;
 }
 
 @media (max-height: 780px) {
@@ -31,22 +35,228 @@
 }
 
 html {
-  font-size: clamp(13px, 0.62vw + 4px, 18px);
+  font-size: 14px;
 }
 
 html, body {
   height: 100%;
   margin: 0;
-  background-color: var(--color-surface, #0d1117);
-  color: var(--color-on-surface-variant, #dfe5fa);
+  background-color: var(--color-surface, #050507);
+  color: var(--color-on-surface-variant, #e4e4e7);
   font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
-/* Global fix for select dropdown options in dark theme */
-select option {
-  background-color: #0f172a;
-  color: #f7f9ff;
+code, pre, .font-mono, .mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Global Unified Page Typography Scale */
+main h1:not(.ar-cover-title):not(.tower-title),
+.page-title:not(.tower-title) {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 1.5vw, 26px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+main .page-subtitle,
+main .header-subtitle {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+main table th {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+main table td {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+main table td.font-mono,
+main table td .font-mono,
+main table td.mono,
+main table td code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Global AegisSec uniform dropdown style across all pages & sections (excluding navbar) */
+body select:not([multiple]):not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select) {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  border-radius: 8px !important;
+  background-color: #111116 !important;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23D896FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 16px 16px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #E6E0F0 !important;
+  font-family: "Instrument Sans", var(--font-sans, sans-serif) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 18px !important;
+  padding: 7px 34px 7px 12px !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out !important;
+}
+
+body select:not([multiple]):not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select):hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  background-color: #16161d !important;
+}
+
+body select:not([multiple]):not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select):focus,
+body select:not([multiple]):not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select):focus-visible {
+  outline: none !important;
+  border-color: #A931FF !important;
+  background-color: #14121D !important;
+  box-shadow: none !important;
+}
+
+body select:not([multiple]):not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select):disabled {
+  opacity: 0.5 !important;
+  cursor: not-allowed !important;
+}
+
+body select:not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select) option {
+  background-color: #0F0D18 !important;
+  color: #E6E0F0 !important;
+  font-family: "Instrument Sans", var(--font-sans, sans-serif) !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  padding: 7px 10px !important;
+}
+
+body select:not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select) option:checked {
+  background-color: #A931FF !important;
+  color: #FFFFFF !important;
+}
+
+body select:not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select) option:hover {
+  background-color: #2B2834 !important;
+  color: #E6E0F0 !important;
+}
+
+body select.aegis-select-open:not([multiple]):not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select) {
+  border-color: #A931FF !important;
+  background-color: #14121D !important;
+  box-shadow: none !important;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23D896FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='18 15 12 9 6 15'/%3E%3C/svg%3E") !important;
+}
+
+/* Custom AegisSec Dropdown Menu Panel */
+.aegis-select-listbox {
+  position: fixed;
+  z-index: 99999;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: #0F0D18;
+  border: 1px solid rgba(169, 49, 255, 0.45);
+  border-radius: 8px;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  font-family: "Instrument Sans", var(--font-sans, sans-serif);
+}
+
+.aegis-select-listbox::-webkit-scrollbar {
+  width: 5px;
+}
+.aegis-select-listbox::-webkit-scrollbar-track {
+  background: #0F0D18;
+}
+.aegis-select-listbox::-webkit-scrollbar-thumb {
+  background: rgba(169, 49, 255, 0.45);
+  border-radius: 9999px;
+}
+
+.aegis-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: #E6E0F0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 100ms ease-out, color 100ms ease-out;
+}
+
+.aegis-select-option:hover:not(.is-selected):not(.is-disabled) {
+  background: #2B2834;
+  color: #E6E0F0;
+}
+
+.aegis-select-option.is-selected {
+  background: #A931FF;
+  color: #FFFFFF;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.aegis-select-option.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.aegis-select-opt-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aegis-select-opt-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #958DA1;
+  flex-shrink: 0;
+}
+
+.aegis-select-option.is-selected .aegis-select-opt-dot {
+  background: #FFFFFF;
+}
+
+.aegis-select-opt-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aegis-select-opt-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  flex-shrink: 0;
 }
 
 /* Global Lucide Icon Display & SVG Alignment Fix */

@@ -27,7 +27,7 @@
   align-items: center;
   gap: 6px;
   color: rgba(59,130,246,0.8);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.2em;
@@ -321,7 +321,7 @@ p { color: rgba(230,237,243,0.5); font-size: 13px; margin: 0; }
 .status-warn { background: #d29922; }
 .status-err  { background: #f85149; }
 
-.mono { font-family: var(--font-mono, monospace); }
+.mono { font-family: var(--font-mono); }
 .muted { color: rgba(230,237,243,0.4); font-size: 12px; }
 
 .src-name { font-weight: 500; color: #e6edf3; }

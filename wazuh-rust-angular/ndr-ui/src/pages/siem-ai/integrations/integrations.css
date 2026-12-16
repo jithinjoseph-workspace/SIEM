@@ -28,7 +28,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -43,7 +43,7 @@
 
 .int-header h1 {
   margin: 6px 0 4px;
-  font-family: var(--font-display, "Space Grotesk", sans-serif);
+  font-family: var(--font-display);
   font-size: clamp(30px, 3.6vw, 40px);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -53,7 +53,7 @@
 
 .int-header p {
   margin: 0;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-family: var(--font-sans);
   font-size: 14px;
   color: #A1A1AA;
 }
@@ -66,7 +66,7 @@
 }
 
 .int-field-label {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -83,7 +83,7 @@
   background: #08080C;
   border: 1px solid rgba(161, 161, 170, 0.24);
   color: #F4F4F5;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-family: var(--font-sans);
   font-size: 13px;
   outline: none;
   transition: border-color 140ms ease, background 140ms ease;
@@ -92,7 +92,7 @@
 .int-textarea {
   padding: 10px 12px;
   min-height: 76px;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
@@ -123,7 +123,7 @@
 
 .int-section-title {
   margin: 0;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -132,7 +132,7 @@
 }
 
 .int-section-count {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   color: #A1A1AA;
   padding: 2px 8px;
@@ -173,7 +173,7 @@
 }
 
 .int-card-title {
-  font-family: var(--font-display, "Space Grotesk", sans-serif);
+  font-family: var(--font-display);
   font-size: 14px;
   font-weight: 700;
   color: #FFFFFF;
@@ -192,7 +192,7 @@
 }
 
 .int-card-action {
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: #D2BBFF;
@@ -212,7 +212,7 @@
   background: #1C160C;
   border: 1px solid rgba(251, 191, 36, 0.26);
   color: #FBBF24;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -239,7 +239,7 @@
   background: #14141C;
   border: 1px solid rgba(161, 161, 170, 0.22);
   color: #D2BBFF;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11.5px;
 }
 
@@ -268,7 +268,7 @@
   background: #0F291A;
   border: 1px solid rgba(74, 222, 128, 0.30);
   color: #4ADE80;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   align-self: flex-start;
 }
@@ -296,7 +296,7 @@
   padding: 11px 16px;
   background: #0A0A0E;
   border-bottom: 1px solid rgba(161, 161, 170, 0.16);
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -336,7 +336,7 @@
   min-height: 38px;
   padding: 0 16px;
   border-radius: 8px;
-  font-family: var(--font-sans, "Ubuntu", sans-serif);
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -406,7 +406,7 @@
   background: #07070A;
   border: 1px solid rgba(161, 161, 170, 0.16);
   color: #D4D4D8;
-  font-family: var(--font-mono, "Space Mono", monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   max-height: 320px;
   overflow: auto;

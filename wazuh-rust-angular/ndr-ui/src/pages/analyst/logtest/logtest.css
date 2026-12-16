@@ -9,7 +9,7 @@
 
 /* Logtest Console Input & Results */
 .logtest-page textarea {
-  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-family: var(--font-mono);
   letter-spacing: 0.02em;
 }
 

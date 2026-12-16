@@ -17,11 +17,19 @@ lucide-angular svg {
   display: block;
 }
 
+:host {
+  display: block;
+  min-height: 100%;
+  background: #050507;
+  color: #f4f4f5;
+  font-family: var(--font-sans);
+}
+
 .deception-page {
   padding: 1.5rem 2rem;
   max-width: 1650px;
   margin: 0 auto;
-  color: #e2e8f0;
+  color: #f4f4f5;
   position: relative;
 }
 
@@ -75,7 +83,7 @@ lucide-angular svg {
 
 .header-breadcrumbs {
   font-size: 11px;
-  color: #94a3b8;
+  color: #a1a1aa;
   margin-bottom: 0.35rem;
   display: flex;
   gap: 0.4rem;
@@ -93,14 +101,14 @@ lucide-angular svg {
 .page-title {
   font-size: 1.85rem;
   font-weight: 700;
-  color: #f8fafc;
+  color: #ffffff;
   margin: 0 0 0.4rem 0;
   letter-spacing: -0.02em;
 }
 
 .page-subtitle {
-  font-size: 0.95rem;
-  color: #94a3b8;
+  font-size: 0.875rem;
+  color: #a1a1aa;
   margin: 0;
   max-width: 820px;
   line-height: 1.5;
@@ -203,11 +211,11 @@ lucide-angular svg {
 }
 
 .kpi-card {
-  background: rgba(15, 23, 42, 0.75);
+  background: #0a0a0d;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 1.25rem 1.5rem;
-  backdrop-filter: blur(12px);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 .kpi-card.danger-glow {
@@ -228,9 +236,9 @@ lucide-angular svg {
 }
 
 .kpi-label {
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: #94a3b8;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #a1a1aa;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -241,15 +249,15 @@ lucide-angular svg {
 }
 
 .kpi-value {
-  font-size: 2.1rem;
+  font-size: 2rem;
   font-weight: 700;
-  color: #f8fafc;
+  color: #ffffff;
   line-height: 1.2;
 }
 
 .kpi-sub {
   font-size: 0.775rem;
-  color: #64748b;
+  color: #71717a;
   margin-top: 0.35rem;
 }
 
@@ -310,11 +318,11 @@ lucide-angular svg {
 
 /* Panel Card */
 .panel-card {
-  background: rgba(15, 23, 42, 0.75);
+  background: #0a0a0d;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 1.5rem;
-  backdrop-filter: blur(12px);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 .panel-header {
@@ -386,11 +394,11 @@ lucide-angular svg {
 
 .input-search {
   width: 100%;
-  background: rgba(2, 6, 23, 0.6);
+  background: #111116;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   padding: 0.55rem 0.75rem 0.55rem 2.25rem;
-  color: #f1f5f9;
+  color: #f4f4f5;
   font-size: 0.85rem;
   outline: none;
 }
@@ -436,7 +444,7 @@ lucide-angular svg {
 }
 
 .asset-card {
-  background: rgba(2, 6, 23, 0.55);
+  background: #111116;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 1.25rem;
@@ -536,7 +544,7 @@ lucide-angular svg {
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 6px;
   padding: 0.45rem 0.75rem;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 0.775rem;
   color: #a5f3fc;
   overflow-x: auto;
@@ -559,7 +567,7 @@ lucide-angular svg {
   border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 4px;
   padding: 0.35rem 0.6rem;
-  font-family: monospace;
+  font-family: var(--font-mono);
   color: #94a3b8;
   white-space: nowrap;
   overflow: hidden;
@@ -685,7 +693,7 @@ lucide-angular svg {
 .badge-ip {
   background: rgba(239, 68, 68, 0.15);
   color: #fca5a5;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 0.775rem;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
@@ -694,7 +702,7 @@ lucide-angular svg {
 .badge-tech {
   background: rgba(6, 182, 212, 0.15);
   color: #38bdf8;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 0.775rem;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
@@ -731,7 +739,7 @@ lucide-angular svg {
 }
 
 .blueprint-card {
-  background: rgba(2, 6, 23, 0.5);
+  background: #111116;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   padding: 1.25rem;
@@ -813,7 +821,7 @@ lucide-angular svg {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(2, 6, 23, 0.85);
+  background: rgba(0, 0, 0, 0.82);
   backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
@@ -824,15 +832,15 @@ lucide-angular svg {
 }
 
 .modal-dialog {
-  background: #0b1329;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0a0a0d;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
   width: 100%;
   max-width: 640px;
   max-height: 88vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8), 0 0 30px rgba(15, 23, 42, 0.8);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85);
   overflow: hidden;
   box-sizing: border-box;
   animation: modalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
@@ -855,7 +863,7 @@ lucide-angular svg {
   align-items: center;
   gap: 1rem;
   flex-shrink: 0;
-  background: #0f172a;
+  background: #050507;
 }
 
 .modal-title-group {
@@ -951,11 +959,11 @@ lucide-angular svg {
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
-  background: rgba(2, 6, 23, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #111116;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 7px;
   padding: 0.6rem 0.85rem;
-  color: #f1f5f9;
+  color: #f4f4f5;
   font-size: 0.85rem;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -969,7 +977,7 @@ lucide-angular svg {
 textarea.form-input {
   resize: vertical;
   min-height: 75px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.8rem;
   line-height: 1.45;
   word-break: break-all;
@@ -977,7 +985,7 @@ textarea.form-input {
 }
 
 .code-font {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .modal-footer {
@@ -996,7 +1004,7 @@ textarea.form-input {
 .text-purple { color: #a855f7; }
 .text-emerald { color: #a855f7; }
 .text-amber { color: #f59e0b; }
-.text-slate { color: #64748b; }
+.text-slate { color: #8e8e9a; }
 .font-bold { font-weight: 700; }
 .font-medium { font-weight: 500; }
 .text-xs { font-size: 0.75rem; }
@@ -1155,7 +1163,7 @@ textarea.form-input {
   color: #38bdf8;
   overflow-x: auto;
   overflow-y: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   line-height: 1.4;
   max-height: 68px;
   white-space: pre-wrap;
@@ -1275,7 +1283,7 @@ textarea.form-input {
   color: #f0abfc;
   overflow-x: auto;
   overflow-y: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   line-height: 1.4;
   max-height: 68px;
   white-space: pre-wrap;
@@ -1295,7 +1303,7 @@ textarea.form-input {
 }
 
 .evidence-stat-card {
-  background: rgba(2, 6, 23, 0.65);
+  background: #111116;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   padding: 0.75rem 0.85rem;
@@ -1344,11 +1352,11 @@ textarea.form-input {
 }
 
 .raw-json-box {
-  background: #020617;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #050507;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   padding: 1rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.775rem;
   color: #38bdf8;
   max-height: 280px;

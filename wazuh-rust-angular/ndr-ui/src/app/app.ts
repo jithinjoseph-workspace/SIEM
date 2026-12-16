@@ -6,6 +6,7 @@ import { Websocket } from '../services/websocket/websocket';
 import { AuthService } from '../services/auth/auth';
 import { ToastContainer } from '../components/toast-container/toast-container';
 import { AriaBot } from '../components/aria-bot/aria-bot';
+import { installAegisSelects } from './aegis-select';
 
 @Component({
   selector: 'app-root',
@@ -30,6 +31,7 @@ export class App implements OnInit {
   ) {}
 
   ngOnInit() {
+    installAegisSelects();
     this.router.events.subscribe((e: any) => {
       if (e instanceof NavigationStart) {
         // Update shell state NOW — before guards run and before the router

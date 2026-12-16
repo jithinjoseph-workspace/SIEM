@@ -108,7 +108,7 @@
 
 .tnt-badge-status {
   color: #10b981;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 .tnt-headline {
@@ -191,7 +191,7 @@
 .tnt-clock-time {
   font-size: 13px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   color: #f1f5f9;
   letter-spacing: 0.04em;
 }
@@ -281,7 +281,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -294,7 +294,7 @@
   align-items: center;
   padding: 3px 8px;
   border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -471,7 +471,7 @@
 
 .ai-cap-tag {
   color: #64748b;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
 }
 
@@ -598,7 +598,7 @@
 }
 
 .org-chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   padding: 2px 7px;
   border-radius: 4px;
@@ -779,7 +779,7 @@
 
 .tnt-id-pill {
   font-size: 11px;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   padding: 1px 7px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.06);
@@ -1170,7 +1170,7 @@
   color: #64748b;
   font-size: 11px;
   font-weight: 700;
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .circle--active {
@@ -1242,7 +1242,7 @@
 
 .prov-step-badge {
   font-size: 9.5px;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   letter-spacing: 0.05em;
   padding: 1.5px 7px;

@@ -15,7 +15,7 @@
       </div>
       <div>
         <div class="header-breadcrumbs">
-          <span>SIEM & XDR</span>
+          <span>// SIEM & XDR</span>
           <span class="sep">/</span>
           <span>Adaptive Defense</span>
           <span class="sep">/</span>
@@ -38,8 +38,8 @@
         <lucide-icon [img]="PlusIcon" class="icon-sm"></lucide-icon>
         <span>Deploy Decoy Asset</span>
       </button>
-      <button class="btn btn-primary" (click)="refreshAll()" [disabled]="loading()">
-        <lucide-icon [img]="RefreshIcon" class="icon-sm" [class.spin]="loading()"></lucide-icon>
+      <button class="aegis-refresh-btn" (click)="refreshAll()" [disabled]="loading()">
+        <span class="aegis-refresh-badge"><lucide-icon [img]="RefreshIcon" class="w-4 h-4" [class.spin]="loading()"></lucide-icon></span>
         <span>Refresh Deception Grid</span>
       </button>
     </div>

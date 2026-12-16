@@ -17,7 +17,7 @@
   font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--color-accent, #00c8ff);
-  font-family: monospace;
+  font-family: var(--font-mono);
   margin-bottom: 4px;
 }
 
@@ -197,7 +197,7 @@
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--color-chip, rgba(255,255,255,0.08));
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .xa-ai-summary {

@@ -3,10 +3,7 @@
   <!-- ── PAGE HEADER ────────────────────────────────────────────────────── -->
   <div class="hp-header">
     <div class="hp-header-left">
-      <div class="hp-eyebrow">
-        <lucide-icon [name]="ShieldAlertIcon" class="w-3 h-3"></lucide-icon>
-        DECEPTION &amp; DETECTION
-      </div>
+      <div class="hp-eyebrow">// DECEPTION &amp; DETECTION</div>
       <h1 class="hp-title">Honeypots</h1>
       <p class="hp-subtitle">Any traffic touching these IPs/CIDRs triggers an immediate CRITICAL alert — zero false positives.</p>
     </div>
@@ -17,9 +14,9 @@
           Add Honeypot
         </button>
       }
-      <button class="btn-refresh" (click)="load()" [disabled]="loading" [class.spinning]="loading">
-        <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
-        Refresh
+      <button class="aegis-refresh-btn" (click)="load()" [disabled]="loading">
+        <span class="aegis-refresh-badge"><lucide-icon [name]="RefreshIcon" class="w-4 h-4" [class.spinning]="loading"></lucide-icon></span>
+        <span>Refresh</span>
       </button>
     </div>
   </div>

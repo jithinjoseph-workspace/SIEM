@@ -202,7 +202,7 @@
   border: 1px solid rgba(79,140,255,0.16);
   border-radius: 4px;
   padding: 1px 6px;
-  font-family: monospace;
+  font-family: var(--font-mono);
   cursor: pointer;
   transition: background 0.12s;
 }
@@ -532,7 +532,7 @@
   border: 1px solid rgba(255,255,255,0.06);
   border-radius: 5px;
   padding: 2px 7px;
-  font-family: monospace;
+  font-family: var(--font-mono);
   justify-self: start;
   align-self: center;
 }
@@ -584,7 +584,7 @@
 .rules-cond {
   font-size: 14.5px;
   color: #5E7A9A;
-  font-family: monospace;
+  font-family: var(--font-mono);
   justify-self: start;
   align-self: center;
 }

@@ -7,7 +7,7 @@
       </div>
       <div>
         <div class="header-breadcrumbs">
-          <span>ProVigil SIEM</span>
+          <span>// ProVigil SIEM</span>
           <span class="sep">/</span>
           <span>ENTERPRISE RISK POSTURE</span>
           <span class="sep">/</span>
@@ -31,9 +31,9 @@
       </div>
     </div>
     <div class="header-actions">
-      <button class="btn btn-secondary" (click)="loadAllData()" [disabled]="isLoading()">
-        <lucide-angular [img]="RefreshIcon" class="icon-sm" [class.animate-spin]="isLoading()"></lucide-angular>
-        Refresh Fabric
+      <button class="aegis-refresh-btn" (click)="loadAllData()" [disabled]="isLoading()">
+        <span class="aegis-refresh-badge"><lucide-angular [img]="RefreshIcon" class="w-4 h-4" [class.animate-spin]="isLoading()"></lucide-angular></span>
+        <span>Refresh Fabric</span>
       </button>
       <button class="btn btn-primary" *ngIf="canEdit" (click)="openNewProcessModal()">
         <lucide-angular [img]="PlusIcon" class="icon-sm"></lucide-angular>

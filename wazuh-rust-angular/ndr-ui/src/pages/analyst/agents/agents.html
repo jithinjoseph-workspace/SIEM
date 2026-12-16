@@ -3,6 +3,7 @@
   <!-- ── Header ── -->
   <header class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
     <div class="min-w-0">
+      <div class="aegis-eyebrow">// Endpoint Fleet</div>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 class="text-xl sm:text-2xl font-bold text-[#E7DFF0] flex items-center gap-2.5 tracking-tight" style="font-family: var(--font-display)">
           <span class="w-9 h-9 rounded-xl bg-[#1C1828] border border-[#322B42] flex items-center justify-center text-[#D2BBFF] shadow-lg shadow-[#7C3AED]/15 flex-none">
@@ -30,10 +31,9 @@
         <lucide-angular [img]="ChartIcon" class="w-3.5 h-3.5 text-[#D2BBFF]"></lucide-angular>
         Advanced view
       </button>
-      <button type="button" (click)="loadAgents()"
-        class="inline-flex items-center gap-2 px-3.5 py-2 bg-[#1C1828] hover:bg-[#252033] text-[#E7DFF0] text-xs font-semibold rounded-lg border border-[#322B42] hover:border-[#D2BBFF]/45 transition">
-        <lucide-angular [img]="RefreshIcon" class="w-3.5 h-3.5 text-[#D2BBFF]" [class.animate-spin]="loading()"></lucide-angular>
-        Refresh
+      <button type="button" (click)="loadAgents()" class="aegis-refresh-btn">
+        <span class="aegis-refresh-badge"><lucide-angular [img]="RefreshIcon" class="w-4 h-4" [class.animate-spin]="loading()"></lucide-angular></span>
+        <span>Refresh</span>
       </button>
       @if (tamper(); as t) {
         <button type="button" (click)="toggleTamper()" [disabled]="!t.editable" [attr.aria-pressed]="t.settings.enabled"

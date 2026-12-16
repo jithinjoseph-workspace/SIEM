@@ -108,7 +108,7 @@
 
 .eng-badge-status {
   color: #10b981;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 .eng-headline {
@@ -211,7 +211,7 @@
 .eng-clock-time {
   font-size: 13px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   color: #f1f5f9;
   letter-spacing: 0.04em;
 }
@@ -330,7 +330,7 @@
 .mod-hero-num {
   font-size: 24px;
   font-weight: 800;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   line-height: 1.1;
   letter-spacing: -0.02em;
 }
@@ -366,7 +366,7 @@
 
 .mod-sparkline-tag {
   font-size: 9.5px;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -494,7 +494,7 @@
 .eng-topic-pill code {
   color: #38bdf8;
   font-weight: 700;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 /* Engine Node Grid */
@@ -686,7 +686,7 @@
 .broker-host {
   font-size: 11px;
   color: #64748b;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 .broker-badge {
@@ -797,7 +797,7 @@
   border-radius: 4px;
   background: rgba(56, 189, 248, 0.12);
   color: #38bdf8;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   font-weight: 700;
   font-size: 11px;
 }
@@ -825,7 +825,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 10.5px;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   font-weight: 700;
 }
 
@@ -840,7 +840,7 @@
 }
 
 .mono-text {
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 /* Modals */

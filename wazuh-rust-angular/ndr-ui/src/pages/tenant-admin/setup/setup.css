@@ -35,7 +35,7 @@
 }
 .sensor-strip strong {
   min-width: 0; overflow: hidden; color: #ffffff;
-  font-family: var(--font-mono, monospace); font-size: 14px; font-weight: 800;
+  font-family: var(--font-mono); font-size: 14px; font-weight: 800;
   text-align: right; text-overflow: ellipsis; white-space: nowrap;
 }
 .sensor-strip strong.degraded { color: #f5d76e; }
@@ -108,7 +108,7 @@
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23a4abbf'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E") no-repeat right 13px center / 16px,
     rgba(11, 19, 35, 0.86);
   color: #f7f9ff; cursor: pointer;
-  font-family: var(--font-mono, monospace); font-size: 13px;
+  font-family: var(--font-mono); font-size: 13px;
   outline: none; padding: 0 40px 0 13px;
 }
 .setup-grid select:focus {
@@ -127,7 +127,7 @@
 }
 .selected-chip strong {
   min-width: 0; overflow: hidden; color: #f7f9ff;
-  font-family: var(--font-mono, monospace); font-size: 12px;
+  font-family: var(--font-mono); font-size: 12px;
   text-overflow: ellipsis; white-space: nowrap;
 }
 
@@ -339,7 +339,7 @@
   display: inline-flex; align-items: center; margin-left: 8px;
   padding: 2px 5px; background: rgba(255,255,255,0.06);
   border: 1px solid rgba(255,255,255,0.1); border-radius: 4px;
-  font-family: monospace; font-size: 10px; font-weight: 600;
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600;
   color: #9CA8B8; letter-spacing: 0.04em;
 }
 
@@ -538,7 +538,7 @@
   margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.08); gap: 8px;
 }
 .secret-block code, .command-block code {
-  font-family: monospace; font-size: 11px; color: #e2e8f0;
+  font-family: var(--font-mono); font-size: 11px; color: #e2e8f0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
 }
 

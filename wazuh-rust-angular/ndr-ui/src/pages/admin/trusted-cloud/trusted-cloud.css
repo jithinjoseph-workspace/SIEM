@@ -102,7 +102,7 @@
 
 .tc-badge-status {
   color: #38bdf8;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 .tc-headline {
@@ -186,7 +186,7 @@
 .tc-clock-time {
   font-size: 13px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   color: #f1f5f9;
   letter-spacing: 0.04em;
 }
@@ -274,7 +274,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -287,7 +287,7 @@
   align-items: center;
   padding: 3px 8px;
   border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -515,7 +515,7 @@
 }
 
 .tc-chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   padding: 2px 7px;
   border-radius: 4px;

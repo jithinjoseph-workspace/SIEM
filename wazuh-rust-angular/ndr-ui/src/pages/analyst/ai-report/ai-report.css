@@ -6,7 +6,7 @@
 
 /* ── Base ────────────────────────────────────────────────────────────────── */
 .ar-page {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: var(--font-sans);
   background: #08101f;
   min-height: 100vh;
   color: #f0f4ff;
@@ -434,7 +434,7 @@
 .ar-builder-tile:active .ar-grip-icon { cursor: grabbing; }
 
 .ar-tile-num {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 700;
   color: rgba(96,165,250,0.6);
@@ -642,7 +642,7 @@
   color: #f0f4ff;
   font-family: 'Space Grotesk', sans-serif;
 }
-.ar-cover-meta-value.mono { font-family: 'JetBrains Mono', monospace; }
+.ar-cover-meta-value.mono { font-family: var(--font-mono); }
 .ar-cover-meta-value.small-mono { font-size: 0.72rem; letter-spacing: 0.04em; }
 
 /* Risk level colors */
@@ -708,7 +708,7 @@
 .ar-toc-item:hover { background: rgba(232, 121, 249,0.05); }
 
 .ar-toc-num {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
   color: rgba(232, 121, 249,0.5);
@@ -1016,7 +1016,7 @@
 
 .ar-technique-id {
   color: #60a5fa;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   font-size: 0.68rem;
 }
@@ -1065,7 +1065,7 @@
 }
 
 .ar-ip-rank  { font-weight: 700; color: #6e7588; font-size: 0.82rem; }
-.ar-ip-addr  { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; color: #d0d8ec; }
+.ar-ip-addr  { font-family: var(--font-mono); font-size: 0.82rem; color: #d0d8ec; }
 .ar-ip-count { font-weight: 700; color: #f0f4ff; font-size: 0.82rem; }
 
 .ar-ip-bar-wrap {
@@ -1095,7 +1095,7 @@
   border: 1px solid rgba(59,130,246,0.18);
 }
 .ar-proto-name  { font-size: 0.72rem; font-weight: 700; color: #60a5fa; }
-.ar-proto-count { font-size: 0.7rem; color: #6e7588; font-family: 'JetBrains Mono', monospace; }
+.ar-proto-count { font-size: 0.7rem; color: #6e7588; font-family: var(--font-mono); }
 
 /* ── Analysis Cards ────────────────────────────────────────────────────── */
 .ar-analysis-card {
@@ -1132,7 +1132,7 @@
 .sev-unknown  { color: #9aa5ba; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); }
 
 .ar-analysis-flow {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.78rem;
   color: #d0d8ec;
   background: rgba(255,255,255,0.03);
@@ -1165,7 +1165,7 @@
   margin-top: 0.65rem;
   font-size: 0.72rem;
   color: #6e7588;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
 }
 
 /* ── Prediction Cards ─────────────────────────────────────────────────── */
@@ -1266,7 +1266,7 @@
 .ar-table tbody tr:hover { background: rgba(232, 121, 249,0.018); }
 
 .ar-sig-name  { display: block; font-weight: 600; color: #f0f4ff; margin-bottom: 0.22rem; }
-.ar-sig-id    { font-size: 0.7rem; color: #6e7588; font-family: 'JetBrains Mono', monospace; }
+.ar-sig-id    { font-size: 0.7rem; color: #6e7588; font-family: var(--font-mono); }
 .ar-suppress-type {
   background: rgba(59,130,246,0.1);
   color: #60a5fa;
@@ -1285,7 +1285,7 @@
 .ar-status-badge.inactive { color: #6e7588; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); }
 .ar-reason-cell { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa5ba; font-size: 0.76rem; }
 
-.mono  { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+.mono  { font-family: var(--font-mono); font-size: 0.78rem; }
 .small { font-size: 0.73rem; color: #6e7588; }
 
 /* ── AI Config Grid ───────────────────────────────────────────────────── */
@@ -1301,13 +1301,13 @@
 .ar-config-value { font-size: 0.85rem; font-weight: 600; color: #d0d8ec; }
 
 /* ── Recommendations ──────────────────────────────────────────────────── */
-.ar-reco-text { margin: 0; font-family: 'Inter', sans-serif; font-size: 0.88rem; line-height: 1.82; color: #c0cce0; white-space: pre-wrap; }
+.ar-reco-text { margin: 0; font-family: var(--font-sans); font-size: 0.88rem; line-height: 1.82; color: #c0cce0; white-space: pre-wrap; }
 
 /* ── Health Grid ──────────────────────────────────────────────────────── */
 .ar-health-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.55rem; }
 .ar-health-item { display: flex; justify-content: space-between; align-items: center; padding: 0.55rem 0.85rem; background: rgba(8,16,31,0.4); border: 1px solid rgba(255,255,255,0.04); border-radius: 7px; font-size: 0.8rem; }
 .ar-health-key  { color: #6e7588; font-weight: 600; text-transform: capitalize; }
-.ar-health-val  { color: #d0d8ec; font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; }
+.ar-health-val  { color: #d0d8ec; font-family: var(--font-mono); font-size: 0.76rem; }
 
 /* ── Empty State ──────────────────────────────────────────────────────── */
 .ar-empty-state { text-align: center; padding: 1.75rem; color: #6e7588; font-size: 0.86rem; background: rgba(8,16,31,0.3); border: 1px dashed rgba(110,117,136,0.2); border-radius: 9px; }
@@ -1343,19 +1343,19 @@
     /* Running footer on all pages */
     @bottom-left {
       content: 'NDR — ARIA Threat Intelligence Report  ·  CONFIDENTIAL';
-      font-family: 'Inter', sans-serif;
+      font-family: var(--font-sans);
       font-size: 7.5pt;
       color: #a0aec0;
     }
     @bottom-center {
       content: 'Report ID: ' attr(data-report-id);
-      font-family: 'JetBrains Mono', monospace;
+      font-family: var(--font-mono);
       font-size: 7pt;
       color: #cbd5e0;
     }
     @bottom-right {
       content: 'Page ' counter(page);
-      font-family: 'Inter', sans-serif;
+      font-family: var(--font-sans);
       font-size: 7.5pt;
       color: #a0aec0;
     }
@@ -1421,7 +1421,7 @@
     color: #2d3748;
     break-inside: avoid;
   }
-  .ar-toc-num { color: #a0aec0; font-family: 'JetBrains Mono', monospace; font-size: 8pt; }
+  .ar-toc-num { color: #a0aec0; font-family: var(--font-mono); font-size: 8pt; }
   .ar-toc-title { color: #2d3748 !important; font-weight: 600; }
 
   /* ── Cover ──────────────────────────────────────────────────────── */

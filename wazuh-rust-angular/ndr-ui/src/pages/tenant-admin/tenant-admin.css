@@ -101,7 +101,7 @@ body:has(.tenant-admin-shell) .sidebar-shell {
   padding: 24px 48px 80px 288px;
   background-color: #000000 !important;
   background-image: radial-gradient(ellipse 80% 40% at 60% 0%, rgba(152,10,187,0.12), transparent 65%) !important;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: var(--font-sans);
   color: #ffffff;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -170,7 +170,7 @@ h2 {
   justify-content: center;
   gap: 7px;
   border-radius: var(--r-sm);
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -474,7 +474,7 @@ h2 {
   color: #FFFFFF;
   line-height: 1;
   margin-bottom: 24px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   font-feature-settings: "tnum";
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
@@ -524,7 +524,7 @@ h2 {
   display: flex; justify-content: space-between; align-items: flex-start;
   margin-bottom: 20px; padding-bottom: 16px;
 }
-.chart-header-left h4 { margin: 0 0 4px; font-size: 16px; font-weight: 500; color: #fff; letter-spacing: -0.01em; font-family: 'Inter', sans-serif; }
+.chart-header-left h4 { margin: 0 0 4px; font-size: 16px; font-weight: 500; color: #fff; letter-spacing: -0.01em; font-family: var(--font-sans); }
 .chart-header-left p  { display: none; /* Hide subtitle to match image */ }
 
 .chart-icon-wrap { display: none; /* Hide icon to match image */ }
@@ -608,7 +608,7 @@ h2 {
 .search-box input {
   height: 38px; width: 260px; padding: 0 14px 0 38px;
   background: rgba(0, 0, 0, 0.2); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;
-  font-family: 'Inter', sans-serif; font-size: 13px; color: var(--tx1); transition: all 0.2s ease;
+  font-family: var(--font-sans); font-size: 13px; color: var(--tx1); transition: all 0.2s ease;
   box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);
 }
 .search-box input::placeholder { color: var(--tx4); font-weight: 500; }
@@ -696,7 +696,7 @@ input[type="checkbox"]:checked::after {
 }
 .user-info { min-width: 0; }
 .user-info strong { display: block; font-size: 13px; font-weight: 600; color: var(--tx1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.user-info small  { font-size: 11px; color: var(--tx3); font-family: 'SF Mono','Fira Code',monospace; }
+.user-info small  { font-size: 11px; color: var(--tx3); font-family: var(--font-mono); }
 
 /* Badges & Pills */
 .role-pill {
@@ -1349,7 +1349,7 @@ select {
   height: 38px; padding: 0 13px; width: 100%; box-sizing: border-box;
   background: var(--s1); border: 1px solid var(--b2);
   border-radius: 7px; color: var(--tx1);
-  font-family: 'Inter', sans-serif; font-size: 13px; transition: all 0.18s;
+  font-family: var(--font-sans); font-size: 13px; transition: all 0.18s;
 }
 input[type="text"]::placeholder,
 input[type="password"]::placeholder { color: var(--tx4); }
@@ -1706,7 +1706,7 @@ input.field-invalid { border-color: var(--rose) !important; }
   padding: 4px 6px 4px 10px;
   font-size: 12px;
   font-weight: 600;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-sans);
   color: #e879f9;
   background: rgba(232, 121, 249, 0.12);
   border: 1px solid rgba(232, 121, 249, 0.3);
@@ -2039,7 +2039,7 @@ input.field-invalid { border-color: var(--rose) !important; }
 .session-device-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 1rem 0.5rem 1.1rem; border-top: 1px solid var(--b1); font-size: 0.78rem; }
 .session-device-icon { color: var(--tx3); flex-shrink: 0; }
 .session-device-name { color: var(--tx1); flex: 1; }
-.session-device-ip   { font-family: monospace; color: var(--tx3); font-size: 0.73rem; }
+.session-device-ip   { font-family: var(--font-mono); color: var(--tx3); font-size: 0.73rem; }
 .session-device-time { color: var(--tx3); font-size: 0.72rem; white-space: nowrap; }
 .force-logout-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; padding: 0.65rem 1rem; border-top: 1px solid rgba(239,68,68,0.25); background: rgba(239,68,68,0.06); font-size: 0.8rem; color: var(--tx2); }
 .force-logout-confirm strong { color: var(--tx1); }

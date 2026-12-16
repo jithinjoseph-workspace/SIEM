@@ -102,7 +102,7 @@
 
 .smtp-badge-status {
   color: #fbbf24;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
 }
 
 .smtp-headline {
@@ -173,7 +173,7 @@
 .smtp-clock-time {
   font-size: 13px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace, sans-serif);
+  font-family: var(--font-mono);
   color: #f1f5f9;
   letter-spacing: 0.04em;
 }
@@ -261,7 +261,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -274,7 +274,7 @@
   align-items: center;
   padding: 3px 8px;
   border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -450,7 +450,7 @@
 }
 
 .smtp-chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   padding: 2px 7px;
   border-radius: 4px;
@@ -564,7 +564,7 @@
   padding: 0 12px;
   border-radius: 8px;
   font-size: 11px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -609,7 +609,7 @@
 
 .field-hint code {
   color: #38bdf8;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
 }
 
 .smtp-form-footer {

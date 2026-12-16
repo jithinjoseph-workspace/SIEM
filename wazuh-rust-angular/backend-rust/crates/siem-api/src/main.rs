@@ -122,6 +122,7 @@ pub mod geomap;
 pub mod history;
 pub mod insights;
 pub mod intel;
+pub mod new_sites;
 pub mod inventory_store;
 pub mod investigate;
 pub mod mitre;
@@ -577,6 +578,7 @@ async fn main() {
     swarm::spawn(state.clone());
     // threat intel feeds from provigil-common (collector + blocklist engine)
     intel::spawn(state.clone());
+    new_sites::spawn(state.clone());
     yara_edr::spawn(state.clone());
     // the agents' SCA results copied for the compliance audit (the one agent data copy)
     posture_store::spawn(state.clone());

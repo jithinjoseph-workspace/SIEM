@@ -2,6 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
+/// The known bad websites (one name per line, written by siem-api from the threat intel feeds), in
+/// the default group's shared folder; agents with a `bad_sites` rule download it by this name.
+pub const BAD_SITES_FILE: &str = "provigil-bad-sites.txt";
+
 /// The files of the Windows agent package (`/downloads/windows/<file>`).
 pub const WINDOWS_AGENT_FILES: &[&str] = &[
     "provigil-agent.exe",

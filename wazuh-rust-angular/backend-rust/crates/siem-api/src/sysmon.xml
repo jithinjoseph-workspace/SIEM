@@ -266,6 +266,8 @@
         <TargetFilename condition="end with">.iso</TargetFilename>
         <TargetFilename condition="end with">.zip</TargetFilename>
         <TargetFilename condition="contains">\Downloads\</TargetFilename>
+        <!-- the mark of a download, in any folder -->
+        <TargetFilename condition="end with">:Zone.Identifier</TargetFilename>
       </FileCreateStreamHash>
     </RuleGroup>
 

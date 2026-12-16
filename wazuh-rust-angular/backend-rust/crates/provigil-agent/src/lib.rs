@@ -641,6 +641,25 @@ async fn run_enrolled(edr: &Arc<EdrExecutor>, enroll_again: bool) -> anyhow::Res
         }
     }));
 
+    // 5b. The known bad websites, every hour while a rule asks for them (endpoint_policy.rs)
+    let transport_bad = transport.clone();
+    loops.push(tokio::spawn(async move {
+        while is_running() {
+            if !endpoint_policy::BAD_SITES_WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                continue;
+            }
+            let fetched = match transport_bad.fetch_bad_sites().await {
+                Ok(b) => endpoint_policy::save_bad_sites(&b),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = &fetched {
+                warn!(error = %e, "Known bad websites not updated");
+            }
+            tokio::time::sleep(Duration::from_secs(if fetched.is_ok() { 3600 } else { 300 })).await;
+        }
+    }));
+
     // 6. The group configuration (the console's Groups page): at start and every 5 minutes;
     // new settings go to the loop below
     let (new_settings, mut settings) = tokio::sync::mpsc::channel::<AgentConfig>(1);

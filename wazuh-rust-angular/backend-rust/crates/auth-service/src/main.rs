@@ -360,7 +360,8 @@ async fn provision_licence_admin(db: &db::AuthDb, lic: &license::LicenseClaims) 
     };
     let perms = routes::login::default_permissions("tenant_admin").join(",");
     match db.create_user(&user, &hash, "tenant_admin", &tenant, &perms, "", "").await {
-        Ok(()) => tracing::info!("tenant admin '{user}' created for the licensed client '{tenant}'"),
+        Ok(true) => tracing::info!("tenant admin '{user}' created for the licensed client '{tenant}'"),
+        Ok(false) => tracing::warn!("tenant admin '{user}' not created: the name is taken"),
         Err(e) => tracing::warn!("tenant admin '{user}' not created: {e}"),
     }
 }

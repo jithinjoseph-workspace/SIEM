@@ -479,6 +479,11 @@ mod pcap_public_path_tests {
     }
 }
 
+/// Whether the sign-in service still has this session (logout and force-logout delete it).
+pub async fn session_alive(rc: &mut redis::aio::MultiplexedConnection, jti: &str) -> redis::RedisResult<bool> {
+    redis::cmd("EXISTS").arg(format!("ndr:session:{jti}")).query_async(rc).await
+}
+
 pub async fn auth_middleware(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -499,43 +504,24 @@ pub async fn auth_middleware(
     // Extract JWT
     match extract_claims(&headers) {
         Some(claims) => {
+            let mut rc = state.redis_mux.clone();
+
+            // ── Session gate, super admins too: logout and force-logout delete the session ──
+            // Redis unavailable: fail closed.
+            let refused = match session_alive(&mut rc, &claims.jti).await {
+                Ok(true) => None,
+                Ok(false) => Some((401, r#"{"status":"error","code":"SESSION_TERMINATED","message":"Session terminated — please log in again"}"#)),
+                Err(_) => Some((503, r#"{"status":"error","code":"SERVICE_UNAVAILABLE","message":"Session verification unavailable — please try again"}"#)),
+            };
+            if let Some((status, body)) = refused {
+                return axum::response::Response::builder()
+                    .status(status)
+                    .header("Content-Type", "application/json")
+                    .body(axum::body::Body::from(body))
+                    .unwrap();
+            }
+
             if claims.role != "super_admin" {
-                let mut rc = state.redis_mux.clone();
-
-                // ── Session JTI gate — force-logout / session revocation ───────
-                // Checks that the session still exists in Redis. Deleted by force-logout
-                // or explicit logout. Falls back to allow if Redis is unavailable.
-                if !claims.jti.is_empty() {
-                    let jti = &claims.jti;
-                    let session_key = format!("ndr:session:{}", jti);
-                    let result: Result<bool, _> = redis::cmd("EXISTS")
-                        .arg(&session_key)
-                        .query_async(&mut rc)
-                        .await;
-                    let exists = match result {
-                        Ok(v) => v,
-                        Err(_) => {
-                            // Redis unavailable — fail closed: reject rather than allow
-                            return axum::response::Response::builder()
-                                .status(503)
-                                .header("Content-Type", "application/json")
-                                .body(axum::body::Body::from(
-                                    r#"{"status":"error","code":"SERVICE_UNAVAILABLE","message":"Session verification unavailable — please try again"}"#
-                                ))
-                                .unwrap();
-                        }
-                    };
-                    if !exists {
-                        return axum::response::Response::builder()
-                            .status(401)
-                            .header("Content-Type", "application/json")
-                            .body(axum::body::Body::from(
-                                r#"{"status":"error","code":"SESSION_TERMINATED","message":"Session terminated — please log in again"}"#
-                            ))
-                            .unwrap();
-                    }
-                }
-
                 // ── Tenant-level gate (Redis-cached 60s) ──────────────────────
                 let t_key = format!("ndr:active:tenant:{}", claims.tenant_id);
                 let t_cached: Option<String> = redis::cmd("GET").arg(&t_key).query_async(&mut rc).await.ok().flatten();

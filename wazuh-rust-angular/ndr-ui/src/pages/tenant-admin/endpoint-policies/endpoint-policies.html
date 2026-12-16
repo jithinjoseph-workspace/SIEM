@@ -5,7 +5,7 @@
       Endpoint Policies
     </h1>
     <p class="text-sm text-slate-400 mt-1 max-w-3xl">
-      Your organisation's own rules for its computers: websites that may not be opened, applications that may not run, safe search.
+      Your organisation's own rules for its computers: websites that may not be opened, known bad websites, applications that may not run, safe search.
       Each rule has one of two modes: <b>Alert only</b> lets people continue and raises an alert; <b>Block and alert</b> stops it and raises the alert.
       Start with alert only to see who is affected, then switch to block. Agents apply changes within 5 minutes.
     </p>
@@ -78,19 +78,37 @@
         <select [(ngModel)]="d.kind" name="kind" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5">
           <option value="site">Websites</option>
           <option value="app">Applications</option>
+          <option value="bad_sites">Known bad websites (threat intel)</option>
+          <option value="new_sites">Suspicious new websites</option>
           <option value="safe_search">Safe search in browsers</option>
         </select>
       </label>
     </div>
 
-    <fieldset class="text-sm">
+    <fieldset *ngIf="d.kind !== 'new_sites'" class="text-sm">
       <legend class="mb-1">Mode</legend>
       <label class="mr-4"><input type="radio" [(ngModel)]="d.mode" name="mode" value="monitor"> Alert only</label>
       <label><input type="radio" [(ngModel)]="d.mode" name="mode" value="enforce"> Block and alert</label>
       <p *ngIf="d.kind === 'site'" class="text-xs text-slate-500 mt-1">On Windows both modes cover every browser: private (encrypted) DNS is closed, so all of them use Windows' own name lookup. A browser set to use only private DNS opens no pages until that setting is turned off. Programs with their own VPN (Opera VPN, Tor) get round site rules: block them with an application rule.</p>
     </fieldset>
 
-    <div *ngIf="d.kind !== 'safe_search'">
+    <label *ngIf="d.kind === 'bad_sites'" class="block text-sm">Exceptions (one website per line, may be empty; each covers its sub-domains)
+      <textarea [(ngModel)]="d.text" name="exceptions" rows="3" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5 font-mono text-xs" placeholder="partner.com"></textarea>
+      <span class="block text-xs text-slate-500 mt-1">Covers every browser and program, also when a link redirects there. Linux computers are covered in block mode only: alert only does nothing there yet. The list comes from the threat intel feeds and is updated every hour; a site nobody has listed yet is not caught. A feed can list a good site that was hacked: start with alert only, and add your own sites and partners here if one is listed. Blocking covers each listed site and its www. address; a visit to another sub-domain raises an alert.</span>
+    </label>
+
+    <ng-container *ngIf="d.kind === 'new_sites'">
+      <label class="block text-sm">Your own and trusted websites (one per line; each covers its sub-domains)
+        <textarea [(ngModel)]="d.text" name="own" rows="3" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5 font-mono text-xs" placeholder="yourcompany.com"></textarea>
+        <span class="block text-xs text-slate-500 mt-1">Alert only, on Windows computers, in every browser and program. Alerts when someone opens a site new to your organisation that imitates a known brand or a site in this list, and when a program, script or archive is downloaded from such a site or from any site first seen within a day (downloads need Sysmon). Sites in this list never alert. "New" counts after 3 days of learning.</span>
+      </label>
+      <label class="block text-sm">
+        <input type="checkbox" [(ngModel)]="d.domain_age" name="domain_age"> Also alert on domains registered within the last 30 days
+        <span class="block text-xs text-amber-300 ml-5">This sends the name of each new website your people open to an outside service (rdap.org). Off unless you turn it on.</span>
+      </label>
+    </ng-container>
+
+    <div *ngIf="d.kind === 'site' || d.kind === 'app'">
       <label class="block text-sm">{{ d.kind === 'site' ? 'Websites (one per line; each covers its sub-domains)' : 'Programs (file name like chatgpt.exe, or a SHA-256; one per line)' }}
         <textarea [(ngModel)]="d.text" name="text" rows="8" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5 font-mono text-xs" [placeholder]="d.kind === 'site' ? 'chatgpt.com\nclaude.ai' : 'chatgpt.exe'"></textarea>
       </label>
@@ -105,7 +123,7 @@
       <span class="block text-xs text-slate-500 ml-5">A browser may then block before looking the site up, so some attempts raise no alert.</span>
     </label>
 
-    <label *ngIf="d.kind !== 'safe_search'" class="block text-sm">Message shown when blocked (plain text)
+    <label *ngIf="d.kind === 'site' || d.kind === 'app'" class="block text-sm">Message shown when blocked (plain text)
       <input [(ngModel)]="d.message" name="message" maxlength="300" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5" placeholder="This is not allowed by our policy. Contact IT for help.">
     </label>
 
@@ -115,7 +133,7 @@
       <div class="flex flex-wrap gap-2">
         <button type="button" *ngFor="let g of groups()" (click)="toggleGroup(g)" class="px-2 py-1 text-xs rounded border" [ngClass]="d.groups.includes(g) ? 'border-[#980abb] bg-cyan-900/40 text-cyan-200' : 'border-[#980abb]/45 text-slate-300'">{{ g }}</button>
       </div>
-      <label class="block mt-2">Operating system
+      <label *ngIf="d.kind !== 'new_sites'" class="block mt-2">Operating system
         <select [(ngModel)]="d.os" name="os" class="ml-2 bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1">
           <option value="any">Any</option><option value="windows">Windows</option><option value="linux">Linux</option>
         </select>
@@ -161,9 +179,9 @@
       <div *ngIf="openRule() === r.rule_id" class="mt-3 grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         <div *ngFor="let b of breakdowns">
           <div class="text-xs text-slate-400 mb-1">{{ b.label }}</div>
-          <p *ngIf="!r[b.key].length" class="text-xs text-slate-600">None</p>
+          <p *ngIf="!r[b.key]?.length" class="text-xs text-slate-600">None</p>
           <div *ngFor="let x of r[b.key]" class="text-xs mb-1">
-            <div class="flex justify-between gap-2"><span class="text-slate-200 truncate" [title]="x.key">{{ x.key }}</span><span class="text-slate-400">{{ x.count }}</span></div>
+            <div class="flex justify-between gap-2"><span class="text-slate-200 truncate" [title]="x.key">{{ b.key === 'by_program' ? browser(x.key) : x.key }}</span><span class="text-slate-400">{{ x.count }}</span></div>
             <div class="h-1.5 rounded bg-[#12121b]"><div class="h-1.5 rounded bg-[#980abb]" [style.width.%]="width(r[b.key], x.count)"></div></div>
           </div>
         </div>
@@ -172,11 +190,11 @@
     <div *ngIf="activity()?.latest?.length" class="overflow-x-auto">
       <div class="text-xs text-slate-400 mt-2 mb-1">Latest attempts</div>
       <table class="w-full text-xs">
-        <thead class="text-slate-500 text-left"><tr><th class="py-1 pr-2">When</th><th class="pr-2">Rule</th><th class="pr-2">Site or program</th><th class="pr-2">Device</th><th class="pr-2">Network</th><th class="pr-2">Person</th><th>Result</th></tr></thead>
+        <thead class="text-slate-500 text-left"><tr><th class="py-1 pr-2">When</th><th class="pr-2">Rule</th><th class="pr-2">Site or program</th><th class="pr-2">Device</th><th class="pr-2">Network</th><th class="pr-2">Person</th><th class="pr-2">Browser</th><th>Result</th></tr></thead>
         <tbody>
           <tr *ngFor="let h of activity().latest" class="border-t border-[#980abb]/35">
             <td class="py-1 pr-2 whitespace-nowrap">{{ when(h.at) }}</td><td class="pr-2">{{ h.rule }}</td><td class="pr-2 font-mono">{{ h.target }}</td>
-            <td class="pr-2">{{ h.device }}</td><td class="pr-2 font-mono">{{ h.network }}</td><td class="pr-2">{{ h.user }}</td>
+            <td class="pr-2">{{ h.device }}</td><td class="pr-2 font-mono">{{ h.network }}</td><td class="pr-2">{{ h.user }}</td><td class="pr-2">{{ browser(h.program) }}</td>
             <td [ngClass]="h.blocked ? 'text-rose-300' : 'text-amber-300'">{{ h.blocked ? 'Blocked' : 'Seen' }}</td>
           </tr>
         </tbody>

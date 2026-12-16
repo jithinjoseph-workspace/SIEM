@@ -13,7 +13,7 @@ use provigil_common::create_jwt;
 
 /// Reject usernames that contain shell-injection or SQL-injection characters.
 pub fn is_safe_username(username: &str) -> bool {
-    !username.is_empty()
+    (1..=128).contains(&username.len())
         && username
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '@' || c == '.' || c == '-')

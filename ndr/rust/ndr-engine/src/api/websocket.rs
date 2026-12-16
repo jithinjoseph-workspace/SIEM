@@ -70,6 +70,14 @@ async fn authenticate_then_handle(
         }
     };
 
+    // ── Signed out (or the session store does not answer): no live stream ───
+    if !matches!(crate::api::session_alive(&mut state.redis_mux.clone(), &claims.jti).await, Ok(true)) {
+        let _ = socket.send(Message::Text(
+            r#"{"type":"error","message":"Session terminated — please log in again"}"#.to_string()
+        )).await;
+        return;
+    }
+
     // ── Licence: the NDR live stream is for clients with the NDR module ───
     if !provigil_common::modules::allows(&claims.role, &claims.features, provigil_common::modules::NDR) {
         let _ = socket.send(Message::Text(

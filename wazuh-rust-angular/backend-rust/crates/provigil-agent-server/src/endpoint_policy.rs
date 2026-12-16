@@ -6,6 +6,10 @@
 //! Kinds:
 //! - `site`: domains (each covers its sub-domains; `*.` in front is accepted and dropped);
 //! - `app`: program file names (`chatgpt.exe`) or `sha256:<hex>`;
+//! - `bad_sites`: the known bad websites of the threat intel feeds, in every program (the list goes to
+//!   the agents as a file, `published::BAD_SITES_FILE`); the targets are the exceptions (may be none);
+//! - `new_sites`: sites no list knows yet that imitate a brand, and programs downloaded from new sites
+//!   (siem-api new_sites.rs); alert only; the targets are the organisation's own and trusted sites;
 //! - `safe_search`: browsers forced to safe search (Google, Bing, YouTube restricted), no targets.
 //!
 //! Mode `monitor` alerts only; `enforce` blocks and alerts.
@@ -13,7 +17,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub const KINDS: [&str; 3] = ["site", "app", "safe_search"];
+pub const KINDS: [&str; 5] = ["site", "app", "bad_sites", "new_sites", "safe_search"];
 pub const MAX_RULES: usize = 200;
 pub const MAX_TARGETS: usize = 5000;
 pub const MAX_MESSAGE: usize = 300;
@@ -54,6 +58,9 @@ pub struct Rule {
     /// may then block before looking the name up, so some browser attempts raise no alert)
     #[serde(default)]
     pub strict: bool,
+    /// `new_sites`: ask an outside service (rdap.org) when a new site's domain was registered
+    #[serde(default)]
+    pub domain_age: bool,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
@@ -118,7 +125,7 @@ impl Rule {
             return Err("Give the rule a name".into());
         }
         if !KINDS.contains(&self.kind.as_str()) {
-            return Err("The rule is for sites, applications or safe search".into());
+            return Err("The rule is for sites, applications, known bad websites, suspicious new websites or safe search".into());
         }
         if !["monitor", "enforce"].contains(&self.mode.as_str()) {
             return Err("The mode is monitor (alert only) or enforce (block and alert)".into());
@@ -132,20 +139,26 @@ impl Rule {
         // plain text only: shown in a system dialog
         self.message = self.message.chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>')).take(MAX_MESSAGE).collect::<String>().trim().to_string();
         let clean: Result<Vec<String>, String> = match self.kind.as_str() {
-            "site" => self.targets.iter().filter(|t| !t.trim().is_empty()).map(|t| domain(t)).collect(),
+            "site" | "bad_sites" | "new_sites" => self.targets.iter().filter(|t| !t.trim().is_empty()).map(|t| domain(t)).collect(),
             "app" => self.targets.iter().filter(|t| !t.trim().is_empty()).map(|t| app(t)).collect(),
             _ => Ok(Vec::new()),
         };
         let mut targets = clean?;
         targets.sort();
         targets.dedup();
-        if self.kind != "safe_search" && targets.is_empty() {
+        if ["site", "app"].contains(&self.kind.as_str()) && targets.is_empty() {
             return Err(if self.kind == "site" { "Add at least one site".into() } else { "Add at least one program".into() });
         }
         if targets.len() > MAX_TARGETS {
             return Err(format!("At most {MAX_TARGETS} entries per rule"));
         }
         self.targets = targets;
+        if self.kind == "new_sites" {
+            // shortcut: alerts only, and only the Windows agent sees every lookup
+            self.mode = "monitor".into();
+            self.os = "windows".into();
+        }
+        self.domain_age &= self.kind == "new_sites";
         self.strict &= self.kind == "site";
         self.groups.sort();
         self.groups.dedup();
@@ -185,9 +198,29 @@ pub fn for_agent(rules: &[Rule], agent_groups: &[String], os_type: &str) -> Vec<
     rules.iter().filter(|r| r.applies(agent_groups, os_type)).map(Rule::for_agent).collect()
 }
 
+/// Blocking `bad_sites` rules turned into site rules of the listed names (without the exceptions):
+/// the Linux agent blocks and reports those, and does not know `bad_sites` itself.
+/// shortcut: an alert-only rule stays as it is, which that agent ignores, until it watches name lookups.
+pub fn bad_sites_for_linux(rules: &mut [Value], list: &str) {
+    for r in rules.iter_mut().filter(|r| r["kind"] == "bad_sites" && r["mode"] == "enforce") {
+        let except: Vec<&str> = r["targets"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let excepted = |n: &str| except.iter().any(|e| n.strip_suffix(e).is_some_and(|p| p.is_empty() || p.ends_with('.')));
+        let names: Vec<&str> = list.lines().map(str::trim).filter(|n| !n.is_empty() && !excepted(n)).collect();
+        let targets = json!(names);
+        r["kind"] = json!("site");
+        r["targets"] = targets;
+    }
+}
+
 /// Ready-made rules the page offers (the tenant can edit them before saving).
 pub fn presets() -> Value {
     json!([
+        { "name": "Known bad websites", "kind": "bad_sites", "mode": "monitor", "targets": [],
+          "message": "",
+          "note": "Malware and phishing sites from ProVigil's threat intel feeds, in every browser and program: seen when the page is opened, before anything is downloaded." },
+        { "name": "Suspicious new websites", "kind": "new_sites", "mode": "monitor", "os": "windows", "targets": [],
+          "message": "",
+          "note": "Sites nobody has reported yet: those that imitate a known brand or your own sites, and programs downloaded from a site new to your organisation. Add your own domains first." },
         { "name": "Generative AI websites", "kind": "site", "mode": "monitor",
           "targets": ["chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com", "copilot.microsoft.com", "perplexity.ai", "poe.com", "chat.deepseek.com", "character.ai", "you.com"],
           "message": "Generative AI sites are not allowed by your organisation's policy." },
@@ -244,6 +277,17 @@ mod tests {
         assert!(rule("site", &[]).validate().is_err(), "no site");
         assert!(Rule { mode: "block".into(), ..rule("site", &["a.com"]) }.validate().is_err());
         assert!(rule("safe_search", &[]).validate().is_ok());
+        let b = rule("bad_sites", &["https://www.partner.com/x"]).validate().unwrap();
+        assert_eq!(b.targets, vec!["partner.com"]);
+        // for the Linux agent: a site rule when it blocks, left alone when it only alerts
+        let mut l = vec![b.for_agent(), Rule { mode: "monitor".into(), ..b }.for_agent()];
+        bad_sites_for_linux(&mut l, "evil.example\nok.partner.com\nnotpartner.com\n");
+        assert_eq!((&l[0]["kind"], &l[0]["targets"]), (&json!("site"), &json!(["evil.example", "notpartner.com"])));
+        assert_eq!(l[1]["kind"], "bad_sites");
+        let n = Rule { domain_age: true, ..rule("new_sites", &["promatas.com"]) }.validate().unwrap();
+        assert_eq!((n.mode.as_str(), n.os.as_str(), n.domain_age), ("monitor", "windows", true));
+        assert!(!Rule { domain_age: true, ..rule("site", &["a.com"]) }.validate().unwrap().domain_age);
+        assert!(rule("bad_sites", &[]).validate().is_ok(), "no exceptions");
         assert!(!Rule { strict: true, ..rule("app", &["x.exe"]) }.validate().unwrap().strict, "strict is for sites");
     }
 

@@ -70,19 +70,19 @@ pub async fn send_otp(
     }
 
     // Verify the supplied gmail matches what's in the DB
-    let db_gmail = match state.db.get_gmail_for_user(&username).await {
-        Ok(Some(g)) => g,
+    let user = match state.db.get_user_any_tenant(&username).await {
+        Ok(Some(u)) => u,
         Ok(None) => return (StatusCode::NOT_FOUND,
             Json(json!({ "status": "error", "message": "User not found" }))).into_response(),
         Err(e) => {
-            tracing::error!("get_gmail_for_user error: {}", e);
+            tracing::error!("send_otp user error: {}", e);
             return (StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "status": "error", "message": "Service unavailable" }))).into_response();
         }
     };
 
     // no address on file never matches an empty one: that would make a code nobody receives
-    if gmail.is_empty() || db_gmail.trim().to_lowercase() != gmail.to_lowercase() {
+    if gmail.is_empty() || user.gmail.trim().to_lowercase() != gmail.to_lowercase() {
         return (StatusCode::UNAUTHORIZED,
             Json(json!({ "status": "error", "message": "Email does not match records" }))).into_response();
     }
@@ -93,10 +93,10 @@ pub async fn send_otp(
         format!("{:06}", rand::thread_rng().gen_range(0..=999999u32))
     };
 
-    // Store OTP in Valkey with 600s TTL
+    // Store OTP in Valkey with 600s TTL, for this one user (not the name)
     {
         let mut conn = state.valkey.clone();
-        let key = format!("otp_reset:{}", username);
+        let key = format!("otp_reset:{}", user.id);
         let _: redis::RedisResult<String> = conn.set_ex(&key, &otp, 600usize).await;
     }
 
@@ -144,10 +144,23 @@ pub async fn reset_password(
         return too_many;
     }
 
+    let user = match state.db.get_user_any_tenant(&username).await {
+        Ok(u) => u,
+        Err(e) => {
+            tracing::error!("reset_password user error: {}", e);
+            return (StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "status": "error", "message": "Service unavailable" }))).into_response();
+        }
+    };
+    let Some(user) = user else {
+        return (StatusCode::UNAUTHORIZED,
+            Json(json!({ "status": "error", "message": "OTP expired or not found" }))).into_response();
+    };
+
     // Retrieve OTP from Valkey
     let stored_otp: Option<String> = {
         let mut conn = state.valkey.clone();
-        let key = format!("otp_reset:{}", username);
+        let key = format!("otp_reset:{}", user.id);
         conn.get(&key).await.unwrap_or(None)
     };
 
@@ -170,8 +183,8 @@ pub async fn reset_password(
     };
 
     // Update DB
-    if let Err(e) = state.db.reset_password_by_username(&username, &hash).await {
-        tracing::error!("reset_password_by_username error: {}", e);
+    if let Err(e) = state.db.update_user_password(&user.id, &hash).await {
+        tracing::error!("forgotten password not changed: {}", e);
         return (StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "status": "error", "message": "Failed to reset password" }))).into_response();
     }
@@ -179,9 +192,10 @@ pub async fn reset_password(
     // Delete OTP from Valkey
     {
         let mut conn = state.valkey.clone();
-        let key = format!("otp_reset:{}", username);
+        let key = format!("otp_reset:{}", user.id);
         let _: redis::RedisResult<()> = conn.del(&key).await;
     }
+    super::users::end_other_sessions(&state, &user.tenant_id, &user.username, None).await;
 
     (StatusCode::OK, Json(json!({ "status": "ok", "message": "Password reset successfully" }))).into_response()
 }

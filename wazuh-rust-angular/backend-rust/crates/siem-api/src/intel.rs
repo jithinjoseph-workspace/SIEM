@@ -111,6 +111,9 @@ async fn reload(state: &AppState) -> Result<usize, String> {
     }
     let ix = build(rows);
     let n = ix.exact.len() + ix.ranges.len();
+    if let Err(e) = publish_bad_sites(&bad_sites_file(&ix)) {
+        tracing::warn!("known bad websites not published for the agents: {e}");
+    }
     *index().write().unwrap() = ix;
     Ok(n)
 }
@@ -151,6 +154,51 @@ fn lookup_in(ix: &Index, value: &str) -> Vec<Hit> {
         }
     }
     hits
+}
+
+/// The listed bad website a looked-up name falls under (itself, or a domain above it), with the feed.
+pub fn bad_site(name: &str) -> Option<(String, String)> {
+    bad_site_in(&index().read().unwrap(), name)
+}
+
+#[cfg(test)]
+pub fn set_for_test(domains: &[(&str, &str)]) {
+    *index().write().unwrap() = build(domains.iter().map(|(s, d)| (s.to_string(), "malware".into(), "HIGH".into(), "domain".into(), d.to_string(), String::new())).collect());
+}
+
+fn bad_site_in(ix: &Index, name: &str) -> Option<(String, String)> {
+    let n = name.trim().trim_end_matches('.').to_lowercase();
+    let mut at = n.as_str();
+    while at.contains('.') {
+        if let Some(h) = ix.exact.get(at).into_iter().flatten().find(|h| h.kind == "domain") {
+            return Some((at.to_string(), h.source.clone()));
+        }
+        at = at.split_once('.')?.1;
+    }
+    None
+}
+
+/// The listed bad websites as the agents' file: one name per line, sorted.
+fn bad_sites_file(ix: &Index) -> String {
+    let mut l: Vec<&str> = ix
+        .exact
+        .iter()
+        .filter(|(k, h)| k.contains('.') && k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) && h.iter().any(|h| h.kind == "domain"))
+        .map(|(k, _)| k.as_str())
+        .collect();
+    l.sort_unstable();
+    l.join("\n")
+}
+
+/// Written where the gateway gives it to the agents, only when it changed.
+fn publish_bad_sites(text: &str) -> std::io::Result<()> {
+    let f = crate::provigil_manager::home().join("etc").join("shared").join("default").join(provigil_agent_server::published::BAD_SITES_FILE);
+    if std::fs::read_to_string(&f).ok().as_deref() == Some(text) {
+        return Ok(());
+    }
+    let tmp = f.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(tmp, f)
 }
 
 /// Every listed IP address with the feed that lists it.
@@ -506,6 +554,12 @@ mod tests {
         assert!(lookup_in(&ix, "example").is_empty() && lookup_in(&ix, "notevil.example").is_empty());
         assert_eq!((ix.kinds["ip"], ix.kinds["cidr"], ix.kinds["domain"]), (1, 1, 1));
         assert_eq!(lookup_in(&ix, "cve-2024-3400").len(), 1);
+
+        // the agents' list and its lookup
+        let ix2 = build(vec![row("urlhaus", "domain", "Evil.Example"), row("threatfox", "domain", "x.workers.dev"), row("threatfox", "domain", "workers.dev"), row("threatfox", "domain", "www.google.com"), row("x", "url", "http://a.com/b"), row("x", "domain", "bad name.com")]);
+        assert_eq!(bad_sites_file(&ix2), "evil.example\nx.workers.dev", "no platforms, no addresses, plain names only");
+        assert_eq!(bad_site_in(&ix2, "cdn.EVIL.example."), Some(("evil.example".into(), "urlhaus".into())));
+        assert_eq!(bad_site_in(&ix2, "y.workers.dev"), None);
 
         let wrong = build(vec![row("x", "ip", "8.8.8.8"), row("x", "ip", "192.168.1.1"), row("x", "domain", "raw.githubusercontent.com")]);
         assert!(wrong.exact.is_empty(), "a feed's mistakes are not indicators");

@@ -2360,6 +2360,9 @@ const STREAM_MAX_FRAME: usize = 16 * 1024 * 1024;
 /// ClickHouse INSERT costs about the same for 300 rows as for 5,000.
 const STREAM_BATCH: usize = 5_000;
 const STREAM_LINGER: Duration = Duration::from_millis(200);
+/// While other batches are being stored, a part-full batch waits this long for more lines: a busy
+/// ClickHouse gets fewer, larger INSERTs instead of many small ones.
+const STREAM_HOLD: Duration = Duration::from_secs(1);
 /// Batches of alerts and events stored at the same time per connection.
 const STREAM_INFLIGHT: usize = 4;
 /// Stored batches remembered per stream: more than can be stored and not yet acknowledged.
@@ -2445,6 +2448,12 @@ async fn stream_mark(state: &AppState, source: &str, first: u64, last: u64) {
     state.db.add_stream_mark(source, first, last).await;
 }
 
+/// Whether a part-full batch is stored now, after `STREAM_LINGER` without a line: at once when
+/// nothing else is being stored; else after `STREAM_HOLD`, and only when there is a free slot.
+fn store_partial(storing: usize, free_slots: usize, age: Duration) -> bool {
+    storing == 0 || (free_slots > 0 && age >= STREAM_HOLD)
+}
+
 /// One daemon's connection: the token and its name first, then alerts (`A`), events (`E`)
 /// and vulnerability results (`V`) in batches to the pipeline (`on_alerts` / `on_events` /
 /// `vulnerability::ingest`, which store them in ClickHouse). Frames are read by their own
@@ -2494,6 +2503,7 @@ async fn stream_conn(
     // the sequences of this batch and how many lines, skipped ones too
     let mut span: Option<(u64, u64)> = None;
     let mut lines = 0;
+    let mut began = std::time::Instant::now();
     loop {
         let mut done = None;
         // shortcut: a batch that panicked counts as done (the panics are in the work after the inserts, and sending it again would stop the stream at it), until a panic can lose rows
@@ -2515,6 +2525,9 @@ async fn stream_conn(
         };
         let closed = next.is_none();
         if let Some((kind, seq, json)) = next.filter(|(k, _, _)| *k != 0) {
+            if span.is_none() {
+                began = std::time::Instant::now();
+            }
             span = Some((span.map_or(seq, |s| s.0), seq));
             lines += 1;
             if !stored.iter().any(|r| (r.0..=r.1).contains(&seq)) {
@@ -2523,6 +2536,8 @@ async fn stream_conn(
             if lines < STREAM_BATCH {
                 continue;
             }
+        } else if !closed && !store_partial(storing.len(), inflight.available_permits(), began.elapsed()) {
+            continue;
         }
         if let Some((first, last)) = span.take() {
             lines = 0;
@@ -3337,6 +3352,48 @@ mod stream_tests {
         assert_eq!(stored(&state).len(), 3);
     }
 
+    #[test]
+    fn a_small_batch_waits_for_more_lines_only_while_others_are_stored() {
+        let ms = std::time::Duration::from_millis;
+        assert!(super::store_partial(0, 4, ms(200)), "quiet: no delay");
+        assert!(!super::store_partial(1, 3, ms(200)), "busy: more lines first");
+        assert!(super::store_partial(1, 3, super::STREAM_HOLD), "but never longer than the hold");
+        assert!(!super::store_partial(4, 0, ms(5_000)), "no free slot: it grows instead of waiting closed");
+    }
+
+    /// Small bursts while ClickHouse is busy: every line stored once, in few INSERTs.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a private ClickHouse: PV_BENCH_CLICKHOUSE"]
+    async fn bursts_become_few_inserts() {
+        const BURSTS: u64 = 40;
+        const LINES: u64 = 200;
+        let state = crate::test_state::state().await;
+        assert!(state.db.is_connected(), "PV_BENCH_CLICKHOUSE");
+        let run = uuid::Uuid::new_v4().simple().to_string();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (addr, hello, text) = (l.local_addr().unwrap(), format!("t0k {run}"), run.clone());
+        let daemon = std::thread::spawn(move || {
+            let mut c = std::net::TcpStream::connect(addr).unwrap();
+            c.write_all(&frame(HELLO, 0, hello.as_bytes())).unwrap();
+            for b in 0..BURSTS {
+                let wire: Vec<u8> = (1..=LINES).flat_map(|i| frame(EVENT, b * LINES + i, format!("{{\"agent\":{{\"id\":\"001\"}},\"location\":\"x\",\"full_log\":\"{text} {b} {i}\"}}").as_bytes())).collect();
+                c.write_all(&wire).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            c.shutdown(std::net::Shutdown::Write).unwrap();
+            std::io::copy(&mut c, &mut std::io::sink()).unwrap();
+        });
+        let (sock, _) = l.accept().await.unwrap();
+        super::stream_conn(state.clone(), sock, "t0k").await.unwrap();
+        daemon.join().unwrap();
+        let db = state.db.tenant_client(crate::tenancy::DEFAULT_TENANT);
+        let (rows, lines): (u64, u64) = db.query("SELECT count(), uniqExact(message) FROM siem_events WHERE startsWith(message, ?)").bind(&run).fetch_one().await.unwrap();
+        // one mark per batch stored
+        let batches: u64 = db.query("SELECT count() FROM ndr.siem_stream_marks WHERE source = ?").bind(&run).fetch_one().await.unwrap();
+        println!("{rows} events in {batches} batches");
+        assert_eq!((rows, lines), (BURSTS * LINES, BURSTS * LINES));
+        assert!(batches <= BURSTS / 2, "{batches} batches for {BURSTS} bursts");
+    }
 }
 
 /// A rule with an active response fires in the real engine for a ProVigil agent: the agent's next

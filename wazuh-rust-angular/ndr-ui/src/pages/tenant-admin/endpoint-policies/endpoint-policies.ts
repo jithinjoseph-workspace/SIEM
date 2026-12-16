@@ -9,13 +9,14 @@ import { SiemService } from '../../../services/siem/siem.service';
 interface Rule {
   id: string;
   name: string;
-  kind: 'site' | 'app' | 'safe_search';
+  kind: 'site' | 'app' | 'bad_sites' | 'new_sites' | 'safe_search';
   mode: 'monitor' | 'enforce';
   targets: string[];
   groups: string[];
   os: 'any' | 'windows' | 'linux';
   message: string;
   strict: boolean;
+  domain_age?: boolean;
   enabled: boolean;
   updated_by?: string;
   updated_at?: number;
@@ -65,9 +66,10 @@ export class EndpointPolicies implements OnInit {
     { key: 'by_device', label: 'Device' },
     { key: 'by_user', label: 'Person' },
     { key: 'by_target', label: 'Site or program' },
+    { key: 'by_program', label: 'Browser' },
   ];
 
-  readonly kinds: Record<string, string> = { site: 'Websites', app: 'Applications', safe_search: 'Safe search' };
+  readonly kinds: Record<string, string> = { site: 'Websites', app: 'Applications', bad_sites: 'Known bad websites', new_sites: 'Suspicious new websites', safe_search: 'Safe search' };
 
   ngOnInit() {
     this.load();
@@ -96,6 +98,12 @@ export class EndpointPolicies implements OnInit {
       next: r => { this.asking.set(false); this.suggestion.set(r); },
       error: e => { this.asking.set(false); this.error.set(e?.error?.message || 'No draft could be made.'); },
     });
+  }
+
+  /** A browser's name from its program file; another program's file name as it is. */
+  browser(file: string) {
+    const names: Record<string, string> = { 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'brave.exe': 'Brave', 'firefox.exe': 'Firefox', 'opera.exe': 'Opera', 'vivaldi.exe': 'Vivaldi' };
+    return names[(file || '').toLowerCase()] || file || '-';
   }
 
   /** Bar width of a count against the largest in its list. */
@@ -202,7 +210,10 @@ export class EndpointPolicies implements OnInit {
 
   summary(r: Rule) {
     if (r.kind === 'safe_search') return 'Google, Bing and YouTube restricted in Edge, Chrome, Brave and Vivaldi';
-    const shown = r.targets.slice(0, 4).join(', ');
-    return r.targets.length > 4 ? `${shown} and ${r.targets.length - 4} more` : shown;
+    const first = r.targets.slice(0, 4).join(', ');
+    const shown = r.targets.length > 4 ? `${first} and ${r.targets.length - 4} more` : first;
+    if (r.kind === 'bad_sites') return 'Malware and phishing sites from the threat intel feeds' + (shown ? `, except ${shown}` : '');
+    if (r.kind === 'new_sites') return 'Brand look-alikes and downloads from new sites' + (shown ? `; own and trusted: ${shown}` : '') + (r.domain_age ? '; domain age on' : '');
+    return shown;
   }
 }

@@ -349,7 +349,7 @@ pub async fn run_ddl(c: &Client, sql: &str) -> Result<(), clickhouse::error::Err
 /// The SIEM analyst features' tables (one JSON document per row; a new
 /// `version` replaces a row): suppressions, triage state, retrospective scans,
 /// and the threat prediction history.
-pub const ANALYST_DDL: [&str; 48] = [
+pub const ANALYST_DDL: [&str; 49] = [
     // the vulnerability scanner's current results, streamed (vulnerability.rs)
     crate::vulnerability::DDL,
     // each agent's intent dossier (intent_store.rs)
@@ -383,6 +383,7 @@ pub const ANALYST_DDL: [&str; 48] = [
     crate::decisions::DDL,
     crate::case_ai::DDL,
     crate::intel::WATCHLIST_DDL,
+    crate::new_sites::DDL,
     crate::response::DDL[0],
     crate::response::DDL[1],
     "CREATE TABLE IF NOT EXISTS siem_swarm_matches (id String, doc String, version UInt64) ENGINE = ReplacingMergeTree(version) ORDER BY id",

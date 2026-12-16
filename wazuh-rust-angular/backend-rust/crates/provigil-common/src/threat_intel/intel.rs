@@ -22,11 +22,19 @@ const SHARED_HOSTING: &[&str] = &[
     "discord.com", "discordapp.com", "cdn.discordapp.com",
     "t.me", "telegram.org",
     "mediafire.com", "sendspace.com", "transfer.sh",
+    "google.com", "jsdelivr.net", "ibb.co", "catbox.moe", "dpaste.org",
+];
+
+/// Platforms that give every user a name of their own: `evil.workers.dev` is an indicator, the
+/// platform's own name is not (it would mark every user's site).
+pub const USER_SITE_PLATFORMS: &[&str] = &[
+    "workers.dev", "pages.dev", "vercel.app", "netlify.app", "duckdns.org", "web.app", "firebaseapp.com",
+    "ngrok.io", "ngrok-free.app", "herokuapp.com", "azurewebsites.net", "blogspot.com", "wordpress.com", "weebly.com", "wixsite.com",
 ];
 
 pub fn is_shared_hosting(host: &str) -> bool {
     let h = host.to_lowercase();
-    SHARED_HOSTING.iter().any(|&s| h == s || h.ends_with(&format!(".{}", s)))
+    USER_SITE_PLATFORMS.contains(&h.as_str()) || SHARED_HOSTING.iter().any(|&s| h == s || h.ends_with(&format!(".{}", s)))
 }
 
 /// The platform's indicators (`ndr.threat_intel` and the watchlists) in memory, for checks on live

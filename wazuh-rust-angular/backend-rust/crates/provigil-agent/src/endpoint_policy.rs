@@ -8,6 +8,11 @@
 //! Private DNS is closed for all programs (the well-known servers' names in the hosts file, their
 //! addresses in a firewall rule) and turned off by policy in the browsers that have one.
 //!
+//! Known bad websites (`bad_sites` rules): the same lookups compared with the threat intel list the
+//! manager keeps (`BAD_SITES_FILE`, fetched every hour), so a page is caught when it is opened or
+//! redirected to, before a download. Enforce puts the listed names in the hosts file too. The
+//! rule's targets are its exceptions.
+//!
 //! Enforce mode:
 //! - sites: the agent's own section of the hosts file (each domain and `www.`), so the name
 //!   still gets looked up (and the attempt seen) but leads nowhere; `strict` rules also go in the
@@ -21,16 +26,23 @@
 //! applied again; a value or the hosts section changed by someone else is reported as tamper.
 //! Reports go to the manager as `provigil_policy: {json}` lines.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub const STATE_FILE: &str = "data/policy_state.json";
+/// The known bad websites as the manager gave them, one name per line.
+pub const BAD_SITES_FILE: &str = "shared/provigil-bad-sites.txt";
+/// A rule in force needs the list (the fetch loop in lib.rs looks here).
+pub static BAD_SITES_WANTED: AtomicBool = AtomicBool::new(false);
+/// A new list was saved: apply now.
+static BAD_SITES_NEW: AtomicBool = AtomicBool::new(false);
 pub const MESSAGES_FILE: &str = "data/policy_messages.json";
 const BEGIN: &str = "# BEGIN ProVigil endpoint policy (managed by the ProVigil agent; do not edit)";
 const END: &str = "# END ProVigil endpoint policy";
@@ -109,10 +121,49 @@ pub struct Desired {
     pub kill_hashes: BTreeMap<String, String>,
     /// sites in either mode: (domain, rule id, mode), in the rules' order
     pub sites: Vec<(String, String, String)>,
+    /// known bad websites rules: (rule id, mode, exceptions)
+    pub bad_rules: Vec<(String, String, Vec<String>)>,
+    /// the list they use (empty without such a rule)
+    pub bad: HashSet<String>,
+    /// a `new_sites` rule: every site opened is told to the manager, once a day
+    pub new_sites: bool,
     /// rule id -> the message shown when blocked
     pub messages: BTreeMap<String, String>,
     /// of the rules, for the reports
     pub version: String,
+}
+
+impl Desired {
+    /// Name lookups have to be seen: every program on Windows' own lookup, its log on.
+    fn watches(&self) -> bool {
+        !self.sites.is_empty() || !self.bad_rules.is_empty() || self.new_sites
+    }
+}
+
+/// `name` is `domain` or under it.
+fn under(name: &str, domain: &str) -> bool {
+    name.strip_suffix(domain).is_some_and(|p| p.is_empty() || p.ends_with('.'))
+}
+
+/// The names in the manager's list; a line that is not a plain domain name is left out (they end
+/// up in the hosts file).
+pub fn parse_bad_sites(text: &str) -> HashSet<String> {
+    text.lines()
+        .map(|l| l.trim().to_ascii_lowercase())
+        .filter(|l| l.len() <= 253 && l.contains('.') && !l.starts_with('.') && l.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+        .collect()
+}
+
+/// Keeps a fetched list and has it applied, when it is new.
+pub fn save_bad_sites(bytes: &[u8]) -> Result<(), String> {
+    if std::fs::read(BAD_SITES_FILE).ok().as_deref() == Some(bytes) {
+        return Ok(());
+    }
+    let tmp = format!("{BAD_SITES_FILE}.tmp");
+    std::fs::create_dir_all("shared").and_then(|_| std::fs::write(&tmp, bytes)).and_then(|_| std::fs::rename(&tmp, BAD_SITES_FILE)).map_err(|e| format!("{BAD_SITES_FILE}: {e}"))?;
+    tracing::info!(bytes = bytes.len(), "Known bad websites updated from the manager");
+    BAD_SITES_NEW.store(true, Ordering::Relaxed);
+    Ok(())
 }
 
 fn rv(key: &str, name: &str, data: Data) -> RegValue {
@@ -132,8 +183,8 @@ pub fn manager_hosts(urls: &[String]) -> Vec<String> {
 }
 
 /// The rules (as the group settings give them) turned into what to set; `blocker` = the command
-/// Windows runs instead of a blocked program.
-pub fn desired(rules: &[Value], blocker: &str, never: &[String]) -> Desired {
+/// Windows runs instead of a blocked program, `bad` = the known bad websites.
+pub fn desired(rules: &[Value], blocker: &str, never: &[String], bad: &HashSet<String>) -> Desired {
     let mut d = Desired { version: hex(&Sha256::digest(Value::Array(rules.to_vec()).to_string().as_bytes())[..8]), ..Default::default() };
     let (mut hosts, mut strict) = (BTreeSet::new(), BTreeSet::new());
     let mut safe_search = false;
@@ -170,11 +221,26 @@ pub fn desired(rules: &[Value], blocker: &str, never: &[String]) -> Desired {
                     }
                 }
             }
+            "bad_sites" => d.bad_rules.push((id.to_string(), r["mode"].as_str().unwrap_or_default().to_string(), targets.collect())),
+            "new_sites" => d.new_sites = true,
             "safe_search" => safe_search = true,
             _ => {}
         }
     }
-    if !d.sites.is_empty() {
+    if !d.bad_rules.is_empty() {
+        // the manager's own address can never be blocked, whatever a feed says
+        d.bad = bad.iter().filter(|b| !never.iter().any(|h| under(h, b))).cloned().collect();
+        for (_, _, except) in d.bad_rules.iter().filter(|r| r.1 == "enforce") {
+            for b in d.bad.iter().filter(|b| !except.iter().any(|e| under(b, e))) {
+                hosts.insert(b.clone());
+                let www = format!("www.{b}");
+                if !b.starts_with("www.") && !except.contains(&www) {
+                    hosts.insert(www);
+                }
+            }
+        }
+    }
+    if d.watches() {
         hosts.extend(PRIVATE_DNS_NAMES.iter().filter(|n| !never.iter().any(|h| h == *n)).map(|n| n.to_string()));
         for b in CHROMIUM {
             d.values.push(rv(b, "DnsOverHttpsMode", Data::Sz("off".into())));
@@ -209,6 +275,35 @@ pub fn site_hit<'a>(d: &'a Desired, name: &str) -> Option<&'a (String, String, S
     let n = name.trim().trim_end_matches('.').to_ascii_lowercase();
     let hit = |s: &&(String, String, String)| n == s.0 || n.strip_suffix(s.0.as_str()).is_some_and(|p| p.ends_with('.'));
     d.sites.iter().filter(hit).find(|s| s.2 == "enforce").or_else(|| d.sites.iter().find(hit))
+}
+
+/// The known bad website a looked-up name falls under (itself, or a listed domain above it):
+/// (listed name, rule id, mode). The mode is "enforce" only when this name is blocked: the hosts
+/// file has a site and its `www.`, not its other sub-domains.
+pub fn bad_site_hit(d: &Desired, name: &str) -> Option<(String, String, String)> {
+    let n = name.trim().trim_end_matches('.').to_ascii_lowercase();
+    let mut at = n.as_str();
+    while !d.bad.contains(at) {
+        at = at.split_once('.')?.1;
+    }
+    let on = |r: &&(String, String, Vec<String>)| !r.2.iter().any(|e| under(&n, e));
+    let (id, mode, _) = d.bad_rules.iter().filter(on).find(|r| r.1 == "enforce").or_else(|| d.bad_rules.iter().find(on))?;
+    let blocked = mode == "enforce" && d.hosts.binary_search(&n).is_ok();
+    Some((at.to_string(), id.clone(), if blocked { "enforce" } else { "monitor" }.into()))
+}
+
+/// The site a name is about, for telling it once: its last two labels, three under endings like
+/// `co.uk` or `workers.dev`. None: a local name.
+/// shortcut: a third label is also kept under other short domains, which only tells a site more often
+#[cfg_attr(not(windows), allow(dead_code))]
+fn site_key(name: &str) -> Option<String> {
+    let n = name.trim().trim_end_matches('.').to_ascii_lowercase();
+    let l: Vec<&str> = n.split('.').collect();
+    if l.len() < 2 || ["local", "lan", "arpa", "localhost", "internal"].contains(l.last()?) || n.parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    let take = if l[l.len() - 2].len() <= 3 || ["workers.dev", "pages.dev", "vercel.app", "netlify.app", "duckdns.org"].iter().any(|p| n.ends_with(p)) { 3 } else { 2 };
+    Some(l[l.len().saturating_sub(take)..].join("."))
 }
 
 /// The private DNS addresses to close, comma separated, without those Windows itself is set to
@@ -297,7 +392,12 @@ impl State {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        std::fs::write(p, serde_json::to_vec_pretty(self).unwrap_or_default()).map_err(|e| format!("{}: {e}", p.display()))
+        let text = serde_json::to_vec_pretty(self).unwrap_or_default();
+        // with the known bad websites this is a large file: not written again every pass
+        if std::fs::read(p).ok().as_deref() == Some(text.as_slice()) {
+            return Ok(());
+        }
+        std::fs::write(p, text).map_err(|e| format!("{}: {e}", p.display()))
     }
 }
 
@@ -397,7 +497,7 @@ pub fn apply(pc: &mut dyn Pc, d: &Desired, st: &mut State) -> Outcome {
         }
         Err(e) => fail(format!("hosts file: {e}"), &mut out),
     }
-    let watch = !d.sites.is_empty();
+    let watch = d.watches();
     let want = if watch { pc.private_dns() } else { String::new() };
     let removed = !st.private_dns.is_empty() && !pc.private_dns_closed();
     if removed && watch {
@@ -480,7 +580,16 @@ pub async fn run(rules: Vec<Value>, never: Vec<String>, buffer: std::sync::Arc<c
         return;
     }
     let blocker = std::env::current_exe().map(|e| format!("\"{}\" --blocked", e.display())).unwrap_or_default();
-    let d = std::sync::Arc::new(desired(&rules, &blocker, &never));
+    let wanted = rules.iter().any(|r| r["kind"] == "bad_sites");
+    BAD_SITES_WANTED.store(wanted, Ordering::Relaxed);
+    let read = || {
+        let bad = if wanted { parse_bad_sites(&std::fs::read_to_string(BAD_SITES_FILE).unwrap_or_default()) } else { HashSet::new() };
+        std::sync::Arc::new(desired(&rules, &blocker, &never, &bad))
+    };
+    BAD_SITES_NEW.store(false, Ordering::Relaxed);
+    let mut d = read();
+    // what the lookup watcher compares with: replaced when a new list arrives
+    let current = std::sync::Arc::new(std::sync::RwLock::new(d.clone()));
     let send = |line: String| {
         buffer.push(json!({
             "event_type": "ar_log",
@@ -493,8 +602,8 @@ pub async fn run(rules: Vec<Value>, never: Vec<String>, buffer: std::sync::Arc<c
     if let Err(e) = std::fs::create_dir_all("data").and_then(|_| std::fs::write(MESSAGES_FILE, serde_json::to_vec_pretty(&d.messages).unwrap_or_default())) {
         tracing::warn!(error = %e, "Endpoint policy messages not saved");
     }
-    let watcher = (!d.sites.is_empty()).then(|| {
-        let (d, buffer, agent) = (d.clone(), buffer.clone(), json!({ "id": &agent_id, "name": &agent_name }));
+    let watcher = d.watches().then(|| {
+        let (d, buffer, agent) = (current.clone(), buffer.clone(), json!({ "id": &agent_id, "name": &agent_name }));
         tokio::task::spawn_blocking(move || lookups::watch(&d, &buffer, &agent))
     });
     let stopping = !d.kill_names.is_empty() || !d.kill_hashes.is_empty();
@@ -502,7 +611,12 @@ pub async fn run(rules: Vec<Value>, never: Vec<String>, buffer: std::sync::Arc<c
     let mut hashes: HashMap<PathBuf, (u64, Option<SystemTime>, Option<String>)> = HashMap::new();
     let mut tick: u32 = 0;
     while crate::collecting() {
-        if tick % 300 == 0 {
+        let new_list = BAD_SITES_NEW.swap(false, Ordering::Relaxed);
+        if new_list {
+            d = read();
+            *current.write().unwrap_or_else(|e| e.into_inner()) = d.clone();
+        }
+        if tick % 300 == 0 || new_list {
             let (dd, sp) = (d.clone(), state_path.clone());
             let out = crate::blocking("endpoint policy", move || {
                 let mut st = State::load(&sp);
@@ -582,12 +696,15 @@ mod lookups {
         CreateEventW, OpenProcess, QueryFullProcessImageNameW, ResetEvent, WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
-    /// The same person on the same site is reported again after this long (as the manager alerts).
+    /// The same person on the same site in the same program is reported again after this long (as
+    /// the manager alerts).
     const AGAIN: Duration = Duration::from_secs(3600);
-    type Seen = HashMap<(String, String), Instant>;
+    const DAY: Duration = Duration::from_secs(86_400);
+    type Current = std::sync::RwLock<std::sync::Arc<Desired>>;
+    type Seen = HashMap<(String, String, String), Instant>;
 
     /// Until the collection loops stop; the log may be off at first (`apply` turns it on).
-    pub fn watch(d: &Desired, buffer: &crate::buffer::EventBuffer, agent: &Value) {
+    pub fn watch(d: &Current, buffer: &crate::buffer::EventBuffer, agent: &Value) {
         let mut seen = Seen::new();
         let mut warned = false;
         while crate::collecting() {
@@ -605,7 +722,7 @@ mod lookups {
         }
     }
 
-    fn read(d: &Desired, buffer: &crate::buffer::EventBuffer, agent: &Value, seen: &mut Seen) -> Result<(), u32> {
+    fn read(current: &Current, buffer: &crate::buffer::EventBuffer, agent: &Value, seen: &mut Seen) -> Result<(), u32> {
         let signal = Signal(unsafe { CreateEventW(null(), 1, 1, null()) });
         if signal.0.is_null() {
             return Err(last_error());
@@ -631,19 +748,35 @@ mod lookups {
                         e => return Err(e),
                     }
                 }
+                let d = current.read().unwrap_or_else(|e| e.into_inner()).clone();
                 let events: Vec<Evt> = batch[..n as usize].iter().map(|&h| Evt(h)).collect();
                 for xml in events.iter().filter_map(|e| render(e.0, EvtRenderEventXml)) {
                     let Some((name, sid, pid)) = lookup(&xml) else { continue };
-                    let Some((target, rule, mode)) = site_hit(d, &name) else { continue };
-                    let key = (sid.clone(), format!("{rule} {target}"));
-                    if seen.get(&key).is_some_and(|t| t.elapsed() < AGAIN) {
+                    let hit = bad_site_hit(&d, &name).map(|h| ("bad_site_attempt", h)).or_else(|| site_hit(&d, &name).map(|h| ("site_attempt", h.clone())));
+                    let (kind, (target, rule, mode)) = match hit {
+                        Some(h) => h,
+                        None if d.new_sites => match site_key(&name) {
+                            Some(site) => ("site_seen", (site, String::new(), String::new())),
+                            None => continue,
+                        },
+                        None => continue,
+                    };
+                    let process = image(pid).unwrap_or_default();
+                    // a site only seen: once a day for the computer
+                    let (key, again) = if kind == "site_seen" {
+                        ((String::new(), target.clone(), String::new()), DAY)
+                    } else {
+                        ((sid.clone(), format!("{rule} {target}"), process.to_lowercase()), AGAIN)
+                    };
+                    if seen.get(&key).is_some_and(|t| t.elapsed() < again) {
                         continue;
                     }
-                    seen.retain(|_, t| t.elapsed() < AGAIN);
+                    if seen.len() > 20_000 {
+                        seen.retain(|_, t| t.elapsed() < AGAIN);
+                    }
                     seen.insert(key, Instant::now());
-                    let process = image(pid).unwrap_or_default();
                     let user = crate::syscollector::win::account(&sid).unwrap_or(sid);
-                    let what = json!({ "kind": "site_attempt", "rule_id": rule, "mode": mode, "target": target, "name": name, "user": user, "process": process });
+                    let what = json!({ "kind": kind, "rule_id": rule, "mode": mode, "target": target, "name": name, "user": user, "process": process });
                     buffer.push(json!({
                         "event_type": "ar_log",
                         "timestamp": chrono::Utc::now().to_rfc3339(),
@@ -913,7 +1046,7 @@ mod tests {
     fn rules_become_settings() {
         let never = manager_hosts(&["https://manager.acme.com:8443/".into()]);
         assert_eq!(never, vec!["manager.acme.com"]);
-        let d = desired(&rules(), "\"C:\\P\\provigil-agent.exe\" --blocked", &never);
+        let d = desired(&rules(), "\"C:\\P\\provigil-agent.exe\" --blocked", &never, &HashSet::new());
         let blocked: Vec<_> = d.hosts.iter().filter(|h| !PRIVATE_DNS_NAMES.contains(&h.as_str())).collect();
         assert_eq!(blocked, vec!["chatgpt.com", "www.chatgpt.com"], "monitor rules and the manager are not blocked");
         assert_eq!(d.sites.iter().map(|s| (s.0.as_str(), s.2.as_str())).collect::<Vec<_>>(), vec![("chatgpt.com", "enforce"), ("poe.com", "monitor")]);
@@ -926,21 +1059,21 @@ mod tests {
         assert!(has(&format!(r"{FIREFOX}\WebsiteFilter\Block"), "9001", Data::Sz("*://*.chatgpt.com/*".into())));
         assert!(has(CHROME, "ForceGoogleSafeSearch", Data::Dword(1)));
         assert!(has(&format!(r"{IFEO}\chatgpt.exe"), "Debugger", Data::Sz("\"C:\\P\\provigil-agent.exe\" --blocked a1".into())));
-        assert!(desired(&[], "x", &[]).values.is_empty());
+        assert!(desired(&[], "x", &[], &HashSet::new()).values.is_empty());
     }
 
     #[test]
     fn alert_only_watches_every_browser_and_blocks_no_site() {
-        let d = desired(&rules()[1..2], "b", &[]);
+        let d = desired(&rules()[1..2], "b", &[], &HashSet::new());
         assert!(d.hosts.iter().all(|h| PRIVATE_DNS_NAMES.contains(&h.as_str())) && !d.hosts.is_empty(), "only private DNS is closed");
         for b in CHROMIUM {
             assert!(d.values.contains(&rv(b, "DnsOverHttpsMode", Data::Sz("off".into()))), "{b}");
         }
         assert_eq!(site_hit(&d, "www.POE.com.").map(|s| s.1.as_str()), Some("s2"));
         assert!(site_hit(&d, "notpoe.com").is_none());
-        let both = desired(&[json!({ "id": "m", "kind": "site", "mode": "monitor", "targets": ["a.com"] }), json!({ "id": "e", "kind": "site", "mode": "enforce", "targets": ["a.com"] })], "b", &[]);
+        let both = desired(&[json!({ "id": "m", "kind": "site", "mode": "monitor", "targets": ["a.com"] }), json!({ "id": "e", "kind": "site", "mode": "enforce", "targets": ["a.com"] })], "b", &[], &HashSet::new());
         assert_eq!(site_hit(&both, "a.com").map(|s| s.1.as_str()), Some("e"), "the blocking rule is the one reported");
-        assert!(desired(&rules()[2..], "b", &[]).hosts.is_empty(), "application rules leave DNS alone");
+        assert!(desired(&rules()[2..], "b", &[], &HashSet::new()).hosts.is_empty(), "application rules leave DNS alone");
     }
 
     #[test]
@@ -952,6 +1085,50 @@ mod tests {
         assert!(closed.contains(&"8.8.8.8"));
         assert_eq!(private_dns_to_close("").split(',').count(), PRIVATE_DNS_ADDRESSES.len());
         assert!(PRIVATE_DNS_ADDRESSES.iter().all(|a| a.parse::<std::net::IpAddr>().is_ok()));
+    }
+
+    #[test]
+    fn known_bad_sites_seen_and_blocked() {
+        let list = parse_bad_sites("evil.example\r\nx.workers.dev\nOK.partner.com\nmgr.acme.com\n0.0.0.0 a.com\nnodot\n\n");
+        assert_eq!(list.len(), 4, "only plain names: {list:?}");
+        let rule = |mode: &str| vec![json!({ "id": "b1", "kind": "bad_sites", "mode": mode, "targets": ["partner.com"] })];
+        let never = ["mgr.acme.com".to_string()];
+        let mut pc = Fake::default();
+        let mut st = State::default();
+
+        // alert only: seen, not blocked; the rest of the platform, the exception and the manager are not
+        let d = desired(&rule("monitor"), "b", &never, &list);
+        let hit = |d: &Desired, n: &str| bad_site_hit(d, n).map(|h| format!("{} {} {}", h.0, h.1, h.2));
+        assert_eq!(hit(&d, "cdn.EVIL.example.").as_deref(), Some("evil.example b1 monitor"));
+        for n in ["workers.dev", "y.workers.dev", "notevil.example", "ok.partner.com", "mgr.acme.com", "example"] {
+            assert_eq!(hit(&d, n), None, "{n}");
+        }
+        assert!(apply(&mut pc, &d, &mut st).error.is_none());
+        assert!(pc.dns_log && !pc.closed.is_empty() && !pc.hosts.contains("evil.example"), "watched in every browser, not blocked");
+
+        // block: the site and its www.; another sub-domain still opens, so it is reported as visited
+        let d = desired(&rule("enforce"), "b", &never, &list);
+        assert!(apply(&mut pc, &d, &mut st).tampered.is_empty());
+        assert!(pc.hosts.contains("0.0.0.0 evil.example") && pc.hosts.contains("0.0.0.0 x.workers.dev"));
+        assert!(!pc.hosts.contains("partner.com") && !pc.hosts.contains("acme.com") && !pc.hosts.contains(" workers.dev"));
+        assert_eq!(hit(&d, "www.evil.example").as_deref(), Some("evil.example b1 enforce"));
+        assert_eq!(hit(&d, "cdn.evil.example").as_deref(), Some("evil.example b1 monitor"));
+
+        // a shorter list, then no rule: names go, and that is not tampering
+        let d = desired(&rule("enforce"), "b", &never, &parse_bad_sites("evil.example"));
+        assert!(apply(&mut pc, &d, &mut st).tampered.is_empty());
+        assert!(!pc.hosts.contains("x.workers.dev"));
+        apply(&mut pc, &desired(&[], "b", &never, &list), &mut st);
+        assert!(st.empty() && !pc.hosts.contains("evil") && !pc.dns_log);
+    }
+
+    #[test]
+    fn sites_told_once() {
+        for (n, want) in [("a.b.Example.com.", Some("example.com")), ("www.shop.co.uk", Some("shop.co.uk")), ("x.evil.workers.dev", Some("evil.workers.dev")), ("pc.local", None), ("pc1", None), ("10.0.0.1", None)] {
+            assert_eq!(site_key(n).as_deref(), want, "{n}");
+        }
+        let d = desired(&[json!({ "id": "n1", "kind": "new_sites", "mode": "monitor", "targets": [] })], "b", &[], &HashSet::new());
+        assert!(d.watches() && d.hosts.iter().all(|h| PRIVATE_DNS_NAMES.contains(&h.as_str())), "watched, nothing blocked");
     }
 
     #[test]
@@ -990,7 +1167,7 @@ mod tests {
         // the organisation's own value, already there
         pc.reg.insert((EDGE.into(), "DnsOverHttpsMode".into()), "automatic".into());
         let mut st = State::default();
-        let d = desired(&rules(), "b --blocked", &[]);
+        let d = desired(&rules(), "b --blocked", &[], &HashSet::new());
         let o = apply(&mut pc, &d, &mut st);
         assert!(o.error.is_none() && o.tampered.is_empty(), "{o:?}");
         assert_eq!(pc.get(EDGE, "DnsOverHttpsMode").as_deref(), Some("off"));
@@ -1010,7 +1187,7 @@ mod tests {
         assert!(!pc.closed.is_empty(), "put back");
         assert!(pc.hosts.contains("chatgpt.com"), "put back");
         // every rule gone: the organisation's value comes back, the agent's are removed
-        let o = apply(&mut pc, &desired(&[], "b", &[]), &mut st);
+        let o = apply(&mut pc, &desired(&[], "b", &[], &HashSet::new()), &mut st);
         assert!(o.error.is_none());
         assert_eq!(pc.get(EDGE, "DnsOverHttpsMode").as_deref(), Some("automatic"));
         assert_eq!(pc.get(CHROME, "DnsOverHttpsMode"), None);
@@ -1020,7 +1197,7 @@ mod tests {
         // a lookup log the organisation had on stays on
         pc.dns_log = true;
         apply(&mut pc, &d, &mut st);
-        apply(&mut pc, &desired(&[], "b", &[]), &mut st);
+        apply(&mut pc, &desired(&[], "b", &[], &HashSet::new()), &mut st);
         assert!(pc.dns_log && st.empty());
     }
 
@@ -1028,7 +1205,7 @@ mod tests {
     fn failed_step_reported_others_applied() {
         let mut pc = Fake { fail_hosts: true, ..Default::default() };
         let mut st = State::default();
-        let o = apply(&mut pc, &desired(&rules(), "b", &[]), &mut st);
+        let o = apply(&mut pc, &desired(&rules(), "b", &[], &HashSet::new()), &mut st);
         assert!(o.error.as_deref().unwrap_or("").contains("hosts"));
         assert_eq!(pc.get(EDGE, "DnsOverHttpsMode").as_deref(), Some("off"));
         assert!(report("apply_failed", "v1", "hosts file: access denied").starts_with("provigil_policy: {"));
@@ -1036,7 +1213,7 @@ mod tests {
 
     #[test]
     fn stops_by_name_or_hash_never_protected() {
-        let d = desired(&rules(), "b", &[]);
+        let d = desired(&rules(), "b", &[], &HashSet::new());
         assert_eq!(to_stop(&d, r"C:\Users\x\ChatGPT.exe", || None), Some("a1"));
         assert_eq!(to_stop(&d, r"C:\Temp\renamed.exe", || Some("C".repeat(64))), Some("a1"));
         assert_eq!(to_stop(&d, r"C:\Temp\other.exe", || Some("d".repeat(64))), None);

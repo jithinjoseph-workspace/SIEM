@@ -366,6 +366,7 @@ ORDER BY username;
 -- Migration: add gmail + secret_code columns for existing deployments (idempotent)
 ALTER TABLE ndr.users ON CLUSTER ndr_cluster ADD COLUMN IF NOT EXISTS gmail       String DEFAULT '';
 ALTER TABLE ndr.users ON CLUSTER ndr_cluster ADD COLUMN IF NOT EXISTS secret_code String DEFAULT '';
+ALTER TABLE ndr.users ON CLUSTER ndr_cluster ADD CONSTRAINT IF NOT EXISTS username_ok CHECK match(username, '^[A-Za-z0-9_.@-]{1,128}$');
 
 -- Seed default users — INSERT is idempotent because ndr.users uses ReplacingMergeTree
 -- which deduplicates on ORDER BY (username). Running this multiple times is safe.

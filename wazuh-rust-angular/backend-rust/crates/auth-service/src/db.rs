@@ -79,6 +79,9 @@ async fn run_once(client: &Client, marker: &str, statements: &[String]) {
     }
 }
 
+/// The database refuses a user name the sign-in would not take, whoever writes it (also in both init.sql).
+const USERNAME_RULE: &str = "ALTER TABLE users ADD CONSTRAINT IF NOT EXISTS username_ok CHECK match(username, '^[A-Za-z0-9_.@-]{1,128}$')";
+
 pub struct AuthDb {
     client: Client,
 }
@@ -90,6 +93,7 @@ impl AuthDb {
         let _ = client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login DateTime DEFAULT now()").execute().await;
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS ai_enabled UInt8 DEFAULT 1").execute().await;
         let _ = client.query("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS updated_at DateTime DEFAULT now()").execute().await;
+        let _ = client.query(&provigil_common::ddl::on_cluster(USERNAME_RULE)).execute().await;
         let _ = client.query(ACTIVITY_DDL).execute().await;
         let _ = client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await;
         split_module(&client, "edr", &["siem"], &["siem"]).await; // 2026-12-10
@@ -384,19 +388,32 @@ impl AuthDb {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// False when the name is taken, by any client and in any letter case: the table keeps one row
+    /// per name, so a second user would replace the first (even the super admin).
     pub async fn create_user(
         &self, username: &str, hash: &str, role: &str,
         tenant_id: &str, permissions: &str, gmail: &str, secret_code: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let same_name = format!("lower(username) = lower('{}')", escape(username));
         let q = format!(
             "INSERT INTO users (id, username, password_hash, role, tenant_id, permissions, \
                                 active, created_at, last_login, gmail, secret_code) \
-             VALUES (generateUUIDv4(), '{}', '{}', '{}', '{}', '{}', 1, now(), now(), '{}', '{}')",
+             SELECT '{id}', '{}', '{}', '{}', '{}', '{}', 1, now(), now(), '{}', '{}' \
+             WHERE (SELECT count() FROM users WHERE {same_name}) = 0",
             escape(username), escape(hash), escape(role), escape(tenant_id),
             escape(permissions), escape(gmail), escape(secret_code)
         );
         self.client.query(&q).execute().await?;
-        Ok(())
+        // two at the same moment both pass the check above: then neither stays
+        let ids = self.client.query(&format!("SELECT id FROM users WHERE {same_name}")).fetch_all::<String>().await?;
+        if ids == [id.as_str()] {
+            return Ok(true);
+        }
+        if ids.contains(&id) {
+            self.delete_user(&id).await?;
+        }
+        Ok(false)
     }
 
     pub async fn update_user_full(
@@ -490,26 +507,6 @@ impl AuthDb {
         );
         let mut cur = self.client.query(&q).fetch::<Row>()?;
         Ok(cur.next().await?.map(|r| r.gmail))
-    }
-
-    pub async fn get_gmail_for_user(&self, username: &str) -> Result<Option<String>> {
-        #[derive(Deserialize, clickhouse::Row)]
-        struct Row { gmail: String }
-        let q = format!(
-            "SELECT coalesce(gmail,'') AS gmail FROM users WHERE username = '{}' LIMIT 1",
-            escape(username)
-        );
-        let mut cur = self.client.query(&q).fetch::<Row>()?;
-        Ok(cur.next().await?.map(|r| r.gmail))
-    }
-
-    pub async fn reset_password_by_username(&self, username: &str, hash: &str) -> Result<()> {
-        let q = format!(
-            "ALTER TABLE users UPDATE password_hash = '{}' WHERE username = '{}' SETTINGS mutations_sync=1",
-            escape(hash), escape(username)
-        );
-        self.client.query(&q).execute().await?;
-        Ok(())
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -915,6 +912,41 @@ mod tests {
         assert_eq!(super::escape(r"o'neil"), r"o\'neil");
         assert_eq!(super::escape(r"x\' UNION ALL SELECT"), r"x\\\' UNION ALL SELECT");
         assert_eq!(super::escape(r"x\"), r"x\\");
+    }
+}
+
+#[cfg(test)]
+mod user_name_tests {
+    use super::*;
+
+    /// Needs ClickHouse; works in a database of its own.
+    #[tokio::test]
+    #[ignore]
+    async fn a_name_is_given_once() {
+        let root = provigil_common::clickhouse::ClickHouseConfig::from_env().build_client();
+        let name = format!("user_name_test_{}", std::process::id());
+        root.query(&format!("CREATE DATABASE {name}")).execute().await.unwrap();
+        let db = AuthDb { client: root.clone().with_database(&name) };
+        let run = |q: &'static str| { let c = db.client.clone(); async move { c.query(q).execute().await } };
+        run("CREATE TABLE users (id String, username String, password_hash String, role LowCardinality(String), tenant_id LowCardinality(String), permissions String, active UInt8, gmail String, secret_code String, created_at DateTime, last_login DateTime) ENGINE = ReplacingMergeTree(created_at) ORDER BY username").await.unwrap();
+        run("INSERT INTO users VALUES ('1', 'admin', 'OLD', 'super_admin', 'default', '', 1, '', '', now() - 86400, now())").await.unwrap();
+        run(USERNAME_RULE).await.unwrap();
+        run(USERNAME_RULE).await.unwrap();
+        let add = |n: &'static str, tenant: &'static str| db.create_user(n, "H", "viewer", tenant, "alerts", "x@example.com", "");
+        let taken = (add("admin", "a").await.unwrap(), add("Admin", "a").await.unwrap());
+        let new = (add("john", "a").await.unwrap(), add("john", "b").await.unwrap());
+        let bad = add("ad min", "a").await.is_err();
+        let (x, y) = tokio::join!(add("race", "a"), add("race", "b"));
+        let won = [x.unwrap(), y.unwrap()].iter().filter(|w| **w).count();
+        let left = db.client.query("SELECT count() FROM users WHERE username = 'race'").fetch_one::<u64>().await.unwrap() as usize;
+        let admin = db.get_user("admin", "default").await.unwrap().map(|u| (u.role, u.password_hash));
+        let john = db.get_user_any_tenant("john").await.unwrap().map(|u| u.tenant_id);
+        root.query(&format!("DROP DATABASE {name}")).execute().await.unwrap();
+        assert_eq!((taken, new), ((false, false), (true, false)));
+        assert!(bad, "the database itself refuses a name with a space");
+        assert!(won <= 1 && left == won, "won {won}, rows {left}");
+        assert_eq!(admin, Some(("super_admin".into(), "OLD".into())));
+        assert_eq!(john.as_deref(), Some("a"));
     }
 }
 

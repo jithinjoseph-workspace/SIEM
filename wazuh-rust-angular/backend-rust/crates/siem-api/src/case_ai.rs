@@ -245,7 +245,7 @@ pub async fn investigate_case(state: &AppState, tenant: &str, case_id: &str) -> 
     // the case's own alerts and the events around them; the whole period when it has no alerts
     let window = crate::investigate::case_window(state, tenant, case_id).await;
     for (role, value) in &subjects {
-        evidence.push((role.to_string(), value.clone(), crate::investigate::run_focused(state, tenant, value, DAYS, window).await));
+        evidence.push((role.to_string(), value.clone(), crate::investigate::run_for_case(state, tenant, value, DAYS, window).await));
     }
     let src = evidence.iter().find(|e| e.0 == "source").map(|e| &e.2);
     let host = evidence.iter().find(|e| e.0 == "host").map(|e| &e.2);
@@ -377,10 +377,16 @@ pub async fn investigate_case(state: &AppState, tenant: &str, case_id: &str) -> 
     Ok(doc)
 }
 
+/// New cases investigated at the same time; the others wait, so a burst of cases does not take the
+/// database from the events being stored. An analyst's own request does not wait.
+/// shortcut: one queue for all clients, first come first served; one per client when a client's burst delays others
+static NEW_CASES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 /// A new case: investigated once its alert is stored (a few seconds).
 pub fn spawn_for_new_case(state: AppState, tenant: String, case_id: String) {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5)).await;
+        let _turn = NEW_CASES.acquire().await;
         if let Err(e) = investigate_case(&state, &tenant, &case_id).await {
             tracing::warn!("case investigation {case_id} ({tenant}): {e}");
         }

@@ -467,3 +467,42 @@ Load tool: agents send the first full list, then only deltas, like real agents.
    `ports()`, `services()` (and what they need) into a small crate both use. Add a release profile that strips
    symbols; try `lto = "thin"` and measure exe sizes and build time; keep it only if worth it. Target: the
    response programs back near their old size, the package well under half of today's ~115 MB.
+
+## Storing under load (2026-12-16)
+
+Load test of the whole path on the 16 GB dev PC, beside the running services (gRPC agents, gateway,
+engine, siem-api, a ClickHouse of its own). The engine dropped nothing. Runs of 55,025, 87,490 and 176,840
+accepted events were stored in full, each once. The run at 10,000 events a second was cut off when the
+PC hung from lack of memory: run such tests on a separate server. ClickHouse was the limit. Its query log
+gave the reasons, and the first three are changed:
+
+- **Many small INSERTs** (about 700 events each, 1.5 s on average, mostly waiting).
+  `provigil_manager.rs`: a part-full batch is stored at once only when nothing else is being stored;
+  otherwise it takes more lines for up to 1 s (`STREAM_HOLD`), or until a slot is free. 40 bursts of 200
+  events to a slow ClickHouse: 18 batches, 40 before.
+- **Case investigations** (about a quarter of the CPU). `investigate.rs`: a case keeps only the number of
+  events, so they are counted, not read. `case_ai.rs`: at most two new cases are investigated at a time;
+  an analyst's own request does not wait.
+- **Writes confirmed before they were on disk** (dev setup only, the client installer had it):
+  `ndr-cluster.xml` has the same `merge_tree` settings as `ch1-config.xml`.
+- Not changed: the order of `siem_events` (time, then agent). Decide after a load test on a server.
+
+Not measured yet: events a second of the whole path after these changes.
+
+## User accounts (2026-12-16)
+
+`ndr.users` keeps one row per user name for all clients, and nothing checked whether a name was taken: a client
+admin who made a user `admin` replaced the super admin, and with the forgotten-password page could take the
+account over. Changed in the sign-in service and the NDR engine:
+
+- **A name is given once**, in any letter case, for all clients. `db.rs` `create_user` checks and inserts in one
+  statement, then looks again; of two made at the same moment neither stays. The API answers 409.
+- **The database has a rule too**: `username_ok` (letters, digits, `. _ - @`, 128 at most), added at start and in
+  both `init.sql`. ClickHouse checks such rules on INSERT only, and has no unique keys.
+- **A forgotten password changes one user**, by id; the mailed code belongs to that id.
+- **A changed password ends that user's other sessions**; a forgotten one ends all.
+- **The NDR engine refuses a signed-out super admin** (API and live stream), as it did other users.
+
+Still one database account for every service. Next: an account for the sign-in service that alone may write
+`users`, `user_mfa` and `tenants`; the others read them. Before that, move the NDR engine's and siem-api's own
+writes to these tables to the sign-in service.

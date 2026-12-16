@@ -4379,6 +4379,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "idna",
  "ldap3",
  "lettre",
  "local-ip-address",

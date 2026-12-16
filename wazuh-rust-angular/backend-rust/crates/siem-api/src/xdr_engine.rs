@@ -730,13 +730,18 @@ fn risk_sql(s: &Settings) -> String {
     )
 }
 
+/// A chain opens only while its last step is within the chain's window of now: old steps are history, not a live attack.
+/// A chain's steps are medium or worse alerts that are not routine on that machine: Windows' own
+/// logons, logoffs and registry changes carry these tactics too, and made a chain every day.
+const CHAIN_STEP: &str = "base >= 10 AND risk >= 5";
+
 pub fn chain_sql(c: &Chain) -> String {
     let conds: Vec<String> = c.tactics.iter().map(|t| format!("tactic = '{}'", sql_str(t))).collect();
     let list: Vec<String> = c.tactics.iter().map(|t| format!("'{}'", sql_str(t))).collect();
     format!(
         "SELECT entity, name, score, ids, critical, rule_name, remote FROM (SELECT entity, any(entity_name) AS name, toFloat64(sum(risk)) AS score, groupArrayIf(20)(signal_id, tactic IN ({list})) AS ids, toUInt8(max(base >= 50)) AS critical, \
          '{name}' AS rule_name, '' AS remote, windowFunnel({win})(toDateTime(intDiv(ts, 1000)), {conds}) AS steps \
-         FROM pv_signals FINAL WHERE ts >= ? AND risk > 0 GROUP BY entity HAVING steps = {n} LIMIT 100)",
+         FROM pv_signals FINAL WHERE ts >= ? AND {CHAIN_STEP} GROUP BY entity HAVING steps = {n} AND max(ts) >= (toUInt64(toUnixTimestamp(now())) - {win}) * 1000 LIMIT 100)",
         list = list.join(", "),
         name = sql_str(&c.name),
         win = u64::from(c.window_minutes) * 60,
@@ -775,6 +780,11 @@ pub struct Trigger {
     pub critical: bool,
     pub what: String,
     pub remote: String,
+}
+
+/// Every signal of a trigger is in an earlier incident: nothing new.
+fn already_reported(ids: &[String], reported: &HashSet<String>) -> bool {
+    !ids.is_empty() && ids.iter().all(|i| reported.contains(i))
 }
 
 /// The order in which triggers name an incident (the strongest proof first).
@@ -838,6 +848,15 @@ async fn incidents(state: &AppState, tenant: &str, s: &Settings) {
         .fetch_all()
         .await
         .unwrap_or_default();
+    // signals look back a day: those of yesterday's incidents must not open a new one today
+    let reported: HashSet<String> = c
+        .query("SELECT DISTINCT arrayJoin(signal_ids) FROM pv_incident_members FINAL WHERE added >= toUInt32(now()) - 2 * 86400")
+        .fetch_all()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    triggers.retain(|t| !already_reported(&t.ids, &reported));
     let mut by_group: HashMap<String, String> = HashMap::new();
     let mut members: HashSet<(String, String)> = HashSet::new();
     for (id, g, e) in known {
@@ -927,7 +946,8 @@ async fn open(state: &AppState, tenant: &str, s: &Settings, id: &str, group: &st
         process
     };
     let (title, opening) = headline(t, &host, &process);
-    let critical = t.critical || matches!(t.kind.as_str(), "connection" | "chain");
+    // a chain is critical only with a severe step or enough risk; otherwise high, so routine chains do not start a P1 clock
+    let critical = t.critical || t.kind == "connection" || (t.kind == "chain" && t.score >= s.threshold);
     let timeline: Vec<String> = sigs
         .iter()
         .map(|b| {
@@ -1452,7 +1472,11 @@ mod tests {
         let s = Settings::default();
         assert!(s.check().is_ok());
         let sql = chain_sql(&s.chains[0]);
-        assert!(sql.contains("windowFunnel(7200)") && sql.contains("tactic = 'initial-access', tactic = 'execution', tactic = 'command-and-control'") && sql.contains("steps = 3"));
+        assert!(sql.contains("windowFunnel(7200)") && sql.contains("tactic = 'initial-access', tactic = 'execution', tactic = 'command-and-control'") && sql.contains("steps = 3") && sql.contains("base >= 10 AND risk >= 5") && sql.contains("max(ts) >= (toUInt64(toUnixTimestamp(now())) - 7200) * 1000"));
+        let seen: HashSet<String> = ["a".to_string(), "b".to_string()].into();
+        assert!(already_reported(&["a".into(), "b".into()], &seen));
+        assert!(!already_reported(&["a".into(), "c".into()], &seen), "a new signal");
+        assert!(!already_reported(&[], &seen));
         let r = risk_sql(&s);
         assert!(r.contains(", 1, 3)") && r.contains("/ 14400000") && r.contains("score >= 100"));
         let bad = Settings { chains: vec![Chain { name: "x".into(), tactics: vec!["a'b".into(), "c".into()], ..Default::default() }], ..Default::default() };

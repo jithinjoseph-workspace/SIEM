@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::AppState;
 use crate::jwt::auth;
-use super::login::{default_permissions, validate_password_strength};
+use super::login::{default_permissions, is_safe_username, validate_password_strength};
 use super::forgot::send_email;
 use provigil_common::access::CLIENT_ROLES;
 
@@ -49,13 +49,18 @@ fn manageable(role: &str) -> bool {
 
 /// Signs a user out everywhere: their sign-ins carry the old role, pages and password.
 async fn end_sessions(state: &AppState, tenant: &str, username: &str) {
+    end_other_sessions(state, tenant, username, None).await
+}
+
+/// [`end_sessions`], except the one with the id `keep`.
+pub(super) async fn end_other_sessions(state: &AppState, tenant: &str, username: &str, keep: Option<&str>) {
     use redis::AsyncCommands;
     let key = format!("provigil:user_sessions:{tenant}:{username}");
     let sessions: Vec<String> = match state.valkey.clone().smembers(&key).await {
         Ok(s) => s,
         Err(e) => return tracing::error!("'{username}' was changed but not signed out: {e}"),
     };
-    for jti in sessions {
+    for jti in sessions.into_iter().filter(|j| Some(j.as_str()) != keep) {
         if let Err(e) = crate::jwt::revoke_session(state, &jti).await {
             tracing::error!("'{username}' was changed, one sign-in was not ended: {e}");
         }
@@ -163,6 +168,10 @@ pub async fn create(
         return (StatusCode::FORBIDDEN,
             Json(json!({ "status": "error", "message": "You cannot give this role" }))).into_response();
     }
+    if !is_safe_username(&username) {
+        return (StatusCode::BAD_REQUEST,
+            Json(json!({ "status": "error", "message": "A user name has letters, digits and . _ - @ only (128 at most)" }))).into_response();
+    }
 
     // Determine tenant_id: super_admin can set any, tenant_admin is restricted to own
     let tenant_id = if claims.role == "super_admin" {
@@ -201,7 +210,9 @@ pub async fn create(
     };
 
     match state.db.create_user(&username, &hash, &role, &tenant_id, &permissions, &gmail, &secret_code).await {
-        Ok(()) => {
+        Ok(false) => (StatusCode::CONFLICT,
+            Json(json!({ "status": "error", "message": "This user name is taken. Choose another one, for example the email address." }))).into_response(),
+        Ok(true) => {
             if role == "tenant_admin" && !gmail.is_empty() {
                 let db = state.db.clone();
                 let to_email = gmail.clone();

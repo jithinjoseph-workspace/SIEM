@@ -2222,6 +2222,24 @@ async fn intel_and_investigation_end_to_end() {
         );
         assert_eq!(h["summary"]["verdict"], "suspicious");
 
+        // a case's investigation counts the events without reading them: the same summary
+        let log = siem_core::RawEvent {
+            id: uuid::Uuid::new_v4(),
+            timestamp: chrono::Utc::now(),
+            agent_id: "077".into(),
+            source: siem_core::EventSource::Auth,
+            location: "/var/log/auth.log".into(),
+            message: "session opened for 198.51.100.66".into(),
+            metadata: [("tenant_id".to_string(), tenant.clone())].into(),
+        };
+        assert!(st.db.insert_events(&[log]).await.is_empty());
+        for q in ["WEB-77", "198.51.100.66"] {
+            let page = crate::investigate::run_focused(&st, &tenant, q, 1, None).await;
+            let case = crate::investigate::run_for_case(&st, &tenant, q, 1, None).await;
+            assert_eq!(page["summary"]["events"], 1, "{q}");
+            assert_eq!(case["summary"], page["summary"], "{q}");
+        }
+
         // another tenant's analyst sees nothing of it
         let other = AuthCtx {
             tenant_id: "default".into(),

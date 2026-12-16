@@ -214,6 +214,7 @@ CREATE TABLE IF NOT EXISTS ndr.tenants (
 ORDER BY id;
 
 ALTER TABLE ndr.users ADD COLUMN IF NOT EXISTS last_login DateTime DEFAULT now();
+ALTER TABLE ndr.users ADD CONSTRAINT IF NOT EXISTS username_ok CHECK match(username, '^[A-Za-z0-9_.@-]{1,128}$');
 ALTER TABLE ndr.tenants ADD COLUMN IF NOT EXISTS ai_enabled UInt8 DEFAULT 1;
 ALTER TABLE ndr.tenants ADD COLUMN IF NOT EXISTS updated_at DateTime DEFAULT now();
 

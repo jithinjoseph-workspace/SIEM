@@ -35,6 +35,8 @@ const DDL: [&str; 2] = [
 
 pub const RULE_SITE: u32 = 940300;
 pub const RULE_APP: u32 = 940301;
+/// A known bad website (a `bad_sites` rule): 10 when it was reached, 8 when it was blocked.
+pub const RULE_BAD_SITE: u32 = 940305;
 pub const RULE_APPLY_FAILED: u32 = 940303;
 pub const RULE_TAMPER: u32 = 940304;
 
@@ -331,11 +333,12 @@ pub async fn suggest(State(state): State<AppState>, Extension(ctx): Extension<Au
 struct Hit {
     agent_id: String,
     agent_name: String,
-    rule_level: u8,
+    blocked: u8,
     timestamp: u64,
     rule_id: String,
     target: String,
     user: String,
+    process: String,
 }
 
 #[derive(Deserialize)]
@@ -377,12 +380,17 @@ pub async fn activity(State(state): State<AppState>, Extension(ctx): Extension<A
         .db
         .tenant_client(&t)
         .query(
-            "SELECT agent_id, agent_name, rule_level, timestamp, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'rule_id') AS rule_id, \
-             JSONExtractString(alert_json, 'data', 'endpoint_policy', 'target') AS target, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'user') AS user \
-             FROM siem_alerts WHERE siem_alerts.rule_id IN (?, ?) AND timestamp >= ? ORDER BY timestamp DESC LIMIT 100000",
+            "SELECT agent_id, agent_name, if(siem_alerts.rule_id >= ?, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'mode') = 'enforce', rule_level >= 5) AS blocked, timestamp, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'rule_id') AS rule_id, \
+             JSONExtractString(alert_json, 'data', 'endpoint_policy', 'target') AS target, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'user') AS user, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'process') AS process \
+             FROM siem_alerts WHERE siem_alerts.rule_id IN (?, ?, ?, ?, ?, ?) AND timestamp >= ? ORDER BY timestamp DESC LIMIT 100000",
         )
+        .bind(RULE_BAD_SITE)
         .bind(RULE_SITE)
         .bind(RULE_APP)
+        .bind(RULE_BAD_SITE)
+        .bind(crate::new_sites::RULE_LOOKALIKE)
+        .bind(crate::new_sites::RULE_DOWNLOAD)
+        .bind(crate::new_sites::RULE_YOUNG)
         .bind(since)
         .fetch_all()
         .await
@@ -406,7 +414,7 @@ pub async fn activity(State(state): State<AppState>, Extension(ctx): Extension<A
         .iter()
         .map(|r| {
             let mine: Vec<&Hit> = hits.iter().filter(|h| h.rule_id == r.id).collect();
-            let (mut by_group, mut by_net, mut by_dev, mut by_user, mut by_target) = (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
+            let (mut by_group, mut by_net, mut by_dev, mut by_user, mut by_target, mut by_program) = (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new());
             for h in &mine {
                 for g in groups.get(&h.agent_id).cloned().unwrap_or_else(|| vec!["default".into()]) {
                     *by_group.entry(shown(&g)).or_insert(0u64) += 1;
@@ -417,14 +425,17 @@ pub async fn activity(State(state): State<AppState>, Extension(ctx): Extension<A
                     *by_user.entry(h.user.clone()).or_insert(0u64) += 1;
                 }
                 *by_target.entry(h.target.clone()).or_insert(0u64) += 1;
+                if !h.process.is_empty() {
+                    *by_program.entry(file(&h.process).to_lowercase()).or_insert(0u64) += 1;
+                }
             }
             let covered = groups.iter().filter(|(id, g)| r.applies(g, os.get(*id).map(String::as_str).unwrap_or(""))).count();
             json!({
                 "rule_id": r.id, "name": r.name, "kind": r.kind, "mode": r.mode, "enabled": r.enabled,
                 "attempts": mine.len(),
-                "blocked": mine.iter().filter(|h| h.rule_level >= 5).count(),
+                "blocked": mine.iter().filter(|h| h.blocked != 0).count(),
                 "devices": by_dev.len(), "people": by_user.len(), "covered_devices": covered,
-                "by_group": top(by_group, 20), "by_network": top(by_net, 20), "by_device": top(by_dev, 20), "by_user": top(by_user, 20), "by_target": top(by_target, 20),
+                "by_group": top(by_group, 20), "by_network": top(by_net, 20), "by_device": top(by_dev, 20), "by_user": top(by_user, 20), "by_target": top(by_target, 20), "by_program": top(by_program, 20),
             })
         })
         .collect();
@@ -432,7 +443,7 @@ pub async fn activity(State(state): State<AppState>, Extension(ctx): Extension<A
     let latest: Vec<Value> = hits
         .iter()
         .take(50)
-        .map(|h| json!({ "at": h.timestamp / 1000, "rule": names.get(h.rule_id.as_str()).copied().unwrap_or(h.rule_id.as_str()), "target": h.target, "device": h.agent_name, "user": h.user, "blocked": h.rule_level >= 5, "network": network_of(ips.get(&h.agent_id).map(String::as_str).unwrap_or("")) }))
+        .map(|h| json!({ "at": h.timestamp / 1000, "rule": names.get(h.rule_id.as_str()).copied().unwrap_or(h.rule_id.as_str()), "target": h.target, "device": h.agent_name, "user": h.user, "program": file(&h.process), "blocked": h.blocked != 0, "network": network_of(ips.get(&h.agent_id).map(String::as_str).unwrap_or("")) }))
         .collect();
     Json(json!({ "status": "ok", "days": days, "total": hits.len(), "devices_total": groups.len(), "rules": per_rule, "latest": latest })).into_response()
 }
@@ -499,30 +510,52 @@ pub fn check(events: &[(Value, String)], groups: &HashMap<String, Vec<String>>) 
             continue;
         }
         let log = v["full_log"].as_str().unwrap_or("");
+        // a site looked up on the PC: (name, person, program)
+        let mut seen: Option<(String, String, String)> = None;
         // the agent's own report on its rules
         if let Some(i) = log.find("provigil_policy:") {
             if let Ok(r) = serde_json::from_str::<Value>(log[i + 16..].trim()) {
-                if let Some(a) = report(v, tenant, &agent, &r, all.get(tenant)) {
+                if r["kind"] == "site_seen" {
+                    let s = |k: &str| r[k].as_str().unwrap_or_default().chars().take(500).collect::<String>();
+                    seen = Some((s("name"), s("user"), s("process")));
+                } else if let Some(a) = report(v, tenant, &agent, &r, all.get(tenant)) {
                     out.push((a, tenant.clone()));
                 }
             }
-            continue;
+            if seen.is_none() {
+                continue;
+            }
         }
-        let Some(rules) = all.get(tenant).filter(|r| !r.is_empty()) else { continue };
-        let ag = groups.get(&agent).unwrap_or(&none);
         let ed = |k: &str| st(v, &format!("/data/win/eventdata/{k}")).replace("\\\\", "\\");
         let id = st(v, "/data/win/system/eventID");
         let sysmon = st(v, "/data/win/system/providerName") == "Microsoft-Windows-Sysmon";
         let user = [ed("user"), ed("subjectUserName")].into_iter().find(|u| !u.is_empty()).unwrap_or_default();
+        if id == "22" && sysmon {
+            seen = Some((ed("queryName"), user.clone(), ed("image")));
+        }
+        // kept for every organisation, so a later rule already knows its usual sites
+        if let Some((name, ..)) = &seen {
+            crate::new_sites::saw(tenant, &agent, name);
+        }
+        let Some(rules) = all.get(tenant).filter(|r| !r.is_empty()) else { continue };
+        let ag = groups.get(&agent).unwrap_or(&none);
         let found = match id.as_str() {
             "22" if sysmon => {
                 let name = ed("queryName");
                 let image = ed("image");
-                rules.iter().filter(|r| r.kind == "site" && r.applies(ag, "windows")).find_map(|r| r.site_hit(&name).map(|t| (r, t.to_string()))).map(|(r, t)| {
+                let bad = rules.iter().any(|r| r.kind == "bad_sites").then(|| crate::intel::bad_site(&name)).flatten();
+                bad.and_then(|(t, feed)| {
+                    // the blocking rule first, as the agent does; the exceptions are the rule's targets
+                    let on = |r: &&Rule| r.kind == "bad_sites" && r.applies(ag, "windows") && r.site_hit(&name).is_none();
+                    let r = rules.iter().filter(on).find(|r| r.mode == "enforce").or_else(|| rules.iter().find(on))?;
+                    let blocked = r.mode == "enforce" && in_hosts(&name, &t);
+                    let (level, d) = bad_site_text(blocked, &name, &feed, &user, &image, &r.name);
+                    Some((r, t, RULE_BAD_SITE, level, d, name.clone(), image.clone(), blocked))
+                }).or_else(|| rules.iter().filter(|r| r.kind == "site" && r.applies(ag, "windows")).find_map(|r| r.site_hit(&name).map(|t| (r, t.to_string()))).map(|(r, t)| {
                     let enforce = r.mode == "enforce";
                     let what = if enforce { "Blocked site attempt" } else { "Site in policy visited" };
-                    (r, t, RULE_SITE, if enforce { 5 } else { 3 }, format!("{what}: {name}{} in {} ({})", by(&user), file(&image), r.name), name, image)
-                })
+                    (r, t, RULE_SITE, if enforce { 5 } else { 3 }, format!("{what}: {name}{} in {} ({})", by(&user), file(&image), r.name), name, image, enforce)
+                }))
             }
             "1" | "4688" => {
                 let image = [ed("image"), ed("newProcessName")].into_iter().find(|x| !x.is_empty()).unwrap_or_default();
@@ -535,22 +568,63 @@ pub fn check(events: &[(Value, String)], groups: &HashMap<String, Vec<String>>) 
                 rules.iter().filter(|r| r.kind == "app" && r.applies(ag, "windows")).find_map(|r| r.app_hit(&image, &sha).map(|t| (r, t.to_string()))).map(|(r, t)| {
                     let blocked = ours || r.mode == "enforce";
                     let what = if blocked { "Blocked application attempt" } else { "Application in policy started" };
-                    (r, t, RULE_APP, if blocked { 6 } else { 3 }, format!("{what}: {}{} ({})", file(&image), by(&user), r.name), cmd, image)
+                    (r, t, RULE_APP, if blocked { 6 } else { 3 }, format!("{what}: {}{} ({})", file(&image), by(&user), r.name), cmd, image, r.mode == "enforce")
                 })
             }
             _ => None,
         };
-        if let Some((r, target, rule, level, description, detail, image)) = found {
-            // one alert an hour per agent, rule, target and person
-            let key = format!("policy:{}:{target}:{user}", r.id);
+        if let Some((r, target, rule, level, description, detail, image, enforced)) = found {
+            let key = once_key(rule, &r.id, enforced, &target, &user, &image);
             if crate::file_reputation::reported_recently(tenant, &agent, &key) {
                 continue;
             }
-            let policy = json!({ "rule_id": r.id, "rule": r.name, "kind": r.kind, "mode": r.mode, "target": target, "user": user, "process": image });
+            let policy = json!({ "rule_id": r.id, "rule": r.name, "kind": r.kind, "mode": if enforced { "enforce" } else { "monitor" }, "target": target, "user": user, "process": image });
             out.push((alert(v, rule, level, description, detail, policy), tenant.clone()));
+        } else if let Some(r) = rules.iter().find(|r| r.kind == "new_sites" && r.applies(ag, "windows")) {
+            let policy = |target: &str, user: &str, process: &str| json!({ "rule_id": r.id, "rule": r.name, "kind": r.kind, "mode": "monitor", "target": target, "user": user, "process": process });
+            let (f, user, process, detail) = match seen {
+                Some((name, user, process)) => {
+                    if let Some(d) = r.domain_age.then(|| crate::new_sites::first_time(tenant, &name, &r.targets)).flatten() {
+                        if !crate::file_reputation::reported_recently(tenant, "", &format!("age:{d}")) {
+                            let text = format!("Newly registered website visited: {name}{}{} [{}]", by(&user), in_program(&process), r.name);
+                            let a = alert(v, crate::new_sites::RULE_YOUNG, 8, text, name.clone(), policy(&d, &user, &process));
+                            crate::new_sites::ask_age(tenant, d, a);
+                        }
+                    }
+                    (crate::new_sites::visit(tenant, &name, &r.targets), user, process, name)
+                }
+                None if id == "15" && sysmon => {
+                    let path = ed("targetFilename");
+                    (crate::new_sites::download(tenant, &agent, &path, &ed("contents"), &r.targets), user, ed("image"), path)
+                }
+                None => continue,
+            };
+            let Some(f) = f else { continue };
+            if crate::file_reputation::reported_recently(tenant, &agent, &once_key(f.rule, &r.id, false, &f.target, &user, &process)) {
+                continue;
+            }
+            out.push((alert(v, f.rule, f.level, format!("{}{}{} [{}]", f.text, by(&user), in_program(&process), r.name), detail, policy(&f.target, &user, &process)), tenant.clone()));
         }
     }
     out
+}
+
+/// Whether blocking a listed site stops this name: the hosts file has the site and its `www.` only.
+fn in_hosts(name: &str, listed: &str) -> bool {
+    let n = name.trim().trim_end_matches('.').to_ascii_lowercase();
+    n == listed || n.strip_prefix("www.") == Some(listed)
+}
+
+/// (level, description) of a known bad website's alert.
+fn bad_site_text(blocked: bool, name: &str, feed: &str, user: &str, process: &str, rule: &str) -> (u8, String) {
+    let what = if blocked { "Known bad website blocked" } else { "Known bad website visited" };
+    let listed = if feed.is_empty() { String::new() } else { format!(", listed by {feed}") };
+    let program = if process.is_empty() { String::new() } else { format!(" in {}", file(process)) };
+    (if blocked { 8 } else { 10 }, format!("{what}: {name}{}{program}{listed} ({rule})", by(user)))
+}
+
+fn in_program(process: &str) -> String {
+    if process.is_empty() { String::new() } else { format!(" in {}", file(process)) }
 }
 
 fn by(user: &str) -> String {
@@ -561,19 +635,36 @@ fn file(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
+/// One alert an hour per agent and this: rule, target and person, and for a site the program
+/// (a second browser is news); a block after a visit that was let through is news too. The same from Sysmon's event and from the agent's report.
+fn once_key(rule: u32, id: &str, blocked: bool, target: &str, user: &str, process: &str) -> String {
+    let program = if rule != RULE_APP { file(process).to_lowercase() } else { String::new() };
+    format!("policy:{id}:{blocked}:{target}:{user}:{program}")
+}
+
 /// An agent's report: `{"kind": "applied" | "apply_failed" | "tamper", "version", "error", "what"}`,
 /// or an attempt the agent saw itself (sites: in the name lookups; programs: the Linux agent):
-/// `{"kind": "site_attempt" | "app_attempt", "rule_id", "mode", "target", "user", "process", "stopped"}`.
+/// `{"kind": "site_attempt" | "bad_site_attempt" | "app_attempt", "rule_id", "mode", "target", "user", "process", "stopped"}`.
 fn report(v: &Value, tenant: &str, agent: &str, r: &Value, rules: Option<&Vec<Rule>>) -> Option<siem_core::Alert> {
     let s = |k: &str| r[k].as_str().unwrap_or_default().chars().take(500).collect::<String>();
-    let kind = s("kind");
-    if kind == "site_attempt" || kind == "app_attempt" {
+    let mut kind = s("kind");
+    // the Linux agent gets a bad sites rule as a site rule (`bad_sites_for_linux`) and reports it as one
+    if kind == "site_attempt" && rules.is_some_and(|rs| rs.iter().any(|x| x.id == s("rule_id") && x.kind == "bad_sites")) {
+        kind = "bad_site_attempt".into();
+    }
+    if ["site_attempt", "app_attempt", "bad_site_attempt"].contains(&kind.as_str()) {
         let name = rules.and_then(|rs| rs.iter().find(|x| x.id == s("rule_id"))).map(|x| x.name.clone()).unwrap_or_else(|| s("rule_id"));
         let blocked = s("mode") == "enforce";
         let (target, user) = (s("target"), s("user"));
-        let key = format!("policy:{}:{target}:{user}", s("rule_id"));
+        let key = once_key(match kind.as_str() { "site_attempt" => RULE_SITE, "bad_site_attempt" => RULE_BAD_SITE, _ => RULE_APP }, &s("rule_id"), blocked, &target, &user, &s("process"));
         if crate::file_reputation::reported_recently(tenant, agent, &key) {
             return None;
+        }
+        if kind == "bad_site_attempt" {
+            let feed = crate::intel::bad_site(&target).map(|(_, f)| f).unwrap_or_default();
+            let (level, d) = bad_site_text(blocked, &s("name"), &feed, &user, &s("process"), &name);
+            let policy = json!({ "rule_id": s("rule_id"), "rule": name, "kind": "bad_sites", "mode": s("mode"), "target": target, "user": user, "process": s("process") });
+            return Some(alert(v, RULE_BAD_SITE, level, d, s("process"), policy));
         }
         let (rule, level, what) = match (kind.as_str(), blocked) {
             ("site_attempt", true) => (RULE_SITE, 5, "Blocked site attempt"),
@@ -623,6 +714,23 @@ mod tests {
         assert_eq!(d[2], (RULE_APP, 6, "Blocked application attempt: chatgpt.exe by ACME\\ann (AI apps)"));
         assert_eq!(a.len(), 3);
         assert!(check(&events, &groups).is_empty(), "once an hour per agent, rule, target, person");
+        // another browser: its own alert, and one only for Sysmon's event and the agent's report
+        let chrome = vec![(ev("22", json!({ "queryName": "chatgpt.com", "image": "C:\\\\G\\\\chrome.exe", "user": "ACME\\\\jdoe" })), t.to_string())];
+        let a = check(&chrome, &groups);
+        assert_eq!(a[0].0.rule.description, "Blocked site attempt: chatgpt.com by ACME\\jdoe in chrome.exe (AI sites)");
+        assert!(check(&chrome, &groups).is_empty());
+        let said = json!({ "kind": "site_attempt", "rule_id": "s1", "mode": "enforce", "target": "chatgpt.com", "name": "chatgpt.com", "user": "ACME\\jdoe", "process": "C:\\G\\Chrome.exe" });
+        let mut e = ev("", json!({}));
+        e["full_log"] = json!(format!("provigil_policy: {said}"));
+        assert!(check(&[(e.clone(), t.to_string())], &groups).is_empty(), "the agent saw the same visit");
+        // the rule was alert only a moment ago: its visit does not hide the block
+        let chat = |mode: &str| {
+            let said = json!({ "kind": "site_attempt", "rule_id": "s1", "mode": mode, "target": "chatgpt.com", "name": "chatgpt.com", "user": "ACME\\bob", "process": "C:\\B\\brave.exe" });
+            let mut e = e.clone();
+            e["full_log"] = json!(format!("provigil_policy: {said}"));
+            check(&[(e, t.to_string())], &groups).len()
+        };
+        assert_eq!([chat("monitor"), chat("enforce"), chat("enforce")], [1, 1, 0]);
         // outside the app rule's groups
         let other = HashMap::from([("007".to_string(), vec!["test_ep_tenant.lab".to_string()])]);
         let e = vec![(ev("1", json!({ "image": "C:\\\\x\\\\chatgpt.exe", "user": "bob" })), t.to_string())];
@@ -652,6 +760,53 @@ mod tests {
         e["full_log"] = json!("provigil_policy: {\"kind\":\"app_attempt\",\"rule_id\":\"x\",\"mode\":\"monitor\",\"target\":\"discord\",\"user\":\"bob\",\"process\":\"/usr/bin/discord\"}");
         let a = check(&[(e, "t2".into())], &HashMap::new());
         assert_eq!((a[0].0.rule.id, a[0].0.rule.level), (RULE_APP, 3));
+    }
+
+    #[test]
+    fn known_bad_sites() {
+        let t = "test_bad_tenant";
+        let rule = Rule { id: "b1".into(), name: "Bad sites".into(), kind: "bad_sites".into(), mode: "enforce".into(), targets: vec!["partner.com".into()], enabled: true, ..Default::default() };
+        RULES.write().unwrap().insert(t.into(), vec![rule]);
+        crate::intel::set_for_test(&[("urlhaus", "evil.example"), ("urlhaus", "ok.partner.com")]);
+        let visit = |name: &str| vec![(ev("22", json!({ "queryName": name, "image": "C:\\\\F\\\\firefox.exe", "user": "ACME\\\\ann" })), t.to_string())];
+        let one = |e: &[(Value, String)]| check(e, &HashMap::new()).into_iter().next().map(|(a, _)| (a.rule.id, a.rule.level, a.rule.description, a.data["endpoint_policy"]["mode"].as_str().unwrap().to_string()));
+        // a sub-domain is not in the hosts file: reached
+        assert_eq!(one(&visit("dl.evil.example")), Some((RULE_BAD_SITE, 10, "Known bad website visited: dl.evil.example by ACME\\ann in firefox.exe, listed by urlhaus (Bad sites)".into(), "monitor".into())));
+        assert_eq!(one(&visit("ok.partner.com")), None, "an exception");
+        assert_eq!(one(&visit("good.example")), None);
+        // the agent's own report (no Sysmon), another browser
+        let said = json!({ "kind": "bad_site_attempt", "rule_id": "b1", "mode": "enforce", "target": "evil.example", "name": "evil.example", "user": "ACME\\ann", "process": "C:\\C\\chrome.exe" });
+        let mut e = ev("", json!({}));
+        e["full_log"] = json!(format!("provigil_policy: {said}"));
+        let e = [(e, t.to_string())];
+        assert_eq!(one(&e), Some((RULE_BAD_SITE, 8, "Known bad website blocked: evil.example by ACME\\ann in chrome.exe, listed by urlhaus (Bad sites)".into(), "enforce".into())));
+        assert_eq!(one(&e), None, "once an hour");
+        // the Linux agent, which has it as a site rule
+        let said = json!({ "kind": "site_attempt", "rule_id": "b1", "mode": "enforce", "target": "evil.example", "name": "www.evil.example", "user": "bob" });
+        let mut e = ev("", json!({}));
+        e["full_log"] = json!(format!("provigil_policy: {said}"));
+        assert_eq!(one(&[(e, t.to_string())]), Some((RULE_BAD_SITE, 8, "Known bad website blocked: www.evil.example by bob, listed by urlhaus (Bad sites)".into(), "enforce".into())));
+    }
+
+    #[test]
+    fn suspicious_new_sites() {
+        let t = "test_new_sites_rule";
+        let rule = Rule { id: "n1".into(), name: "New sites".into(), kind: "new_sites".into(), mode: "monitor".into(), targets: vec!["promatas.com".into()], enabled: true, ..Default::default() };
+        RULES.write().unwrap().insert(t.into(), vec![rule]);
+        let one = |e: Value| check(&[(e, t.to_string())], &HashMap::new()).into_iter().next().map(|(a, _)| (a.rule.id, a.rule.level, a.rule.description));
+        let visit = |n: &str| ev("22", json!({ "queryName": n, "image": "C:\\\\F\\\\firefox.exe", "user": "ACME\\\\ann" }));
+        assert_eq!(one(visit("www.example.org")), None, "new, but nothing suspicious");
+        let want = (crate::new_sites::RULE_LOOKALIKE, 10, "Website imitating promatas visited: www.pr0matas.com (changed letters) by ACME\\ann in firefox.exe [New sites]".to_string());
+        assert_eq!(one(visit("www.pr0matas.com")), Some(want));
+        // the agent's report, without Sysmon; it is not the agent's state
+        let said = json!({ "kind": "site_seen", "name": "paypa1.com", "user": "ACME\\ann", "process": "C:\\B\\brave.exe" });
+        let mut e = ev("", json!({}));
+        e["full_log"] = json!(format!("provigil_policy: {said}"));
+        assert_eq!(one(e).unwrap().2, "Website imitating paypal visited: paypa1.com (changed letters) by ACME\\ann in brave.exe [New sites]");
+        assert!(!STATES.read().unwrap().contains_key(t));
+        // a download, as Sysmon writes it
+        let d = ev("15", json!({ "targetFilename": "C:\\\\Users\\\\ann\\\\Downloads\\\\inv.zip:Zone.Identifier", "contents": "[ZoneTransfer]  ZoneId=3  HostUrl=https://paypa1.com/inv.zip", "image": "C:\\\\C\\\\chrome.exe", "user": "ACME\\\\ann" }));
+        assert_eq!(one(d), Some((crate::new_sites::RULE_DOWNLOAD, 12, "inv.zip downloaded from a website imitating paypal: paypa1.com by ACME\\ann in chrome.exe [New sites]".into())));
     }
 
     #[test]

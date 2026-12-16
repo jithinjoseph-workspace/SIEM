@@ -19,6 +19,7 @@ use crate::tenancy::AuthCtx;
 use crate::AppState;
 
 const MAX_ALERTS: u64 = 500;
+const MAX_EVENTS: u64 = 100;
 
 #[derive(Deserialize)]
 pub struct InvestigateQuery {
@@ -174,6 +175,16 @@ pub async fn run(state: &AppState, tenant: &str, q: &str, days: u32) -> Value {
 
 /// [`run`], or with `focus`: that rule's alerts in its window and the events around it.
 pub async fn run_focused(state: &AppState, tenant: &str, q: &str, days: u32, focus: Option<Focus>) -> Value {
+    evidence(state, tenant, q, days, focus, true).await
+}
+
+/// [`run_focused`] for a case's investigation, which keeps only the number of events: they are
+/// counted, not read.
+pub(crate) async fn run_for_case(state: &AppState, tenant: &str, q: &str, days: u32, focus: Option<Focus>) -> Value {
+    evidence(state, tenant, q, days, focus, false).await
+}
+
+async fn evidence(state: &AppState, tenant: &str, q: &str, days: u32, focus: Option<Focus>, list_events: bool) -> Value {
     let q: String = q.trim().chars().take(256).collect();
     if q.len() < 2 {
         return fail("Enter an IP address, host, user, file hash or domain");
@@ -232,13 +243,21 @@ pub async fn run_focused(state: &AppState, tenant: &str, q: &str, days: u32, foc
     } else {
         alerts.len() as u64
     };
-    let events = match &kind {
-        Kind::Host(id, _) => tc.query("SELECT id, timestamp, agent_id, location, message FROM siem_events WHERE timestamp >= ? AND timestamp <= ? AND agent_id = ? ORDER BY timestamp DESC LIMIT 100").bind(since).bind(until).bind(id),
-        _ => tc.query("SELECT id, timestamp, agent_id, location, message FROM siem_events WHERE timestamp >= ? AND timestamp <= ? AND positionCaseInsensitive(message, ?) > 0 ORDER BY timestamp DESC LIMIT 100").bind(since).bind(until).bind(&q),
-    }
-    .fetch_all::<EventRow>()
-    .await
-    .unwrap_or_default();
+    let (event_filter, needle) = match &kind {
+        Kind::Host(id, _) => ("agent_id = ?", id),
+        _ => ("positionCaseInsensitive(message, ?) > 0", &q),
+    };
+    let events_where = format!("FROM siem_events WHERE timestamp >= ? AND timestamp <= ? AND {event_filter}");
+    let events: Vec<EventRow> = if list_events {
+        tc.query(&format!("SELECT id, timestamp, agent_id, location, message {events_where} ORDER BY timestamp DESC LIMIT {MAX_EVENTS}")).bind(since).bind(until).bind(needle).fetch_all().await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let event_count: u64 = if list_events {
+        events.len() as u64
+    } else {
+        tc.query(&format!("SELECT count() FROM (SELECT 1 {events_where} LIMIT {MAX_EVENTS})")).bind(since).bind(until).bind(needle).fetch_one().await.unwrap_or(0)
+    };
 
     // ── threat intel: the value itself, and the remote IPs a host / user dealt with ──
     let mut intel: Vec<Value> = Vec::new();
@@ -373,7 +392,7 @@ pub async fn run_focused(state: &AppState, tenant: &str, q: &str, days: u32, foc
         "malicious"
     } else if max_level >= 12 || !intel.is_empty() {
         "suspicious"
-    } else if alerts.is_empty() && events.is_empty() {
+    } else if alerts.is_empty() && event_count == 0 {
         "no activity"
     } else {
         "activity"
@@ -401,7 +420,7 @@ pub async fn run_focused(state: &AppState, tenant: &str, q: &str, days: u32, foc
             "alerts": total,
             "alerts_listed": alerts.len(),
             "alerts_capped": total > alerts.len() as u64,
-            "events": events.len(),
+            "events": event_count,
             "first_seen": alerts.last().map(|a| a.timestamp / 1000),
             "last_seen": alerts.first().map(|a| a.timestamp / 1000),
             "max_level": max_level,

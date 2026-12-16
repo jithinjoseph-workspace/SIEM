@@ -93,7 +93,12 @@ pub async fn handle(
     };
 
     match state.db.set_password_hash(&user.id, &new_hash).await {
-        Ok(()) => Json(json!({ "status": "ok", "message": "Password updated successfully" })).into_response(),
+        Ok(()) => {
+            // whoever knew the old password is signed out; the browser that changed it stays
+            let own = auth(&headers, &state).await.ok().map(|c| c.jti);
+            super::users::end_other_sessions(&state, &user.tenant_id, &user.username, own.as_deref()).await;
+            Json(json!({ "status": "ok", "message": "Password updated successfully" })).into_response()
+        }
         Err(e) => {
             tracing::error!("Failed to update password: {}", e);
             Json(json!({ "status": "error", "message": "Failed to update password" })).into_response()

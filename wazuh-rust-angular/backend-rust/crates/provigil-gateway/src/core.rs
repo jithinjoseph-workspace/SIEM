@@ -466,6 +466,15 @@ fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> V
     // address, dropping a name the gateway does not know, such as an alias or a load balancer)
     v["config"]["manager_fallbacks"] = json!(own_urls(&fallback_hosts(&gw.s.public_hosts, reachable_hosts), gw.s.tls_port));
     v["version"] = Value::String(agent_config::version_of(&v["config"]));
+    // after the version: a new list is not a change of the group's settings
+    if os_type.eq_ignore_ascii_case("linux") {
+        if let Some(rules) = v["config"]["endpoint_policies"].as_array_mut().filter(|r| r.iter().any(|r| r["kind"] == "bad_sites")) {
+            match std::fs::read_to_string(gw.s.home.join("etc/shared/default").join(published::BAD_SITES_FILE)) {
+                Ok(list) => provigil_agent_server::endpoint_policy::bad_sites_for_linux(rules, &list),
+                Err(e) => tracing::warn!("known bad websites for Linux agents not read: {e}"),
+            }
+        }
+    }
     v
 }
 
@@ -493,6 +502,10 @@ pub async fn yara(gw: &Gw) -> Result<Vec<u8>, Refuse> {
 
 /// The published file for a download by name; the agent program's version checked when `asked`.
 pub async fn package_file(gw: &Gw, name: &str, asked: &str) -> Result<PathBuf, Refuse> {
+    if name == published::BAD_SITES_FILE {
+        let list = gw.s.home.join("etc/shared/default").join(name);
+        return if list.is_file() { Ok(list) } else { Err(Refuse(404, "no_list")) };
+    }
     let dist = gw.s.dist.clone();
     let path = published::windows_agent_file(&dist, name).ok_or(Refuse(404, "not_published"))?;
     if name == published::AGENT_EXE && !asked.is_empty() {

@@ -932,6 +932,26 @@ impl AgentTransport {
         r.map_err(|e| e.to_string())
     }
 
+    /// The known bad websites, one name per line (`endpoint_policy::BAD_SITES_FILE`).
+    pub async fn fetch_bad_sites(&self) -> Result<Vec<u8>, String> {
+        const MAX: usize = 16 * 1024 * 1024;
+        let (m, link, grpc) = self.link(false);
+        let (d, r) = match link.download("/downloads/windows/provigil-bad-sites.txt", "").await {
+            Ok(d) => (Some(d), Ok(())),
+            Err(e) => (None, Err(e)),
+        };
+        self.done(m, grpc, &r).await;
+        r.map_err(|e| e.to_string())?;
+        let (mut d, mut out) = (d.ok_or("no answer")?, Vec::new());
+        while let Some(c) = d.chunk().await? {
+            out.extend(c);
+            if out.len() > MAX {
+                return Err("larger than 16 MB".into());
+            }
+        }
+        Ok(out)
+    }
+
     /// Flushes buffered telemetry events to the manager (paced by the buffer).
     pub async fn flush_events(&self) -> Result<usize, String> {
         if self.buffer.is_empty() {

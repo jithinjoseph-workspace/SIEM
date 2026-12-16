@@ -1,13 +1,17 @@
 //! Endpoint control policies on the PC (specs/compliance-and-endpoint-policy.md part B): the
 //! tenant's site and application rules arrive with the group settings (`endpoint_policies`, built
-//! by the manager from its rules) and are applied here; attempts are alerted by the manager from
-//! the DNS and process events the agent already sends.
+//! by the manager from its rules) and are applied here; program attempts are alerted by the manager
+//! from the process events the agent already sends.
+//!
+//! Sites, both modes: every program has to use Windows' own name lookup, and its log is read for
+//! names in the rules (`site_attempt` reports), whatever the browser, with or without Sysmon.
+//! Private DNS is closed for all programs (the well-known servers' names in the hosts file, their
+//! addresses in a firewall rule) and turned off by policy in the browsers that have one.
 //!
 //! Enforce mode:
 //! - sites: the agent's own section of the hosts file (each domain and `www.`), so the name
-//!   still gets looked up (and the attempt seen) but leads nowhere; the browsers' private DNS
-//!   and built-in resolvers turned off by policy so they use the hosts file; `strict` rules also
-//!   go in the browsers' own block lists (every sub-domain and path);
+//!   still gets looked up (and the attempt seen) but leads nowhere; `strict` rules also go in the
+//!   browsers' own block lists (every sub-domain and path);
 //! - applications by name: Windows starts this program instead (`--blocked <rule>`), which shows
 //!   the tenant's message and exits; by name or SHA-256 when renamed: stopped within 2 seconds;
 //! - safe search: forced in Edge and Chrome (Google, Bing, YouTube restricted).
@@ -33,9 +37,32 @@ const END: &str = "# END ProVigil endpoint policy";
 const IFEO: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
 const EDGE: &str = r"HKLM\SOFTWARE\Policies\Microsoft\Edge";
 const CHROME: &str = r"HKLM\SOFTWARE\Policies\Google\Chrome";
+/// The browsers that read Chrome's policies, each under its own key.
+const CHROMIUM: [&str; 5] = [EDGE, CHROME, r"HKLM\SOFTWARE\Policies\BraveSoftware\Brave", r"HKLM\SOFTWARE\Policies\Vivaldi", r"HKLM\SOFTWARE\Policies\Chromium"];
 const FIREFOX: &str = r"HKLM\SOFTWARE\Policies\Mozilla\Firefox";
 /// First number of the agent's entries in the browsers' block lists (theirs stay below).
 const LIST_BASE: usize = 9001;
+
+/// Private DNS (DNS over HTTPS / TLS) servers browsers offer, by name and by address: with these
+/// closed, a browser goes back to Windows' name lookup.
+/// shortcut: the well-known ones only; a server someone runs themselves is not covered, until
+/// the filtering DNS option exists.
+const PRIVATE_DNS_NAMES: &[&str] = &[
+    "dns.google", "cloudflare-dns.com", "chrome.cloudflare-dns.com", "mozilla.cloudflare-dns.com", "security.cloudflare-dns.com",
+    "family.cloudflare-dns.com", "one.one.one.one", "dns.quad9.net", "dns9.quad9.net", "dns10.quad9.net", "dns11.quad9.net", "doh.opendns.com",
+    "doh.familyshield.opendns.com", "dns.nextdns.io", "chromium.dns.nextdns.io", "firefox.dns.nextdns.io", "dns.adguard-dns.com", "dns.adguard.com",
+    "doh.cleanbrowsing.org", "freedns.controld.com", "dns.controld.com", "dns.mullvad.net", "doh.dns.sb",
+];
+const PRIVATE_DNS_ADDRESSES: &[&str] = &[
+    "1.1.1.1", "1.0.0.1", "1.1.1.2", "1.0.0.2", "1.1.1.3", "1.0.0.3", "8.8.8.8", "8.8.4.4", "9.9.9.9", "9.9.9.10", "9.9.9.11", "149.112.112.112",
+    "149.112.112.10", "149.112.112.11", "208.67.222.222", "208.67.220.220", "94.140.14.14", "94.140.15.15", "104.16.248.249", "104.16.249.249",
+    "162.159.61.3", "172.64.41.3", "2606:4700:4700::1111", "2606:4700:4700::1001", "2001:4860:4860::8888", "2001:4860:4860::8844", "2620:fe::fe", "2620:fe::9",
+];
+#[cfg(windows)]
+const FIREWALL_RULE: &str = "ProVigil private DNS";
+/// Windows' log of finished name lookups (off by default).
+#[cfg(windows)]
+const DNS_LOG: &str = "Microsoft-Windows-DNS-Client/Operational";
 
 /// The same list as the manager's (`provigil_agent_server::endpoint_policy::PROTECTED_APPS`),
 /// checked again here: a rule never stops these.
@@ -80,6 +107,8 @@ pub struct Desired {
     pub kill_names: BTreeMap<String, String>,
     /// enforced SHA-256 (lower-case hex) -> rule id
     pub kill_hashes: BTreeMap<String, String>,
+    /// sites in either mode: (domain, rule id, mode), in the rules' order
+    pub sites: Vec<(String, String, String)>,
     /// rule id -> the message shown when blocked
     pub messages: BTreeMap<String, String>,
     /// of the rules, for the reports
@@ -107,19 +136,22 @@ pub fn manager_hosts(urls: &[String]) -> Vec<String> {
 pub fn desired(rules: &[Value], blocker: &str, never: &[String]) -> Desired {
     let mut d = Desired { version: hex(&Sha256::digest(Value::Array(rules.to_vec()).to_string().as_bytes())[..8]), ..Default::default() };
     let (mut hosts, mut strict) = (BTreeSet::new(), BTreeSet::new());
-    let (mut any_site, mut safe_search) = (false, false);
+    let mut safe_search = false;
     let mut ifeo: BTreeMap<String, String> = BTreeMap::new();
     for r in rules {
         let (id, kind, enforce) = (r["id"].as_str().unwrap_or_default(), r["kind"].as_str().unwrap_or_default(), r["mode"] == "enforce");
         let targets = r["targets"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|t| t.trim().to_ascii_lowercase());
         match kind {
-            "site" if enforce => {
+            "site" => {
                 for t in targets {
                     // the manager's own address can never be blocked, whatever the rule says
                     if never.iter().any(|h| *h == t || h.ends_with(&format!(".{t}"))) || !t.contains('.') {
                         continue;
                     }
-                    any_site = true;
+                    d.sites.push((t.clone(), id.to_string(), r["mode"].as_str().unwrap_or_default().to_string()));
+                    if !enforce {
+                        continue;
+                    }
                     hosts.insert(t.clone());
                     hosts.insert(format!("www.{t}"));
                     if r["strict"] == true {
@@ -142,9 +174,9 @@ pub fn desired(rules: &[Value], blocker: &str, never: &[String]) -> Desired {
             _ => {}
         }
     }
-    d.hosts = hosts.into_iter().collect();
-    if any_site {
-        for b in [EDGE, CHROME] {
+    if !d.sites.is_empty() {
+        hosts.extend(PRIVATE_DNS_NAMES.iter().filter(|n| !never.iter().any(|h| h == *n)).map(|n| n.to_string()));
+        for b in CHROMIUM {
             d.values.push(rv(b, "DnsOverHttpsMode", Data::Sz("off".into())));
             d.values.push(rv(b, "BuiltInDnsClientEnabled", Data::Dword(0)));
         }
@@ -153,12 +185,14 @@ pub fn desired(rules: &[Value], blocker: &str, never: &[String]) -> Desired {
     }
     for (i, t) in strict.iter().enumerate() {
         let n = (LIST_BASE + i).to_string();
-        d.values.push(rv(&format!(r"{EDGE}\URLBlocklist"), &n, Data::Sz(t.clone())));
-        d.values.push(rv(&format!(r"{CHROME}\URLBlocklist"), &n, Data::Sz(t.clone())));
+        for b in CHROMIUM {
+            d.values.push(rv(&format!(r"{b}\URLBlocklist"), &n, Data::Sz(t.clone())));
+        }
         d.values.push(rv(&format!(r"{FIREFOX}\WebsiteFilter\Block"), &n, Data::Sz(format!("*://*.{t}/*"))));
     }
+    d.hosts = hosts.into_iter().collect();
     if safe_search {
-        for b in [EDGE, CHROME] {
+        for b in CHROMIUM {
             d.values.push(rv(b, "ForceGoogleSafeSearch", Data::Dword(1)));
             d.values.push(rv(b, "ForceYouTubeRestrict", Data::Dword(1)));
         }
@@ -168,6 +202,22 @@ pub fn desired(rules: &[Value], blocker: &str, never: &[String]) -> Desired {
         d.values.push(rv(&format!(r"{IFEO}\{name}"), "Debugger", Data::Sz(format!("{blocker} {id}"))));
     }
     d
+}
+
+/// The site rule a looked-up name falls under: the first blocking one, else the first.
+pub fn site_hit<'a>(d: &'a Desired, name: &str) -> Option<&'a (String, String, String)> {
+    let n = name.trim().trim_end_matches('.').to_ascii_lowercase();
+    let hit = |s: &&(String, String, String)| n == s.0 || n.strip_suffix(s.0.as_str()).is_some_and(|p| p.ends_with('.'));
+    d.sites.iter().filter(hit).find(|s| s.2 == "enforce").or_else(|| d.sites.iter().find(hit))
+}
+
+/// The private DNS addresses to close, comma separated, without those Windows itself is set to
+/// use (closing them would stop every name lookup): `windows_doh` = `reg query /s` of its
+/// per-network settings, which has one key per server in use.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn private_dns_to_close(windows_doh: &str) -> String {
+    let used: Vec<std::net::IpAddr> = windows_doh.lines().filter_map(|l| l.trim().rsplit('\\').next()?.parse().ok()).collect();
+    PRIVATE_DNS_ADDRESSES.iter().filter(|a| !a.parse().is_ok_and(|a| used.contains(&a))).copied().collect::<Vec<_>>().join(",")
 }
 
 fn hex(b: &[u8]) -> String {
@@ -225,9 +275,20 @@ pub struct State {
     /// the hosts section as last written ("" when none)
     #[serde(default)]
     pub hosts: String,
+    /// the private DNS addresses closed in the firewall ("" when none)
+    #[serde(default)]
+    pub private_dns: String,
+    /// the agent turned Windows' name lookup log on
+    #[serde(default)]
+    pub dns_log: bool,
 }
 
 impl State {
+    /// Nothing of the agent's is left on the PC.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn empty(&self) -> bool {
+        self.owned.is_empty() && self.hosts.is_empty() && self.private_dns.is_empty() && !self.dns_log
+    }
     pub fn load(p: &Path) -> State {
         std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
@@ -247,6 +308,15 @@ pub trait Pc {
     fn restore(&mut self, key: &str, name: &str, before: Option<&str>, dword: bool) -> Result<(), String>;
     fn hosts(&self) -> Result<String, String>;
     fn write_hosts(&mut self, text: &str) -> Result<(), String>;
+    /// The private DNS addresses that can be closed here, comma separated.
+    fn private_dns(&self) -> String;
+    /// The firewall rule that closes them is there.
+    fn private_dns_closed(&self) -> bool;
+    /// Closes these addresses to every program ("": opens them again).
+    fn close_private_dns(&mut self, addresses: &str) -> Result<(), String>;
+    /// Windows' name lookup log is on.
+    fn dns_log(&self) -> bool;
+    fn set_dns_log(&mut self, on: bool) -> Result<(), String>;
     /// Policy values changed: tell the programs that read them (browsers reload their policies
     /// only when Windows announces a change).
     fn policies_changed(&mut self) {}
@@ -257,6 +327,8 @@ pub trait Pc {
 pub struct Outcome {
     pub tampered: Vec<String>,
     pub error: Option<String>,
+    /// a supporting step that did not work; the rules themselves are applied
+    pub note: String,
 }
 
 /// Brings the PC to `d`: sets what is missing, puts back what is no longer wanted, notes what was
@@ -324,6 +396,27 @@ pub fn apply(pc: &mut dyn Pc, d: &Desired, st: &mut State) -> Outcome {
             }
         }
         Err(e) => fail(format!("hosts file: {e}"), &mut out),
+    }
+    let watch = !d.sites.is_empty();
+    let want = if watch { pc.private_dns() } else { String::new() };
+    let removed = !st.private_dns.is_empty() && !pc.private_dns_closed();
+    if removed && watch {
+        out.tampered.push("the private DNS firewall rule was removed".into());
+    }
+    if removed || want != st.private_dns {
+        match pc.close_private_dns(&want) {
+            Ok(()) => st.private_dns = want,
+            Err(e) => out.note = format!("private DNS not closed in the Windows firewall: {e}"),
+        }
+    }
+    let on = pc.dns_log();
+    if watch != on && (watch || st.dns_log) {
+        match pc.set_dns_log(watch) {
+            Ok(()) => st.dns_log = watch,
+            Err(e) => out.note = format!("Windows name lookup log: {e}"),
+        }
+    } else if !watch {
+        st.dns_log = false;
     }
     out
 }
@@ -400,6 +493,10 @@ pub async fn run(rules: Vec<Value>, never: Vec<String>, buffer: std::sync::Arc<c
     if let Err(e) = std::fs::create_dir_all("data").and_then(|_| std::fs::write(MESSAGES_FILE, serde_json::to_vec_pretty(&d.messages).unwrap_or_default())) {
         tracing::warn!(error = %e, "Endpoint policy messages not saved");
     }
+    let watcher = (!d.sites.is_empty()).then(|| {
+        let (d, buffer, agent) = (d.clone(), buffer.clone(), json!({ "id": &agent_id, "name": &agent_name }));
+        tokio::task::spawn_blocking(move || lookups::watch(&d, &buffer, &agent))
+    });
     let stopping = !d.kill_names.is_empty() || !d.kill_hashes.is_empty();
     let mut sys = sysinfo::System::new();
     let mut hashes: HashMap<PathBuf, (u64, Option<SystemTime>, Option<String>)> = HashMap::new();
@@ -411,7 +508,7 @@ pub async fn run(rules: Vec<Value>, never: Vec<String>, buffer: std::sync::Arc<c
                 let mut st = State::load(&sp);
                 let o = apply(&mut Windows::new(), &dd, &mut st);
                 let saved = st.save(&sp);
-                (o, saved, st.owned.is_empty() && st.hosts.is_empty())
+                (o, saved, st.empty())
             })
             .await;
             if let Ok((o, saved, empty)) = out {
@@ -428,7 +525,10 @@ pub async fn run(rules: Vec<Value>, never: Vec<String>, buffer: std::sync::Arc<c
                         if tick == 0 {
                             tracing::info!(rules = rules.len(), version = %d.version, "Endpoint policy applied");
                         }
-                        send(report("applied", &d.version, ""));
+                        if !o.note.is_empty() {
+                            tracing::warn!(what = %o.note, "Endpoint policy applied, with a step missing");
+                        }
+                        send(report("applied", &d.version, &o.note));
                     }
                 }
                 // every rule gone and everything put back: done
@@ -463,6 +563,145 @@ pub async fn run(rules: Vec<Value>, never: Vec<String>, buffer: std::sync::Arc<c
         tokio::time::sleep(Duration::from_secs(2)).await;
         tick = tick.wrapping_add(1);
     }
+    if let Some(w) = watcher {
+        let _ = w.await;
+    }
+}
+
+/// The site attempts, from Windows' log of finished name lookups: written by Windows in every
+/// program that looks a name up, so no browser has to be known.
+#[cfg(windows)]
+mod lookups {
+    use super::*;
+    use crate::wevt::win::{last_error, render, wide, Evt, Signal};
+    use std::ptr::null;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_TIMEOUT, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::EventLog::{EvtNext, EvtRenderEventXml, EvtSubscribe, EvtSubscribeToFutureEvents, EVT_HANDLE};
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, OpenProcess, QueryFullProcessImageNameW, ResetEvent, WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    /// The same person on the same site is reported again after this long (as the manager alerts).
+    const AGAIN: Duration = Duration::from_secs(3600);
+    type Seen = HashMap<(String, String), Instant>;
+
+    /// Until the collection loops stop; the log may be off at first (`apply` turns it on).
+    pub fn watch(d: &Desired, buffer: &crate::buffer::EventBuffer, agent: &Value) {
+        let mut seen = Seen::new();
+        let mut warned = false;
+        while crate::collecting() {
+            if let Err(e) = read(d, buffer, agent, &mut seen) {
+                if !warned {
+                    tracing::warn!(error = e, "Windows name lookup log not readable; trying again");
+                    warned = true;
+                }
+            }
+            for _ in 0..10 {
+                if crate::collecting() {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        }
+    }
+
+    fn read(d: &Desired, buffer: &crate::buffer::EventBuffer, agent: &Value, seen: &mut Seen) -> Result<(), u32> {
+        let signal = Signal(unsafe { CreateEventW(null(), 1, 1, null()) });
+        if signal.0.is_null() {
+            return Err(last_error());
+        }
+        let sub = Evt(unsafe {
+            EvtSubscribe(0, signal.0, wide(DNS_LOG).as_ptr(), wide("*[System[(EventID=3008)]]").as_ptr(), 0, null(), None, EvtSubscribeToFutureEvents)
+        });
+        if sub.0 == 0 {
+            return Err(last_error());
+        }
+        let mut batch = [0 as EVT_HANDLE; 64];
+        while crate::collecting() {
+            if unsafe { WaitForSingleObject(signal.0, 1000) } != WAIT_OBJECT_0 {
+                continue;
+            }
+            unsafe { ResetEvent(signal.0) };
+            while crate::collecting() {
+                let mut n = 0u32;
+                if unsafe { EvtNext(sub.0, batch.len() as u32, batch.as_mut_ptr(), 0, 0, &mut n) } == 0 {
+                    match last_error() {
+                        ERROR_NO_MORE_ITEMS | ERROR_TIMEOUT if n > 0 => {}
+                        ERROR_NO_MORE_ITEMS | ERROR_TIMEOUT => break,
+                        e => return Err(e),
+                    }
+                }
+                let events: Vec<Evt> = batch[..n as usize].iter().map(|&h| Evt(h)).collect();
+                for xml in events.iter().filter_map(|e| render(e.0, EvtRenderEventXml)) {
+                    let Some((name, sid, pid)) = lookup(&xml) else { continue };
+                    let Some((target, rule, mode)) = site_hit(d, &name) else { continue };
+                    let key = (sid.clone(), format!("{rule} {target}"));
+                    if seen.get(&key).is_some_and(|t| t.elapsed() < AGAIN) {
+                        continue;
+                    }
+                    seen.retain(|_, t| t.elapsed() < AGAIN);
+                    seen.insert(key, Instant::now());
+                    let process = image(pid).unwrap_or_default();
+                    let user = crate::syscollector::win::account(&sid).unwrap_or(sid);
+                    let what = json!({ "kind": "site_attempt", "rule_id": rule, "mode": mode, "target": target, "name": name, "user": user, "process": process });
+                    buffer.push(json!({
+                        "event_type": "ar_log",
+                        "timestamp": chrono::Utc::now().to_rfc3339(),
+                        "agent": agent,
+                        "location": "provigil-policy",
+                        "log": format!("provigil_policy: {what}"),
+                    }));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The program of a process ("" when it has ended).
+    pub fn image(pid: u32) -> Option<String> {
+        let h = Signal(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) });
+        if h.0.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = unsafe { QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
+        (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// (name looked up, the person's SID, process id) of a lookup event's XML. None: a Windows
+/// service's lookup (no person behind it), or not such an event.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lookup(xml: &str) -> Option<(String, String, u32)> {
+    let attr = |k: &str| {
+        let i = xml.find(&format!("{k}="))? + k.len() + 1;
+        let q = xml[i..].chars().next()?;
+        xml[i + 1..].split(q).next().map(str::to_string)
+    };
+    let sid = attr("UserID")?;
+    if ["S-1-5-18", "S-1-5-19", "S-1-5-20"].contains(&sid.as_str()) {
+        return None;
+    }
+    Some((crate::whodata::data(xml, "QueryName")?.to_string(), sid, attr("ProcessID")?.parse().ok()?))
+}
+
+/// Puts back everything the rules changed on this PC (the agent is being removed).
+#[cfg(windows)]
+pub fn remove_all() -> Result<(), String> {
+    let p = Path::new(STATE_FILE);
+    if !p.exists() {
+        return Ok(());
+    }
+    let mut st = State::load(p);
+    let o = apply(&mut Windows::new(), &Desired::default(), &mut st);
+    st.save(p)?;
+    if st.empty() { Ok(()) } else { Err(o.error.unwrap_or(o.note)) }
+}
+
+#[cfg(not(windows))]
+pub fn remove_all() -> Result<(), String> {
+    Ok(())
 }
 
 /// Only the Windows agent enforces (the Linux agent is siem-agent-linux).
@@ -503,10 +742,52 @@ impl Windows {
         };
         if rc == 0 { Ok(()) } else { Err(format!("registry error {rc}")) }
     }
+
+    /// Runs one of Windows' own tools; its output when it succeeded.
+    fn tool(name: &str, args: &[&str]) -> Result<String, String> {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let o = std::process::Command::new(PathBuf::from(root).join("System32").join(name)).args(args).output().map_err(|e| format!("{name}: {e}"))?;
+        let text = String::from_utf8_lossy(&o.stdout).into_owned();
+        if o.status.success() { Ok(text) } else { Err(format!("{name}: {}", text.split_whitespace().collect::<Vec<_>>().join(" "))) }
+    }
 }
 
 #[cfg(windows)]
 impl Pc for Windows {
+    fn private_dns(&self) -> String {
+        // "encrypted DNS only", set by the organisation: Windows needs its server, whichever it is
+        if self.get(r"HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient", "DoHPolicy").as_deref() == Some("3") {
+            return String::new();
+        }
+        // not readable (a Windows without these settings): nothing in use
+        private_dns_to_close(&Self::tool("reg.exe", &["query", r"HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\InterfaceSpecificParameters", "/s"]).unwrap_or_default())
+    }
+    fn private_dns_closed(&self) -> bool {
+        Self::tool("netsh.exe", &["advfirewall", "firewall", "show", "rule", &format!("name={FIREWALL_RULE}")]).is_ok()
+    }
+    fn close_private_dns(&mut self, addresses: &str) -> Result<(), String> {
+        let name = format!("name={FIREWALL_RULE}");
+        // fails when there is none: not an error
+        let _ = Self::tool("netsh.exe", &["advfirewall", "firewall", "delete", "rule", &name]);
+        if addresses.is_empty() {
+            return if self.private_dns_closed() { Err("the rule could not be removed".into()) } else { Ok(()) };
+        }
+        let ip = format!("remoteip={addresses}");
+        for protocol in ["protocol=TCP", "protocol=UDP"] {
+            if let Err(e) = Self::tool("netsh.exe", &["advfirewall", "firewall", "add", "rule", &name, "dir=out", "action=block", protocol, "remoteport=443,853", &ip]) {
+                // no half rule left that the agent does not know of
+                let _ = Self::tool("netsh.exe", &["advfirewall", "firewall", "delete", "rule", &name]);
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+    fn dns_log(&self) -> bool {
+        self.get(&format!(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\{DNS_LOG}"), "Enabled").as_deref() == Some("1")
+    }
+    fn set_dns_log(&mut self, on: bool) -> Result<(), String> {
+        Self::tool("wevtutil.exe", &["sl", DNS_LOG, if on { "/e:true" } else { "/e:false" }, "/q:true"]).map(|_| ())
+    }
     fn get(&self, key: &str, name: &str) -> Option<String> {
         crate::rootcheck::reg::value(key, name)
     }
@@ -568,6 +849,8 @@ mod tests {
         hosts: String,
         fail_hosts: bool,
         announced: u32,
+        closed: String,
+        dns_log: bool,
     }
 
     impl Pc for Fake {
@@ -598,6 +881,23 @@ mod tests {
         fn policies_changed(&mut self) {
             self.announced += 1;
         }
+        fn private_dns(&self) -> String {
+            private_dns_to_close("")
+        }
+        fn private_dns_closed(&self) -> bool {
+            !self.closed.is_empty()
+        }
+        fn close_private_dns(&mut self, addresses: &str) -> Result<(), String> {
+            self.closed = addresses.into();
+            Ok(())
+        }
+        fn dns_log(&self) -> bool {
+            self.dns_log
+        }
+        fn set_dns_log(&mut self, on: bool) -> Result<(), String> {
+            self.dns_log = on;
+            Ok(())
+        }
     }
 
     fn rules() -> Vec<Value> {
@@ -614,7 +914,9 @@ mod tests {
         let never = manager_hosts(&["https://manager.acme.com:8443/".into()]);
         assert_eq!(never, vec!["manager.acme.com"]);
         let d = desired(&rules(), "\"C:\\P\\provigil-agent.exe\" --blocked", &never);
-        assert_eq!(d.hosts, vec!["chatgpt.com", "www.chatgpt.com"], "monitor rules and the manager are not blocked");
+        let blocked: Vec<_> = d.hosts.iter().filter(|h| !PRIVATE_DNS_NAMES.contains(&h.as_str())).collect();
+        assert_eq!(blocked, vec!["chatgpt.com", "www.chatgpt.com"], "monitor rules and the manager are not blocked");
+        assert_eq!(d.sites.iter().map(|s| (s.0.as_str(), s.2.as_str())).collect::<Vec<_>>(), vec![("chatgpt.com", "enforce"), ("poe.com", "monitor")]);
         assert_eq!(d.kill_names.keys().collect::<Vec<_>>(), vec!["chatgpt.exe"], "system programs never");
         assert_eq!(d.kill_hashes.len(), 1);
         assert_eq!(d.messages["a1"], "No AI apps");
@@ -625,6 +927,50 @@ mod tests {
         assert!(has(CHROME, "ForceGoogleSafeSearch", Data::Dword(1)));
         assert!(has(&format!(r"{IFEO}\chatgpt.exe"), "Debugger", Data::Sz("\"C:\\P\\provigil-agent.exe\" --blocked a1".into())));
         assert!(desired(&[], "x", &[]).values.is_empty());
+    }
+
+    #[test]
+    fn alert_only_watches_every_browser_and_blocks_no_site() {
+        let d = desired(&rules()[1..2], "b", &[]);
+        assert!(d.hosts.iter().all(|h| PRIVATE_DNS_NAMES.contains(&h.as_str())) && !d.hosts.is_empty(), "only private DNS is closed");
+        for b in CHROMIUM {
+            assert!(d.values.contains(&rv(b, "DnsOverHttpsMode", Data::Sz("off".into()))), "{b}");
+        }
+        assert_eq!(site_hit(&d, "www.POE.com.").map(|s| s.1.as_str()), Some("s2"));
+        assert!(site_hit(&d, "notpoe.com").is_none());
+        let both = desired(&[json!({ "id": "m", "kind": "site", "mode": "monitor", "targets": ["a.com"] }), json!({ "id": "e", "kind": "site", "mode": "enforce", "targets": ["a.com"] })], "b", &[]);
+        assert_eq!(site_hit(&both, "a.com").map(|s| s.1.as_str()), Some("e"), "the blocking rule is the one reported");
+        assert!(desired(&rules()[2..], "b", &[]).hosts.is_empty(), "application rules leave DNS alone");
+    }
+
+    #[test]
+    fn dns_servers_windows_uses_are_never_closed() {
+        let reg = "\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\X\\{5bf0}\\DohInterfaceSettings\\Doh\\1.1.1.1\r\n    DohFlags    REG_QWORD    0x1\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\X\\{5bf0}\\DohInterfaceSettings\\Doh6\\2606:4700:4700:0:0:0:0:1111\r\n";
+        let closed = private_dns_to_close(reg);
+        let closed: Vec<&str> = closed.split(',').collect();
+        assert!(!closed.contains(&"1.1.1.1") && !closed.contains(&"2606:4700:4700::1111"));
+        assert!(closed.contains(&"8.8.8.8"));
+        assert_eq!(private_dns_to_close("").split(',').count(), PRIVATE_DNS_ADDRESSES.len());
+        assert!(PRIVATE_DNS_ADDRESSES.iter().all(|a| a.parse::<std::net::IpAddr>().is_ok()));
+    }
+
+    #[test]
+    fn lookup_event_read() {
+        let xml = |sid: &str| format!("<Event><System><Execution ProcessID='4312' ThreadID='9'/><Security UserID='{sid}'/></System><EventData><Data Name='QueryName'>copilot.microsoft.com</Data><Data Name='QueryType'>1</Data></EventData></Event>");
+        assert_eq!(lookup(&xml("S-1-5-21-1-2-3-1001")), Some(("copilot.microsoft.com".into(), "S-1-5-21-1-2-3-1001".into(), 4312)));
+        assert_eq!(lookup(&xml("S-1-5-20")), None, "a Windows service");
+    }
+
+    /// The read-only half on a real PC.
+    #[cfg(windows)]
+    #[test]
+    fn reads_this_windows() {
+        let pc = Windows::new();
+        assert!(pc.private_dns().contains("9.9.9.11"), "{}", pc.private_dns());
+        pc.dns_log();
+        let me = lookups::image(std::process::id()).unwrap();
+        assert!(me.to_ascii_lowercase().ends_with(".exe"), "{me}");
+        assert!(crate::syscollector::win::account("S-1-5-18").unwrap().contains('\\'));
     }
 
     #[test]
@@ -650,6 +996,7 @@ mod tests {
         assert_eq!(pc.get(EDGE, "DnsOverHttpsMode").as_deref(), Some("off"));
         assert!(pc.hosts.contains("0.0.0.0 chatgpt.com"));
         assert_eq!(pc.announced, 1, "browsers told once");
+        assert!(pc.dns_log && pc.closed.contains("8.8.8.8"));
         // nothing changed: a second pass reports nothing, and announces nothing
         assert!(apply(&mut pc, &d, &mut st).tampered.is_empty());
         assert_eq!(pc.announced, 1);
@@ -658,6 +1005,9 @@ mod tests {
         pc.reg.insert((CHROME.into(), "DnsOverHttpsMode".into()), "secure".into());
         let o = apply(&mut pc, &d, &mut st);
         assert_eq!(o.tampered.len(), 2, "{:?}", o.tampered);
+        pc.closed.clear();
+        assert_eq!(apply(&mut pc, &d, &mut st).tampered.len(), 1, "the firewall rule removed");
+        assert!(!pc.closed.is_empty(), "put back");
         assert!(pc.hosts.contains("chatgpt.com"), "put back");
         // every rule gone: the organisation's value comes back, the agent's are removed
         let o = apply(&mut pc, &desired(&[], "b", &[]), &mut st);
@@ -666,7 +1016,12 @@ mod tests {
         assert_eq!(pc.get(CHROME, "DnsOverHttpsMode"), None);
         assert!(pc.reg.keys().all(|(k, _)| !k.contains("Image File Execution")));
         assert_eq!(pc.hosts, "127.0.0.1 x\r\n");
-        assert!(st.owned.is_empty());
+        assert!(st.empty() && pc.closed.is_empty() && !pc.dns_log);
+        // a lookup log the organisation had on stays on
+        pc.dns_log = true;
+        apply(&mut pc, &d, &mut st);
+        apply(&mut pc, &desired(&[], "b", &[]), &mut st);
+        assert!(pc.dns_log && st.empty());
     }
 
     #[test]

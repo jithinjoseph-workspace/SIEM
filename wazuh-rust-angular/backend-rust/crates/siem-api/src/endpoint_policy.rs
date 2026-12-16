@@ -372,13 +372,14 @@ pub async fn activity(State(state): State<AppState>, Extension(ctx): Extension<A
     let t = ctx.scope();
     let days = q.days.unwrap_or(7).clamp(1, 90);
     let since = now_ms().saturating_sub(days as u64 * 86_400_000);
+    // siem_alerts.rule_id: plain rule_id would be the policy's id selected below, and match nothing
     let hits: Vec<Hit> = match state
         .db
         .tenant_client(&t)
         .query(
             "SELECT agent_id, agent_name, rule_level, timestamp, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'rule_id') AS rule_id, \
              JSONExtractString(alert_json, 'data', 'endpoint_policy', 'target') AS target, JSONExtractString(alert_json, 'data', 'endpoint_policy', 'user') AS user \
-             FROM siem_alerts WHERE rule_id IN (?, ?) AND timestamp >= ? ORDER BY timestamp DESC LIMIT 100000",
+             FROM siem_alerts WHERE siem_alerts.rule_id IN (?, ?) AND timestamp >= ? ORDER BY timestamp DESC LIMIT 100000",
         )
         .bind(RULE_SITE)
         .bind(RULE_APP)
@@ -561,7 +562,7 @@ fn file(path: &str) -> &str {
 }
 
 /// An agent's report: `{"kind": "applied" | "apply_failed" | "tamper", "version", "error", "what"}`,
-/// or an attempt the agent saw itself (the Linux agent, which has no Sysmon):
+/// or an attempt the agent saw itself (sites: in the name lookups; programs: the Linux agent):
 /// `{"kind": "site_attempt" | "app_attempt", "rule_id", "mode", "target", "user", "process", "stopped"}`.
 fn report(v: &Value, tenant: &str, agent: &str, r: &Value, rules: Option<&Vec<Rule>>) -> Option<siem_core::Alert> {
     let s = |k: &str| r[k].as_str().unwrap_or_default().chars().take(500).collect::<String>();
@@ -575,12 +576,14 @@ fn report(v: &Value, tenant: &str, agent: &str, r: &Value, rules: Option<&Vec<Ru
             return None;
         }
         let (rule, level, what) = match (kind.as_str(), blocked) {
-            ("site_attempt", _) => (RULE_SITE, 5, "Blocked site attempt"),
+            ("site_attempt", true) => (RULE_SITE, 5, "Blocked site attempt"),
+            ("site_attempt", false) => (RULE_SITE, 3, "Site in policy visited"),
             (_, true) => (RULE_APP, 6, "Blocked application attempt"),
             _ => (RULE_APP, 3, "Application in policy started"),
         };
         let policy = json!({ "rule_id": s("rule_id"), "rule": name, "kind": if rule == RULE_SITE { "site" } else { "app" }, "mode": s("mode"), "target": target, "user": user, "process": s("process") });
-        return Some(alert(v, rule, level, format!("{what}: {}{} ({name})", if s("name").is_empty() { target.clone() } else { s("name") }, by(&user)), s("process"), policy));
+        let program = if rule == RULE_SITE && !s("process").is_empty() { format!(" in {}", file(&s("process"))) } else { String::new() };
+        return Some(alert(v, rule, level, format!("{what}: {}{}{program} ({name})", if s("name").is_empty() { target.clone() } else { s("name") }, by(&user)), s("process"), policy));
     }
     let state = AgentState { state: kind.clone(), version: s("version"), error: s("error"), at: now_ms() };
     STATES.write().unwrap().entry(tenant.to_string()).or_default().insert(agent.to_string(), state);
@@ -640,6 +643,12 @@ mod tests {
         let a = check(&[(e.clone(), "t2".into())], &HashMap::new());
         assert_eq!((a[0].0.rule.id, a[0].0.rule.description.as_str()), (RULE_SITE, "Blocked site attempt: www.chatgpt.com by ann (AI sites)"));
         assert_eq!(STATES.read().unwrap()["t2"]["008"].state, "applied", "an attempt is not the agent's state");
+        // the Windows agent's, from the name lookup log, for an alert-only rule
+        let seen = json!({ "kind": "site_attempt", "rule_id": "s9", "mode": "monitor", "target": "copilot.microsoft.com", "name": "copilot.microsoft.com", "user": "ACME\\ann", "process": "C:\\B\\brave.exe" });
+        e["full_log"] = json!(format!("provigil_policy: {seen}"));
+        let a = check(&[(e.clone(), "t2".into())], &HashMap::new());
+        assert_eq!((a[0].0.rule.level, a[0].0.rule.description.as_str()), (3, "Site in policy visited: copilot.microsoft.com by ACME\\ann in brave.exe (AI sites)"));
+        assert!(check(&[(e.clone(), "t2".into())], &HashMap::new()).is_empty(), "once an hour");
         e["full_log"] = json!("provigil_policy: {\"kind\":\"app_attempt\",\"rule_id\":\"x\",\"mode\":\"monitor\",\"target\":\"discord\",\"user\":\"bob\",\"process\":\"/usr/bin/discord\"}");
         let a = check(&[(e, "t2".into())], &HashMap::new());
         assert_eq!((a[0].0.rule.id, a[0].0.rule.level), (RULE_APP, 3));

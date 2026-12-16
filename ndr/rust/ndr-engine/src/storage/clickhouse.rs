@@ -102,6 +102,19 @@ pub struct NdrHit {
     pub reasons:            Vec<String>,
 }
 
+/// An outside TLS server to fingerprint; the fields are in the order of the query's columns.
+#[derive(Debug, Deserialize, clickhouse::Row)]
+pub struct TlsServer {
+    #[serde(rename = "dst_ip")]
+    pub ip:           String,
+    #[serde(rename = "dst_port")]
+    pub port:         u16,
+    /// a few of the computers that connected to it
+    pub clients:      Vec<String>,
+    pub client_count: u64,
+    pub sensor_id:    String,
+}
+
 #[derive(Debug, Serialize, Deserialize, clickhouse::Row)]
 #[allow(dead_code)]
 pub struct TopIp {
@@ -2682,30 +2695,6 @@ fn _esc_ai(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
-/// Load enabled providers for a use_case ('threat'|'chat'), sorted by priority.
-pub async fn get_ai_providers(&self, use_case: &str) -> anyhow::Result<Vec<crate::ai::provider::AiProvider>> {
-    #[derive(clickhouse::Row, serde::Deserialize)]
-    struct Row {
-        name: String, provider_type: String, api_key: String,
-        model: String, base_url: String, endpoint_path: String,
-        msg_format: String, priority: u8,
-    }
-    let rows = self.client.query(&format!(
-        "SELECT name, provider_type, api_key, model, base_url, endpoint_path, \
-         msg_format, priority \
-         FROM ndr.ai_providers FINAL \
-         WHERE enabled = 1 AND (use_case = 'all' OR use_case = '{}') \
-         ORDER BY priority ASC LIMIT 10",
-        Self::_esc_ai(use_case)
-    )).fetch_all::<Row>().await.unwrap_or_default();
-
-    Ok(rows.into_iter().map(|r| crate::ai::provider::AiProvider {
-        name: r.name, provider_type: r.provider_type, api_key: r.api_key,
-        model: r.model, base_url: r.base_url, endpoint_path: r.endpoint_path,
-        msg_format: r.msg_format, priority: r.priority,
-    }).collect())
-}
-
 /// List all providers for the settings UI (api_key masked).
 pub async fn list_ai_providers(&self) -> anyhow::Result<Vec<serde_json::Value>> {
     #[derive(clickhouse::Row, serde::Deserialize)]
@@ -2738,7 +2727,7 @@ pub async fn save_ai_provider(
         "INSERT INTO ndr.ai_providers \
          (name,provider_type,api_key,model,base_url,endpoint_path,msg_format,use_case,priority,enabled) \
          VALUES ('{}','{}','{}','{}','{}','{}','{}','{}',{},{})",
-        Self::_esc_ai(name), Self::_esc_ai(provider_type), Self::_esc_ai(api_key), Self::_esc_ai(model),
+        Self::_esc_ai(name), Self::_esc_ai(provider_type), Self::_esc_ai(&provigil_common::secrets::seal(api_key)), Self::_esc_ai(model),
         Self::_esc_ai(base_url), Self::_esc_ai(endpoint_path), Self::_esc_ai(msg_format),
         Self::_esc_ai(use_case), priority, if enabled { 1 } else { 0 }
     )).execute().await?;
@@ -2760,7 +2749,7 @@ pub async fn get_ai_provider_key(&self, name: &str) -> anyhow::Result<String> {
     let rows = self.client.query(&format!(
         "SELECT api_key FROM ndr.ai_providers FINAL WHERE name = '{}' LIMIT 1", Self::_esc_ai(name)
     )).fetch_all::<Row>().await.unwrap_or_default();
-    Ok(rows.into_iter().next().map(|r| r.api_key).unwrap_or_default())
+    Ok(rows.into_iter().next().map(|r| provigil_common::secrets::open(&r.api_key)).unwrap_or_default())
 }
 
 // ── Legacy single-config helpers ───────────────────────────────────────────
@@ -8292,19 +8281,46 @@ pub async fn get_ioc_hits(
         Ok(rows)
     }
 
-    // ── JARM fingerprint observations ─────────────────────────────────────────
+    // ── JARM: fingerprints of outside TLS servers (threat/jarm_scan.rs) ───────
 
-    pub async fn jarm_already_seen(&self, tenant_id: &str, server_ip: &str, server_port: u16) -> bool {
-        self.client
-            .query("SELECT count() FROM ndr.jarm_observations WHERE tenant_id = ? AND server_ip = ? AND server_port = ?")
-            .bind(tenant_id)
-            .bind(server_ip)
-            .bind(server_port)
-            .fetch_one::<u64>()
-            .await
-            .unwrap_or(0) > 0
+    /// Off unless the client switched it on.
+    pub async fn jarm_enabled(&self, tenant_id: &str) -> bool {
+        self.get_settings_by_tenant(tenant_id).await.is_ok_and(|s| s["jarm_enabled"] == 1.0)
     }
 
+    /// Outside TLS servers the client's computers used in the last 24 hours and that are due: not
+    /// checked in the last 7 days, or 2 days for one that did not answer (longer than those 24 hours,
+    /// or our own attempt, seen by the sensor, would keep it on the list). Rarely used ones first.
+    pub async fn tls_servers_to_check(&self, tenant_id: &str) -> anyhow::Result<Vec<TlsServer>> {
+        use crate::detection::multiflow::is_private;
+        Ok(self.client
+            .query(&format!(
+                "SELECT dst_ip, dst_port, groupUniqArray(5)(src_ip), uniq(src_ip) AS clients, any(sensor_id) \
+                 FROM {db}.ndr_events \
+                 WHERE event_type IN ('ssl', 'tls') AND timestamp > now() - INTERVAL 24 HOUR \
+                   AND dst_ip != '' AND dst_port > 0 AND {src} AND NOT {dst} \
+                   AND (dst_ip, dst_port) NOT IN ( \
+                     SELECT server_ip, server_port FROM ndr.jarm_observations WHERE tenant_id = ? \
+                     GROUP BY server_ip, server_port \
+                     HAVING max(created_at) + if(argMax(fingerprint, created_at) = '', 172800, 604800) > now()) \
+                 GROUP BY dst_ip, dst_port ORDER BY clients, dst_ip LIMIT 500",
+                db = tenant_db(tenant_id), src = is_private("src_ip"), dst = is_private("dst_ip"),
+            ))
+            .bind(tenant_id)
+            .fetch_all::<TlsServer>()
+            .await?)
+    }
+
+    pub async fn threat_intel_lists_ip(&self, ip: &str) -> anyhow::Result<bool> {
+        Ok(self.client
+            .query("SELECT count() FROM ndr.threat_intel WHERE ioc_type = 'ip' AND ioc_value = ? AND expires_at > now()")
+            .bind(ip)
+            .fetch_one::<u64>()
+            .await? > 0)
+    }
+
+    /// Saves a check. The first time seen stays, and so does the last fingerprint when the server
+    /// did not answer this time (`fingerprint` empty).
     pub async fn store_jarm_observation(
         &self,
         tenant_id:   &str,
@@ -8315,61 +8331,44 @@ pub async fn get_ioc_hits(
     ) -> anyhow::Result<()> {
         self.client
             .query(
-                "INSERT INTO ndr.jarm_observations \
-                 (tenant_id, server_ip, server_port, fingerprint, c2_match) \
-                 VALUES (?, ?, ?, ?, ?)"
+                "INSERT INTO ndr.jarm_observations (tenant_id, server_ip, server_port, fingerprint, c2_match, first_seen, created_at) \
+                 SELECT ?, ?, ?, if(? = '', argMax(o.fingerprint, o.created_at), ?), if(? = '', argMax(o.c2_match, o.created_at), ?), \
+                        if(count() = 0, now(), min(o.first_seen)), now() \
+                 FROM ndr.jarm_observations AS o WHERE o.tenant_id = ? AND o.server_ip = ? AND o.server_port = ?"
             )
-            .bind(tenant_id)
-            .bind(server_ip)
-            .bind(server_port)
-            .bind(fingerprint)
-            .bind(c2_match)
+            .bind(tenant_id).bind(server_ip).bind(server_port)
+            .bind(fingerprint).bind(fingerprint).bind(fingerprint).bind(c2_match)
+            .bind(tenant_id).bind(server_ip).bind(server_port)
             .execute()
             .await?;
         Ok(())
     }
 
-    pub async fn get_jarm_c2_hits(&self, tenant_id: &str) -> anyhow::Result<Vec<serde_json::Value>> {
-        let rows = self.client
-            .query(
-                "SELECT server_ip, server_port, fingerprint, c2_match, toString(first_seen) \
-                 FROM ndr.jarm_observations \
-                 WHERE tenant_id = ? AND c2_match != '' \
-                 ORDER BY first_seen DESC \
-                 LIMIT 500"
-            )
-            .bind(tenant_id)
-            .fetch_all::<(String, u16, String, String, String)>()
-            .await?;
-
-        Ok(rows.into_iter().map(|(ip, port, fp, c2, seen)| serde_json::json!({
-            "server_ip":   ip,
-            "server_port": port,
-            "fingerprint": fp,
-            "c2_match":    c2,
-            "first_seen":  seen,
-        })).collect())
-    }
-
-    /// Return all active server IPs and ports seen in recent traffic (last 24 h),
-    /// one row per unique (tenant_id, server_ip, server_port).
-    pub async fn get_active_tls_servers(&self, tenant_id: &str) -> anyhow::Result<Vec<(String, u16)>> {
-        // the tenant's own events table (there is no ndr.network_logs), TLS connections only
+    /// The checked servers for the console, matches first. A user limited to some sensors sees the
+    /// servers those sensors saw.
+    pub async fn get_jarm_observations(&self, tenant_id: &str, sensor_ids: &[String]) -> anyhow::Result<Vec<serde_json::Value>> {
+        let seen = if sensor_ids.is_empty() { String::new() } else {
+            format!("AND (server_ip, server_port) IN (SELECT dst_ip, dst_port FROM {}.ndr_events WHERE event_type IN ('ssl', 'tls'){})",
+                tenant_db(tenant_id), Self::sensor_filter(sensor_ids))
+        };
         let rows = self.client
             .query(&format!(
-                "SELECT DISTINCT dst_ip, dst_port \
-                 FROM {db}.ndr_events \
-                 WHERE tenant_id = ? \
-                   AND event_type IN ('ssl', 'tls') \
-                   AND timestamp > now() - INTERVAL 24 HOUR \
-                   AND dst_port IN (443, 8443, 8080, 4443, 9443, 2083, 2087, 2096, 7443) \
-                 LIMIT 5000",
-                db = tenant_db(tenant_id)
+                "SELECT server_ip, server_port, argMax(fingerprint, created_at) AS fp, argMax(c2_match, created_at) AS c2, \
+                        toUnixTimestamp(min(first_seen)), toUnixTimestamp(max(created_at)) AS checked \
+                 FROM ndr.jarm_observations WHERE tenant_id = ? {seen} \
+                 GROUP BY server_ip, server_port ORDER BY c2 = '', checked DESC LIMIT 1000"
             ))
             .bind(tenant_id)
-            .fetch_all::<(String, u16)>()
+            .fetch_all::<(String, u16, String, String, u32, u32)>()
             .await?;
-        Ok(rows)
+        Ok(rows.into_iter().map(|(ip, port, fp, _, first, checked)| {
+            let known = crate::threat::jarm::lookup(&fp);
+            serde_json::json!({
+                "server_ip": ip, "server_port": port, "fingerprint": fp,
+                "match": known.map(|k| k.tool), "shared": known.is_some_and(|k| k.shared),
+                "first_seen": first, "last_checked": checked,
+            })
+        }).collect())
     }
 
     pub async fn get_all_tenant_ids_with_ndr(&self) -> Vec<String> {

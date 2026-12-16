@@ -1113,6 +1113,16 @@ export class Api {
     return this.http.delete(`${this.baseUrl}/admin/sessions/${encodeURIComponent(username)}/device`, { body: { jti } });
   }
 
+  // ── TLS servers (JARM) ─────────────────────────────────────────────────────
+
+  getTlsServers(): Observable<any> {
+    return this.http.get(`${this.ndrUrl}/tls-servers`);
+  }
+
+  setTlsServers(enabled: boolean): Observable<any> {
+    return this.http.put(`${this.ndrUrl}/tls-servers/setting`, { enabled });
+  }
+
   // ── Honeypots ──────────────────────────────────────────────────────────────
 
   getHoneypots(): Observable<any> {

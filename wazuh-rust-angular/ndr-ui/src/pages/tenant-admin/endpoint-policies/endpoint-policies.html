@@ -6,8 +6,8 @@
     </h1>
     <p class="text-sm text-slate-400 mt-1 max-w-3xl">
       Your organisation's own rules for its computers: websites that may not be opened, applications that may not run, safe search.
-      <b>Monitor</b> only raises an alert when someone tries; <b>Enforce</b> blocks it and raises the alert. Start with monitor to see
-      who is affected, then switch to enforce. Agents apply changes within 5 minutes.
+      Each rule has one of two modes: <b>Alert only</b> lets people continue and raises an alert; <b>Block and alert</b> stops it and raises the alert.
+      Start with alert only to see who is affected, then switch to block. Agents apply changes within 5 minutes.
     </p>
   </div>
 
@@ -21,7 +21,7 @@
       <input [(ngModel)]="askText" name="ask" maxlength="500" class="flex-1 min-w-[240px] bg-[#050507] border border-[#980abb]/45 rounded px-3 py-1.5 text-sm" placeholder="e.g. block ChatGPT and WhatsApp, or no torrent programs">
       <button type="submit" [disabled]="asking() || askText.trim().length < 3" class="px-4 py-1.5 text-sm bg-cyan-700 hover:bg-[#980abb] disabled:opacity-50 text-white rounded">{{ asking() ? 'Drafting…' : 'Draft the rules' }}</button>
     </form>
-    <p class="text-xs text-slate-500">Known services are filled in at once; with your organisation's AI switched on, the AI drafts the rest. Drafts start in monitor mode and are only saved when you save them.</p>
+    <p class="text-xs text-slate-500">Known services are filled in at once; with your organisation's AI switched on, the AI drafts the rest. Drafts start as alert only and are only saved when you save them.</p>
     <div *ngIf="suggestion() as s" class="space-y-2">
       <p *ngIf="s.message" class="text-sm text-amber-300">{{ s.message }}</p>
       <div *ngFor="let d of s.drafts" class="p-3 rounded-lg border border-[#980abb]/35 flex flex-wrap items-start gap-3">
@@ -48,7 +48,7 @@
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <span class="font-semibold text-white">{{ r.name }}</span>
           <span class="px-2 py-0.5 rounded text-xs bg-[#12121b] text-slate-300">{{ kinds[r.kind] }}</span>
-          <span class="px-2 py-0.5 rounded text-xs" [ngClass]="r.mode === 'enforce' ? 'bg-rose-900/60 text-rose-200' : 'bg-amber-900/50 text-amber-200'">{{ r.mode === 'enforce' ? 'Enforce: block and alert' : 'Monitor: alert only' }}</span>
+          <span class="px-2 py-0.5 rounded text-xs" [ngClass]="r.mode === 'enforce' ? 'bg-rose-900/60 text-rose-200' : 'bg-amber-900/50 text-amber-200'">{{ modeName(r.mode) }}</span>
           <span *ngIf="!r.enabled" class="px-2 py-0.5 rounded text-xs bg-slate-700 text-slate-300">Off</span>
           <span *ngIf="r.strict" class="px-2 py-0.5 rounded text-xs bg-[#12121b] text-slate-300">Strict</span>
         </div>
@@ -85,8 +85,9 @@
 
     <fieldset class="text-sm">
       <legend class="mb-1">Mode</legend>
-      <label class="mr-4"><input type="radio" [(ngModel)]="d.mode" name="mode" value="monitor"> Monitor: alert only</label>
-      <label><input type="radio" [(ngModel)]="d.mode" name="mode" value="enforce"> Enforce: block and alert</label>
+      <label class="mr-4"><input type="radio" [(ngModel)]="d.mode" name="mode" value="monitor"> Alert only</label>
+      <label><input type="radio" [(ngModel)]="d.mode" name="mode" value="enforce"> Block and alert</label>
+      <p *ngIf="d.kind === 'site'" class="text-xs text-slate-500 mt-1">On Windows both modes cover every browser: private (encrypted) DNS is closed, so all of them use Windows' own name lookup. A browser set to use only private DNS opens no pages until that setting is turned off. Programs with their own VPN (Opera VPN, Tor) get round site rules: block them with an application rule.</p>
     </fieldset>
 
     <div *ngIf="d.kind !== 'safe_search'">
@@ -101,7 +102,7 @@
 
     <label *ngIf="d.kind === 'site'" class="block text-sm">
       <input type="checkbox" [(ngModel)]="d.strict" name="strict"> Strict: also in the browsers' own block lists (every sub-domain and page).
-      <span class="block text-xs text-slate-500 ml-5">Browsers then block before looking the site up, so attempts made in a browser raise no alert.</span>
+      <span class="block text-xs text-slate-500 ml-5">A browser may then block before looking the site up, so some attempts raise no alert.</span>
     </label>
 
     <label *ngIf="d.kind !== 'safe_search'" class="block text-sm">Message shown when blocked (plain text)
@@ -152,7 +153,7 @@
     <div *ngFor="let r of activity()?.rules" class="border-t border-[#980abb]/35 pt-3">
       <button (click)="openRule.set(openRule() === r.rule_id ? null : r.rule_id)" class="w-full text-left flex flex-wrap items-center gap-3">
         <span class="font-semibold text-white text-sm">{{ r.name }}</span>
-        <span class="text-xs px-2 py-0.5 rounded" [ngClass]="r.mode === 'enforce' ? 'bg-rose-900/60 text-rose-200' : 'bg-amber-900/50 text-amber-200'">{{ r.mode }}</span>
+        <span class="text-xs px-2 py-0.5 rounded" [ngClass]="r.mode === 'enforce' ? 'bg-rose-900/60 text-rose-200' : 'bg-amber-900/50 text-amber-200'">{{ modeName(r.mode) }}</span>
         <span class="text-sm text-slate-300"><b class="text-white">{{ r.attempts }}</b> attempts<span *ngIf="r.blocked"> ({{ r.blocked }} blocked)</span> · {{ r.devices }} device{{ r.devices === 1 ? '' : 's' }} · {{ r.people }} {{ r.people === 1 ? 'person' : 'people' }}</span>
         <span class="text-xs text-slate-500">covers {{ r.covered_devices }} of {{ activity().devices_total }} computers</span>
         <span class="ml-auto text-xs text-fuchsia-300">{{ openRule() === r.rule_id ? 'Hide' : 'Details' }}</span>
@@ -194,9 +195,10 @@
       <span class="text-rose-300"> · {{ a.state === 'tamper' ? 'rules changed on the computer (put back)' : 'could not apply' }}</span>
       <span class="text-slate-400"> · {{ a.error }} · {{ when(a.at) }}</span>
     </div>
+    <p *ngFor="let a of partly()" class="text-sm text-amber-200">{{ a.agent_name || a.agent_id }} · applied, but: {{ a.error }}</p>
     <p class="text-[11px] text-slate-500 mt-2">
-      Attempts appear as alerts ("Blocked site attempt", "Blocked application attempt"). Site attempts are seen in the computers' DNS lookups and
-      program starts in their process events, which need Sysmon (or process auditing) on Windows. Someone with administrator rights or a personal
+      Attempts appear as alerts ("Blocked site attempt", "Blocked application attempt"). Site attempts are seen in Windows' own name lookups;
+      program starts in the process events, which need Sysmon (or process auditing) on Windows. Someone with administrator rights or a personal
       VPN can get around website blocking; changes to the rules on a computer raise an alert and are put back.
     </p>
   </div>

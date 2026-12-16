@@ -205,6 +205,16 @@ fn sid_of(account: &str) -> Option<String> {
 
 /// The account name of a SID text.
 fn account_of(sid: &str) -> Option<String> {
+    account_parts(sid).and_then(|(_, n)| nonempty(&n))
+}
+
+/// `DOMAIN\name` of a SID text.
+pub(crate) fn account(sid: &str) -> Option<String> {
+    account_parts(sid).map(|(d, n)| format!("{d}\\{n}"))
+}
+
+/// (domain, name) of a SID text.
+fn account_parts(sid: &str) -> Option<(String, String)> {
     let mut psid: PSID = null_mut();
     if unsafe { ConvertStringSidToSidW(wide(sid).as_ptr(), &mut psid) } == 0 {
         return None;
@@ -218,7 +228,7 @@ fn account_of(sid: &str) -> Option<String> {
     if ok == 0 {
         None
     } else {
-        nonempty(&from_wide(&name))
+        Some((from_wide(&domain), from_wide(&name)))
     }
 }
 

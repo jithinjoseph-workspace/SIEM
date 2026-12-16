@@ -9506,8 +9506,7 @@ pub async fn aria_chat(
         Err(e) => {
             tracing::error!("ARIA AI error: {}", e);
             Json(json!({
-                "reply": "I'm having trouble connecting to the AI provider. \
-                    Check AI configuration in Settings.",
+                "reply": e.to_string(),
                 "emotion": "sad"
             }))
         }
@@ -11266,6 +11265,38 @@ pub struct RetroScan {
 }
 
 // ── Honeypot handlers ─────────────────────────────────────────────────────
+
+/// The outside TLS servers checked for this client, and whether the check is on.
+pub async fn list_tls_servers(State(state): State<AppState>, headers: axum::http::HeaderMap) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({"status":"error","message":"Unauthorized"})));
+    };
+    let enabled = state.ch_storage.jarm_enabled(&claims.tenant_id).await;
+    match state.ch_storage.get_jarm_observations(&claims.tenant_id, &claims.sensor_ids).await {
+        Ok(servers) => (axum::http::StatusCode::OK, Json(json!({"status":"ok","enabled":enabled,"servers":servers}))),
+        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"status":"error","message":e.to_string()}))),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct TlsServersSetting {
+    enabled: bool,
+}
+
+/// Switches the check on or off for the caller's client (admins: page_rules.rs).
+pub async fn set_tls_servers(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<TlsServersSetting>,
+) -> (axum::http::StatusCode, Json<Value>) {
+    let Some(claims) = extract_claims(&headers) else {
+        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({"status":"error","message":"Unauthorized"})));
+    };
+    match state.ch_storage.save_setting_by_tenant("jarm_enabled", if body.enabled { "1" } else { "0" }, &claims.tenant_id).await {
+        Ok(()) => (axum::http::StatusCode::OK, Json(json!({"status":"ok","enabled":body.enabled}))),
+        Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"status":"error","message":e.to_string()}))),
+    }
+}
 
 pub async fn list_honeypots(
     State(state): State<AppState>,

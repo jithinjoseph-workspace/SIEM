@@ -51,7 +51,7 @@ pub struct Rule {
     #[serde(default)]
     pub message: String,
     /// sites: also the browsers' own block list (covers every sub-domain and path, but the browser
-    /// then blocks before looking the name up, so browser attempts raise no alert)
+    /// may then block before looking the name up, so some browser attempts raise no alert)
     #[serde(default)]
     pub strict: bool,
     #[serde(default)]
@@ -194,6 +194,10 @@ pub fn presets() -> Value {
         { "name": "Generative AI desktop apps", "kind": "app", "mode": "monitor",
           "targets": ["chatgpt.exe", "claude.exe"],
           "message": "This application is not allowed by your organisation's policy." },
+        { "name": "Browsers and tools that get round site rules", "kind": "app", "mode": "monitor",
+          "targets": ["opera.exe", "tor.exe", "psiphon3.exe"],
+          "message": "This program is not allowed by your organisation's policy. Please use the company browser.",
+          "note": "These have their own VPN or network, so site rules cannot see or stop what is opened in them. Add any VPN program your people use." },
         { "name": "Safe search in browsers", "kind": "safe_search", "mode": "enforce", "targets": [],
           "message": "" },
         { "name": "Adult content (paste your list)", "kind": "site", "mode": "monitor", "targets": [],

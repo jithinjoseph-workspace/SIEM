@@ -1,0 +1,55 @@
+<div class="hp-page">
+  <div class="hp-header">
+    <div class="hp-header-left">
+      <div class="hp-eyebrow">
+        <lucide-icon [name]="ScanIcon" class="w-3 h-3"></lucide-icon>
+        JARM FINGERPRINTS
+      </div>
+      <h1 class="hp-title">TLS Servers</h1>
+      <p class="hp-subtitle">Outside servers your computers connect to, and whether they answer like a known attack tool. A match is a hint, not proof.</p>
+    </div>
+    <div class="hp-header-right">
+      @if (canSwitch && loaded) {
+        <button class="btn-add" (click)="toggle()" [disabled]="loading">{{ enabled ? 'Switch off' : 'Switch on' }}</button>
+      }
+      <button class="btn-refresh" (click)="load()" [disabled]="loading" [class.spinning]="loading">
+        <lucide-icon [name]="RefreshIcon" class="w-4 h-4"></lucide-icon>
+        Refresh
+      </button>
+    </div>
+  </div>
+
+  @if (error) { <div class="hp-alert hp-alert-err" role="alert">{{ error }}</div> }
+
+  @if (loaded) {
+    <div class="hp-table-wrap">
+      <table class="hp-table">
+        <thead>
+          <tr><th>Server</th><th>Match</th><th>Fingerprint</th><th>First seen</th><th>Last checked</th></tr>
+        </thead>
+        <tbody>
+          @for (s of servers; track s.server_ip + ' ' + s.server_port) {
+            <tr>
+              <td class="hp-name">{{ s.server_ip }} : {{ s.server_port }}</td>
+              <td>
+                @if (s.match) { {{ s.match }}{{ s.shared ? ' (ordinary servers have it too)' : '' }} }
+                @else { {{ s.fingerprint ? 'None' : 'No answer' }} }
+              </td>
+              <td><code class="hp-cidr">{{ s.fingerprint || '—' }}</code></td>
+              <td class="hp-date">{{ s.first_seen * 1000 | date:'dd MMM yyyy, HH:mm' }}</td>
+              <td class="hp-date">{{ s.last_checked * 1000 | date:'dd MMM yyyy, HH:mm' }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="5" class="hp-empty">
+                {{ enabled ? 'No server checked yet. New servers are checked every hour.' : 'This check is off. An administrator can switch it on.' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else if (loading) {
+    <div class="hp-loading">Loading...</div>
+  }
+</div>

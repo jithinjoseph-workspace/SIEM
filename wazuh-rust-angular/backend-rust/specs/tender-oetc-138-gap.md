@@ -32,7 +32,7 @@ matters.
 | Signatures | Suricata rule sets, Sigma (weekly sync) | `detection/updater.rs` |
 | Multi-flow detectors (18) | port scan, slow scan, internal recon, credential stuffing, lateral movement, DNS beaconing, data staging, volume anomaly, new external contact, ICMP flood, TLS certificate anomaly, protocol on the wrong port (HTTP/TLS), large exfiltration, off-hours activity, NXDOMAIN flood (DGA), DNS tunneling | `detection/multiflow.rs` |
 | Per-host network baselines | daily per host: events, DNS queries, external contacts, external destinations, off-hours count; spikes against a mature baseline | `detection/multiflow.rs` |
-| Other detectors | C2 beaconing (also to trusted cloud), lateral movement chains, JA3/JA4, JARM, threat-intel matching, LLM attack-chain matching against MITRE groups | `threat/*.rs` |
+| Other detectors | C2 beaconing (also to trusted cloud), lateral movement chains, JA3, JARM (new, per-client switch, not yet proven on live traffic), threat-intel matching, LLM attack-chain matching against MITRE groups | `threat/*.rs` |
 | Correlation | Zeek + Suricata by community ID; XDR signals, entities, risk, kill chain, MITRE | `correlator/`, `xdr_engine.rs` |
 | Scoring | entity scores (top risky hosts), risk = base × fidelity × rarity × criticality × exposure | `entity_scorer.rs`, `xdr_engine.rs` |
 | AI | ARIA investigation, verdicts, similar cases, AI triage, AI suppression, daily briefing, predictions (next kill-chain stage), exposure | `ai/`, `triage/`, `threat/predictor.rs` |
@@ -185,7 +185,7 @@ installers, sensor register / checkin, rule tuning, suppressions, AI triage, PDF
 | 12 land speed violation | Yes | Microsoft 365 sign-ins with location (2.3); Windows logons carry no location |
 | 13 remote access tools | Yes | signatures, TLS fingerprints; 16 remote access tool domains (1.1) |
 | 14 privileged account misuse | Yes | disabled account used, privileged logon on a new computer (2.3); admin-rights sessions; unusual admin-rights use and explicit credentials in the user model |
-| 15 TLS fingerprinting | Yes | JA3 / JA4, JARM, certificate anomaly |
+| 15 TLS fingerprinting | Yes | JA3 against a bad-fingerprint feed, certificate anomaly. JARM server fingerprints are new (2026-12-15): off until a client switches them on, not yet proven on live traffic. No JA4 |
 | 16 hosts compromised during the baseline | Yes | intel, signatures, retrospective scans need no baseline |
 | 17 spear phishing | Yes | Microsoft 365 / Defender; risky mail attachments (1.1) |
 | 19 long-running sessions | Yes | outside connections open 8 hours or more (2.4) |

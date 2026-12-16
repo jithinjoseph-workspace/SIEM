@@ -58,6 +58,7 @@ export const PAGES: Page[] = [
   { route: `${A}/rules`,         label: 'Rules',            module: 'ndr', permission: 'rules',         icon: ShieldAlert,  menu: ['NDR', 'DETECTION'] },
   { route: `${A}/retrospective`, label: 'Retrospective',    module: 'ndr', permission: 'retrospective', level: 'full', icon: RotateCcw,    menu: ['NDR', 'DETECTION'] },
   { route: `${A}/honeypots`,     label: 'Honeypots',        module: 'ndr', permission: 'honeypots',     icon: Shield,       menu: ['NDR', 'DETECTION'] },
+  { route: `${A}/tls-servers`,   label: 'TLS Servers',      module: 'ndr', permission: 'alerts',        icon: ScanSearch,   menu: ['NDR', 'DETECTION'] },
   { route: `${A}/evidence`,      label: 'Evidence',         module: 'ndr', permission: 'evidence',      icon: FolderSearch, menu: ['NDR', 'DETECTION'] },
   { route: `${A}/ai-activity`,   label: 'AI Activity',      module: 'ndr', with: 'ai', permission: 'ai-activity', icon: Bot, menu: ['NDR', 'AI'] },
   // every analyst may read the AI report, a viewer not

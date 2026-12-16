@@ -298,6 +298,34 @@ permission check waits for a test machine, because a mistake there can stop ever
 
 Not yet: the filtering DNS option, Windows App Control policies (P7).
 
+### 5.6 Every browser, both modes (2026-12-15, Windows agent)
+
+Found: alert-only rules left the browsers' private DNS on, so visits could be missed; only Edge,
+Chrome and Firefox had it turned off; site alerts needed Sysmon, whose ProVigil settings leave out
+`*.microsoft.com`, `*.live.com` and `*.bing.com` (so Copilot never alerted). Decided:
+
+- **Detection does not depend on the browser or on Sysmon.** While a site rule applies, the agent
+  turns on Windows' own name lookup log (event 3008), reads it and reports `site_attempt` for the
+  names in the rules, once an hour per person and site. Lookups by Windows services are left out.
+  Sysmon's events are still used; the manager alerts once for both.
+- **Private DNS is closed for every program**, in both modes: the well-known servers' names in the
+  hosts file and their addresses (ports 443 and 853) in one outgoing firewall rule, "ProVigil
+  private DNS". A browser then goes back to Windows' lookup. Addresses Windows itself is set to use
+  for encrypted DNS are left open; with the organisation's "encrypted DNS only" policy none is closed.
+- Browser policies also for Brave, Vivaldi and Chromium.
+- A firewall or log step that fails (firewall service off, another firewall product) is shown on
+  the page as "applied, but"; the other layers stay.
+- Removing the agent (`--uninstall`) puts back everything the rules changed; before, blocks stayed.
+- Modes are called **Alert only** and **Block and alert** in the console (stored as `monitor`, `enforce`).
+
+Considered and not taken: a network filter driver (needs a signed kernel driver), blocking the
+sites' addresses (shared by many other sites behind the same content network).
+
+Limits: a browser set to *only* private DNS opens no pages until that setting is off; private DNS
+servers not on the list, VPNs and Tor get round site rules (preset application rule for the
+programs); a company proxy looks names up itself, so use **strict** there; computers without the
+agent need the network side (NDR sensor alerts, the company's firewall or DNS).
+
 ## 6. One policy core for both agents
 
 A new shared crate **`provigil-policy`**, used by both agents, so both behave the same:

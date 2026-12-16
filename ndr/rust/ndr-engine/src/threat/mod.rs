@@ -9,6 +9,7 @@ pub mod beacon_detector;
 pub mod entity_scorer;
 pub mod lateral_movement;
 pub mod jarm;
+pub mod jarm_scan;
 
 use std::sync::Arc;
 
@@ -189,7 +190,7 @@ fn spawn_threat_tasks(
     beacon_detector::spawn_beacon_detector(Arc::clone(&ch), redis_mux, ws_tx, Arc::clone(&is_leader));
     crate::enrichment::asset_intel::spawn_asset_intel(Arc::clone(&ch), Arc::clone(&is_leader));
     lateral_movement::spawn_lateral_movement_detector(Arc::clone(&ch), Arc::clone(&is_leader));
-    jarm::spawn_jarm_scanner(Arc::clone(&ch), Arc::clone(&is_leader));
+    jarm_scan::spawn_jarm_scanner(Arc::clone(&ch), Arc::clone(&is_leader));
     crate::triage::spawn_triage(Arc::clone(&ch), Arc::clone(&is_leader));
 
     tracing::info!("Threat background tasks started on elected leader (cloud_trust + entity_scorer run independently on every instance, see spawn_all)");

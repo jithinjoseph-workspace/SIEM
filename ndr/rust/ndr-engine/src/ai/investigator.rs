@@ -68,7 +68,7 @@ pub fn guard(mut v: AriaVerdict, e: &EvidenceFacts) -> AriaVerdict {
 /// that is an error, not a verdict, so nothing is stored.
 fn verdict_from_reply(raw: &str, community_id: &str) -> anyhow::Result<AriaVerdict> {
     if raw.trim().is_empty() {
-        anyhow::bail!("No AI provider answered. Add or fix one in Settings > AI Configuration.");
+        anyhow::bail!("The AI provider did not answer. Try again, or ask your platform administrator to test it in Settings > AI Configuration.");
     }
     match parse_verdict(raw) {
         Ok(v) => Ok(v),

@@ -83,6 +83,8 @@ pub static RULES: &[Rule] = provigil_common::access_rules! {
     // the Rules page shows which rules fired
     "/api/retrospective/fired-rules" => page("rules|retrospective", View, Full);
     "/api/honeypots" => page("honeypots", View, Full);
+    "/api/tls-servers" => page("alerts", View, Full);
+    "/api/tls-servers/setting" => ADMIN;
     "/api/evidence" => page(EVIDENCE, View, Work);
     "/api/arkime" => page(EVIDENCE, View, Work);
     // the recorded traffic itself

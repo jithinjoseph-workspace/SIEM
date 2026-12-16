@@ -1571,11 +1571,16 @@ struct ProtoAbuseRow {
     detail: String,
 }
 
+async fn protocol_rows(ch: &ClickhouseStorage, q: &str) -> Result<Vec<ProtoAbuseRow>, clickhouse::error::Error> {
+    // the client takes a single ? (as in the pattern "(?i)") for a value to fill in
+    ch.client.query(&q.replace('?', "??")).fetch_all().await
+}
+
 async fn detect_protocol_abuse(ch: &ClickhouseStorage, tenant: &str, sup: &SharedSuppressMap) {
     let db = db_for(tenant);
     let t  = esc(tenant);
     for (pat, tag, score, extra, q) in protocol_queries(&db, &t) {
-        let rows: Vec<ProtoAbuseRow> = match ch.client.query(&q).fetch_all().await {
+        let rows = match protocol_rows(ch, &q).await {
             Ok(r) => r,
             Err(e) => { tracing::warn!("multiflow[{tag}] {tenant}: {e}"); continue; }
         };
@@ -1593,6 +1598,37 @@ async fn detect_protocol_abuse(ch: &ClickhouseStorage, tenant: &str, sup: &Share
 #[cfg(test)]
 mod port_tests {
     use super::*;
+
+    /// Against a real ClickHouse (CLICKHOUSE_URL), in a database of its own.
+    #[tokio::test]
+    #[ignore]
+    async fn every_protocol_query_runs_and_finds_mail_and_controller_abuse() {
+        let ch = ClickhouseStorage::new();
+        let ev = |kind: &str, ago: u32, dst: &str, raw: &str| format!("(now() - {ago}, '10.0.0.5', '{dst}', '{kind}', '{raw}', 'prototest')");
+        let rows = [
+            ev("files", 5, "10.0.0.6", r#"{"source":"SMTP","filename":"Invoice.EXE","mime_type":"x"}"#),
+            ev("files", 5, "10.0.0.6", r#"{"source":"SMTP","filename":"notanexe","mime_type":"x"}"#),
+            ev("s7comm", 5, "10.0.0.7", r#"{"function_name":"PLC Stop"}"#),
+            ev("s7comm", 5, "10.0.0.8", r#"{"function_name":"Write Var"}"#),
+            ev("s7comm", 4 * 86400, "10.0.0.9", r#"{"function_name":"Read Var"}"#),
+        ];
+        for sql in [
+            "DROP DATABASE IF EXISTS ndr_prototest".to_string(),
+            "CREATE DATABASE ndr_prototest".to_string(),
+            "CREATE TABLE ndr_prototest.ndr_events (timestamp DateTime, src_ip String, dst_ip String, event_type LowCardinality(String), raw String, tenant_id LowCardinality(String)) ENGINE = MergeTree ORDER BY timestamp".to_string(),
+            format!("INSERT INTO ndr_prototest.ndr_events VALUES {}", rows.join(", ")),
+        ] {
+            ch.client.query(&sql).execute().await.unwrap();
+        }
+        let mut found = Vec::new();
+        for (_, tag, _, _, q) in protocol_queries("ndr_prototest", "prototest") {
+            let rows = protocol_rows(&ch, &q).await.unwrap_or_else(|e| panic!("{tag}: {e}"));
+            found.extend(rows.into_iter().map(|r| (tag, r.dst_ip, r.cnt)));
+        }
+        let _ = ch.client.query("DROP DATABASE ndr_prototest").execute().await;
+        let want = [("risky-mail-attachment", "10.0.0.6", 1), ("ot-critical-command", "10.0.0.7", 1), ("ot-new-control-command", "10.0.0.8", 1)];
+        assert_eq!(found, want.map(|(t, ip, n)| (t, ip.to_string(), n)));
+    }
 
     #[test]
     fn odd_ports() {

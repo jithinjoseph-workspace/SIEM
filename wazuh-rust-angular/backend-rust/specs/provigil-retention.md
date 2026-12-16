@@ -70,6 +70,7 @@ Known limits:
 Customer sizing documents ask for "N months hot, M months cold / immutable". ProVigil today has a single tier:
 - Events live on the master's NVMe disk.
 - When `SIEM_EVENTS_RETENTION_DAYS` runs out (default 7), the rows are **deleted** (siem-api `db.rs`, `apply_retention`). Alerts are kept 365 days. NDR events are kept 30 days (`config/clickhouse/init.sql`).
+- ClickHouse's records about itself (`system.*_log`, no client data) are kept 7 days, its own messages from warning up (`ndr-cluster.xml`, `ch1-config.xml`, 2026-12-16). On a server that ran before this, ClickHouse keeps the old records as `system.<name>_log_0` (or a higher number) after its restart: drop those once by hand.
 - There is no cheaper disk, no immutable copy, no backup of event data and no way to bring old data back.
 
 ## 2. The tiers

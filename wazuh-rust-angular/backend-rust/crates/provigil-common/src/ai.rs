@@ -195,8 +195,9 @@ async fn load_from_db(ch: &Client, use_case: &str) -> Vec<AiProvider> {
     );
 
     match ch.query(&sql).fetch_all::<Row>().await {
+        // siem-api stores the keys sealed
         Ok(rows) => rows.into_iter().map(|r| AiProvider {
-            name: r.name, provider_type: r.provider_type, api_key: r.api_key,
+            name: r.name, provider_type: r.provider_type, api_key: crate::secrets::open(&r.api_key),
             model: r.model, base_url: r.base_url, endpoint_path: r.endpoint_path,
             msg_format: r.msg_format, priority: r.priority,
         }).collect(),
@@ -246,6 +247,9 @@ async fn call_openai_compat(key: &str, model: &str, endpoint: &str, system: &str
         Err(e) => { error!("ai_providers: response parse failed: {e}"); return String::new(); }
     };
 
+    if let Some(m) = data["error"]["message"].as_str() {
+        warn!("ai_providers: {endpoint} refused the request: {m}");
+    }
     data["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().to_string()
 }
 
@@ -277,6 +281,9 @@ async fn call_anthropic(p: &AiProvider, system: &str, prompt: &str) -> String {
         Err(_) => return String::new(),
     };
 
+    if let Some(m) = data["error"]["message"].as_str() {
+        warn!("ai_providers: {endpoint} refused the request: {m}");
+    }
     data["content"][0]["text"].as_str().unwrap_or("").trim().to_string()
 }
 
@@ -309,6 +316,22 @@ mod node_tests {
 #[cfg(test)]
 mod embedding_tests {
     use super::*;
+
+    /// The stored (sealed) key opens and the provider answers; needs AGENT_KEYS_SECRET too.
+    #[tokio::test]
+    #[ignore]
+    async fn the_real_configured_provider_answers() {
+        let ch = Client::default()
+            .with_url(std::env::var("CLICKHOUSE_URL").unwrap_or_else(|_| "http://127.0.0.1:8123".into()))
+            .with_user(std::env::var("CLICKHOUSE_USER").unwrap_or_else(|_| "default".into()))
+            .with_password(crate::clickhouse::password());
+        for p in get_ai_providers(&ch, "threat").await {
+            assert!(!p.api_key.starts_with(crate::secrets::PREFIX), "{}: the key was not opened", p.name);
+            let answer = call_simple(&p, "You are a test assistant.", "Reply with exactly: OK").await;
+            println!("{} ({}): {answer:?}", p.name, p.model);
+            assert!(!answer.is_empty(), "{} did not answer", p.name);
+        }
+    }
 
     // Against the real, already-configured provider table (this project's local ClickHouse
     // has a working "OpenAI" row — see ndr.ai_providers):

@@ -41,6 +41,7 @@ export const routes: Routes = [
       { path: 'settings',    canActivate: [authGuard], loadComponent: () => import('../pages/analyst/settings/settings').then(m => m.Settings) },
       { path: 'support',        canActivate: [authGuard], loadComponent: () => import('../pages/analyst/support/support').then(m => m.Support) },
       { path: 'security',       canActivate: [authGuard], loadComponent: () => import('../pages/shared/two-step/two-step').then(m => m.TwoStep) },
+      { path: 'tls-servers',    canActivate: [authGuard], loadComponent: () => import('../pages/analyst/tls-servers/tls-servers').then(m => m.TlsServers) },
       { path: 'honeypots',      canActivate: [authGuard], loadComponent: () => import('../pages/analyst/honeypots/honeypots').then(m => m.Honeypots) },
       { path: 'retrospective',  canActivate: [authGuard], loadComponent: () => import('../pages/analyst/retrospective/retrospective').then(m => m.Retrospective) },
       /* ── ProVigil Unified SIEM Suite ── */

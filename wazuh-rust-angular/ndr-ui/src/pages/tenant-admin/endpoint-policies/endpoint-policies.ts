@@ -49,6 +49,8 @@ export class EndpointPolicies implements OnInit {
   /** the rule being edited (a copy), with its targets as one entry per line */
   draft = signal<(Rule & { text: string }) | null>(null);
   failing = computed(() => this.agents().filter(a => a.state !== 'applied'));
+  /** Rules applied, with a supporting step missing (e.g. the Windows firewall is off). */
+  partly = computed(() => this.agents().filter(a => a.state === 'applied' && a.error));
   /** "Ask AI": the request, the drafts that came back */
   askText = '';
   asking = signal(false);
@@ -194,8 +196,12 @@ export class EndpointPolicies implements OnInit {
     return t ? new Date(t * 1000).toLocaleString() : '';
   }
 
+  modeName(mode: string) {
+    return mode === 'enforce' ? 'Block and alert' : 'Alert only';
+  }
+
   summary(r: Rule) {
-    if (r.kind === 'safe_search') return 'Google, Bing and YouTube restricted in Edge and Chrome';
+    if (r.kind === 'safe_search') return 'Google, Bing and YouTube restricted in Edge, Chrome, Brave and Vivaldi';
     const shown = r.targets.slice(0, 4).join(', ');
     return r.targets.length > 4 ? `${shown} and ${r.targets.length - 4} more` : shown;
   }

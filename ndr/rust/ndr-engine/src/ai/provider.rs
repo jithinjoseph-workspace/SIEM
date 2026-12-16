@@ -37,6 +37,8 @@ pub async fn generate(
 
 /// ARIA chat — full conversation history → (text, emotion).
 /// Uses the same DB-driven provider list; adds multi-turn history support.
+/// Err (its text is for the person) when no provider answered: callers store answers, and an
+/// excuse stored as one would replace an earlier real analysis.
 pub async fn generate_chat(
     storage: &crate::storage::ClickhouseStorage,
     system: &str,
@@ -48,13 +50,16 @@ pub async fn generate_chat(
     for p in &providers {
         if !provigil_common::ai::usable(p) { continue; }
         let result = call_provider_chat(p, system, history, user_msg).await;
-        if let Ok((ref text, _)) = result {
-            if !text.is_empty() { return result; }
+        match result {
+            Ok((ref text, _)) if !text.is_empty() => return result,
+            Ok(_) => warn!("Chat provider '{}' returned empty", p.name),
+            Err(e) => warn!("Chat provider '{}' failed: {e}", p.name),
         }
-        warn!("Chat provider '{}' returned empty", p.name);
     }
-
-    env_fallback_chat(system, history, user_msg).await
+    if providers.is_empty() {
+        anyhow::bail!("AI not configured — add a provider in Settings > AI Configuration.");
+    }
+    anyhow::bail!("The AI provider did not answer. Try again, or ask your platform administrator to test it in Settings > AI Configuration.")
 }
 
 // ── Admin/test helpers (settings UI) ─────────────────────────────────────────
@@ -215,10 +220,4 @@ async fn call_claude_chat(
     let text = data["content"][0]["text"].as_str().unwrap_or("").trim().to_string();
     let (clean, emotion) = crate::ai::extract_emotion(&text);
     Ok((clean, emotion))
-}
-
-async fn env_fallback_chat(
-    _system: &str, _history: &[serde_json::Value], _user_msg: &str,
-) -> anyhow::Result<(String, String)> {
-    Ok(("AI not configured — add a provider in Settings > AI Configuration.".to_string(), "sad".to_string()))
 }

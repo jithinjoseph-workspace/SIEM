@@ -44,7 +44,13 @@ async fn main() -> anyhow::Result<()> {
 
     if args.iter().any(|a| a == "--uninstall" || a == "uninstall-service") {
         match service::uninstall_service() {
-            Ok(()) => println!("ProVigil Agent Windows service uninstalled successfully."),
+            Ok(()) => {
+                // without the agent nothing would ever lift the endpoint rules
+                if let Err(e) = provigil_agent::endpoint_policy::remove_all() {
+                    eprintln!("Endpoint policy not fully removed: {e}");
+                }
+                println!("ProVigil Agent Windows service uninstalled successfully.")
+            }
             Err(e) => eprintln!("Service uninstallation error: {e}"),
         }
         return Ok(());

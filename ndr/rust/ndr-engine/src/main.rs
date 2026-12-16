@@ -1009,6 +1009,8 @@ async fn main() {
 .route("/api/admin/sessions/:username",        delete(api::force_logout_user))
 .route("/api/admin/sessions/:username/device", delete(api::force_logout_device))
 .route("/api/monitor/kafka", get(monitor::kafka::kafka_status))
+.route("/api/tls-servers",         get(api::list_tls_servers))
+.route("/api/tls-servers/setting", axum::routing::put(api::set_tls_servers))
 .route("/api/honeypots",      get(api::list_honeypots).post(api::create_honeypot))
 .route("/api/honeypots/:id",  delete(api::remove_honeypot))
 .route("/api/retrospective/fired-rules", get(api::list_fired_rules))

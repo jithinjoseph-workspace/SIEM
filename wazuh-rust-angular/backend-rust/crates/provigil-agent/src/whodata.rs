@@ -45,7 +45,7 @@ pub struct AuditEvent {
 }
 
 /// The text of `<Data Name='name'>text</Data>` (either quote style).
-fn data<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn data<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     ['\'', '"'].iter().find_map(|q| between(xml, &format!("Name={q}{name}{q}>"), "<"))
 }
 

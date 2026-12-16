@@ -309,7 +309,6 @@ rm -f /tmp/ndr_deps_err
   curl wget git python3 python3-pip python3-requests \
   apt-transport-https gnupg2 \
   software-properties-common \
-  libpcre3 libpcre3-dev \
   ethtool docker.io \
   arp-scan iputils-arping snmp > /tmp/ndr_deps_install_err 2>&1) &
 DEPS_PID=$!
@@ -322,6 +321,17 @@ elif [ "$DEPS_RC" -ne 0 ]; then
     record_error "Base Packages" "some non-critical packages failed to install ($(tail -3 /tmp/ndr_deps_install_err 2>/dev/null | tr '\n' ' '))" "re-run manually once network is restored: apt-get install -y arp-scan iputils-arping snmp ethtool docker.io git python3 python3-pip"
 fi
 rm -f /tmp/ndr_deps_install_err
+
+# Gone from newer releases, and apt installs a whole list or nothing: in the list above it kept Docker out
+apt-get install -y -qq libpcre3 libpcre3-dev > /dev/null 2>&1 || true
+
+# Any other package that cannot be had does the same, so try Docker alone, and stop here if that fails
+if ! command -v docker >/dev/null 2>&1; then
+    warn "Docker is missing, installing it on its own..."
+    DOCKER_ERR=$(apt-get install -y -qq docker.io 2>&1 | tail -3 | tr '\n' ' ') || true
+    command -v docker >/dev/null 2>&1 \
+        || error "Docker could not be installed ($DOCKER_ERR). Check that this machine has internet and DNS (getent hosts archive.ubuntu.com), then run the installer again."
+fi
 
 # scapy needed for ARP isolation on the sensor
 pip3 install scapy --break-system-packages -q 2>/dev/null || pip3 install scapy -q 2>/dev/null || true

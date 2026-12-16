@@ -1176,7 +1176,7 @@ export class Soar implements OnInit {
         this.isolateReason = '';
         this.isolateError.set('');
         this.showIsolateModal.set(true);
-        this.api.getAgentStatus().subscribe({
+        if (this.hasNdr) this.api.getAgentStatus().subscribe({
             next: (s: any) => { if (s?.gateway) this.isolateGateway = s.gateway; },
             error: reportRxjsError,
         });

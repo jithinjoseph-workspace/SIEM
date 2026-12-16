@@ -307,7 +307,7 @@ export class Assets implements OnInit, AfterViewInit {
   fetchAndRenderThreatLandscape() {
     if (!this.threatLandscapeChart) return;
     // alerts per time slice and severity, counted by the server (not every alert)
-    this.api.getHitsTimeline(this.timeFilter).subscribe({
+    this.api.getNdrHitsTimeline(this.timeFilter).subscribe({
       next: (r: { buckets: { critical: number; high: number; medium: number; low: number }[] }) => {
         const nowMs = Date.now();
         let bucketMs = 3600 * 1000; // 24h default

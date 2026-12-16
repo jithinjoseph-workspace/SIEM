@@ -98,6 +98,7 @@ pub async fn telemetry(State(state): State<AppState>, Extension(ctx): Extension<
     let mut events_1h = 0u64;
     for t in crate::predictions::tenant_ids(&state) {
         events_1h += state.db.tenant_client(&t).query("SELECT count() FROM siem_events WHERE timestamp >= ?").bind(hour_ago).fetch_one::<u64>().await.unwrap_or(0);
+        events_1h += state.db.ndr_counts(&t, 1).await.map_or(0, |c| c.events);
     }
     Json(json!({
         "status": "ok", "cpu_usage_percent": cpu, "memory_used_gb": gb(used), "memory_total_gb": gb(total),
@@ -224,15 +225,22 @@ fn iso(ts: u32) -> String {
     chrono::DateTime::from_timestamp(ts as i64, 0).map(|d| d.to_rfc3339()).unwrap_or_default()
 }
 
-/// `GET /api/sensor-keys`: the NDR sensors registered for the tenant (no key material).
+/// `GET /api/sensor-keys`: the NDR sensors registered for the tenant (no key material); a platform admin
+/// who picked no tenant gets everyone's. The NDR engine keeps all tenants' keys in `ndr.sensor_keys`.
 pub async fn sensor_keys(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Json<Value> {
+    let everyone = ctx.is_super() && ctx.requested_tenant.as_deref().unwrap_or_default().is_empty();
     let rows = state
         .db
-        .tenant_client(&ctx.scope())
-        .query("SELECT id, key_prefix, tenant_id, name, hostname, interface_name, os_name, agent_z_status, agent_s_status, vector_status, arkime_status, arkime_url, active, toUInt32(created_at) AS created_at, toUInt32(last_seen) AS last_seen FROM sensor_keys FINAL ORDER BY created_at DESC")
+        .root()
+        .query("SELECT id, key_prefix, tenant_id, name, hostname, interface_name, os_name, agent_z_status, agent_s_status, vector_status, arkime_status, arkime_url, active, toUInt32(created_at) AS created_at, toUInt32(last_seen) AS last_seen FROM ndr.sensor_keys FINAL WHERE ? OR tenant_id = ? ORDER BY created_at DESC")
+        .bind(everyone)
+        .bind(ctx.scope())
         .fetch_all::<SensorRow>()
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|e| {
+            tracing::warn!("NDR sensors not read: {e}");
+            Vec::new()
+        });
     let keys: Vec<Value> = rows
         .into_iter()
         .map(|r| {

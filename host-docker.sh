@@ -43,6 +43,8 @@ GATEWAY_PUBLIC_HOSTS=$(get GATEWAY_PUBLIC_HOSTS)
 export GATEWAY_PUBLIC_HOSTS
 
 if [ "$BUILD" = 1 ]; then
+    # a small server does not hold the running platform and a build
+    docker compose --profile ndr stop
     for s in caddy ndr-ui auth-service siem-api ndr-engine; do
         echo "[*] Making the image: $s"
         docker compose --profile ndr build "$s"
@@ -50,12 +52,12 @@ if [ "$BUILD" = 1 ]; then
 fi
 docker compose --profile ndr up -d
 
-echo "[*] Waiting for the SIEM (the first start can take 5 minutes)..."
-for _ in $(seq 120); do
-    [ "$(docker inspect -f '{{.State.Health.Status}}' xdr-siem-api 2>/dev/null)" = healthy ] && READY=1 && break
+echo "[*] Waiting for the SIEM and the NDR engine (can take 10 minutes)..."
+for _ in $(seq 240); do
+    [ "$(docker inspect -f '{{.State.Health.Status}}' xdr-siem-api xdr-ndr-engine 2>/dev/null | sort -u)" = healthy ] && READY=1 && break
     sleep 3
 done
-[ -n "${READY:-}" ] || { docker logs --tail 30 xdr-siem-api; die "The SIEM is not ready"; }
+[ -n "${READY:-}" ] || { docker logs --tail 20 xdr-siem-api; docker logs --tail 20 xdr-ndr-engine; die "The SIEM or the NDR engine is not ready"; }
 NAME=$(get SITE_DOMAIN)
 echo "[OK] Open https://${NAME:-$(get SIEM_LAN_IP)}"
 echo "     The first super admin password is SUPER_ADMIN_PASS in $(pwd)/.env"

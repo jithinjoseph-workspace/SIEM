@@ -11,6 +11,7 @@ import { interval, Subscription } from 'rxjs';
 import { switchMap } from 'rxjs/operators';
 import { DotLottie } from '@lottiefiles/dotlottie-web';
 import { AriaService } from '../../services/aria/aria.service';
+import { pagesAt } from '../../app/pages';
 
 import { richText } from '../../utils/rich-text';
 interface ChatMessage {
@@ -405,6 +406,10 @@ export class AriaBot implements OnInit, AfterViewInit, OnDestroy {
     this.scrollToBottom();
 
     // the AI Copilot answers (siem-api copilot.rs), in one conversation
+    if (this.onNetwork()) {
+      this.askNetwork(msg);
+      return;
+    }
     this.httpPost('/api/v1/siem/copilot', { message: msg, conversation_id: this.copilotConversation }).subscribe({
       next: (data: any) => {
         this.isTyping = false;
@@ -421,6 +426,31 @@ export class AriaBot implements OnInit, AfterViewInit, OnDestroy {
       error: (e: any) => {
         this.isTyping = false;
         this.addBotMessage(e?.error?.message || 'The AI Copilot is not reachable right now. Try again in a moment.', 'sad');
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** Questions from the NDR pages, and of a client without SIEM and EDR, are about the network. */
+  private onNetwork(): boolean {
+    return pagesAt(this.router.url).some(p => p.module === 'ndr')
+      || (this.auth.hasFeature('ndr') && !this.auth.hasFeature('siem') && !this.auth.hasFeature('edr'));
+  }
+
+  /** The NDR engine answers: the AI Copilot does not see network alerts. */
+  private askNetwork(msg: string) {
+    this.ariaService.chat(msg, this.history.slice(0, -1)).subscribe({
+      next: (data: any) => {
+        this.isTyping = false;
+        const answer = String(data?.reply || 'I had trouble answering that.');
+        this.addBotMessage(answer, data?.emotion || 'idle');
+        this.history.push({ role: 'assistant', content: answer });
+        if (this.history.length > 20) this.history = this.history.slice(-20);
+        this.cdr.detectChanges();
+      },
+      error: (e: any) => {
+        this.isTyping = false;
+        this.addBotMessage(e?.error?.message || 'The NDR engine is not reachable right now. Try again in a moment.', 'sad');
         this.cdr.detectChanges();
       }
     });

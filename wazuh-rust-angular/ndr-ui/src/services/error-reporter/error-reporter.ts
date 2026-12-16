@@ -9,7 +9,8 @@ import { ErrorHandler, Injectable } from '@angular/core';
  */
 export function reportClientError(message: string, stack: string, url: string): void {
   try {
-    fetch('/api/client-errors', {
+    // the NDR engine stores them; siem-api drops them
+    fetch('/api/ndr/client-errors', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       keepalive: true, // request survives page unload/navigation

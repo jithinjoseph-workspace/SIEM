@@ -91,6 +91,41 @@ impl WindowCounts {
     }
 }
 
+/// Network (NDR) figures of a tenant, from the sensors' `ndr_events` and the engine's `ndr_hits`.
+#[derive(clickhouse::Row, serde::Deserialize, Debug, Default, Clone, PartialEq)]
+pub struct NdrCounts {
+    pub events: u64,
+    pub events_1h: u64,
+    /// Events of Agent-Z (flows and protocols) and of Agent-S (signatures).
+    pub agent_z: u64,
+    pub agent_s: u64,
+    pub alerts_1h: u64,
+    pub critical: u64,
+    pub high: u64,
+    pub medium: u64,
+    pub low: u64,
+}
+
+impl NdrCounts {
+    pub fn merge(&mut self, o: &NdrCounts) {
+        self.events += o.events;
+        self.events_1h += o.events_1h;
+        self.agent_z += o.agent_z;
+        self.agent_s += o.agent_s;
+        self.alerts_1h += o.alerts_1h;
+        self.critical += o.critical;
+        self.high += o.high;
+        self.medium += o.medium;
+        self.low += o.low;
+    }
+    pub fn alerts(&self) -> u64 {
+        self.critical + self.high + self.medium + self.low
+    }
+}
+
+const NDR_SEVERITIES: &str = "countIf(lower(toString(severity)) = 'critical') AS critical, countIf(lower(toString(severity)) = 'high') AS high, \
+    countIf(lower(toString(severity)) = 'medium') AS medium, countIf(lower(toString(severity)) = 'low') AS low";
+
 /// An alert column the history pages group by (a fixed column name, never caller input).
 #[derive(Debug, Clone, Copy)]
 pub enum AlertField {
@@ -1559,15 +1594,70 @@ impl ClickHouseDb {
             })
     }
 
+    /// The tenant's network figures of the last `hours` (and of the last hour).
+    pub async fn ndr_counts(&self, tenant_id: &str, hours: u32) -> Option<NdrCounts> {
+        if !self.is_connected() {
+            return None;
+        }
+        self.tenant_client(tenant_id)
+            .query(&format!(
+                "SELECT events, events_1h, agent_z, agent_s, alerts_1h, critical, high, medium, low FROM \
+                 (SELECT count() AS events, countIf(timestamp > now() - INTERVAL 1 HOUR) AS events_1h, countIf(source = 'agent-z') AS agent_z, countIf(source = 'agent-s') AS agent_s \
+                  FROM ndr_events WHERE timestamp > now() - toIntervalHour(?)) AS e CROSS JOIN \
+                 (SELECT countIf(timestamp > now() - INTERVAL 1 HOUR) AS alerts_1h, {NDR_SEVERITIES} \
+                  FROM ndr_hits FINAL WHERE timestamp > now() - toIntervalHour(?)) AS h"
+            ))
+            .bind(hours)
+            .bind(hours)
+            .fetch_one()
+            .await
+            .map_err(|e| warn!("Failed to count network events in ClickHouse: {}", e))
+            .ok()
+    }
+
+    /// The tenant's network alerts per source or destination IP of the last `hours`, most frequent first.
+    pub async fn ndr_top_values(&self, tenant_id: &str, hours: u32, field: AlertField, limit: usize) -> Option<Vec<(String, u64)>> {
+        let c = field.column();
+        self.ndr_pairs(tenant_id, &format!("SELECT {c} AS v, count() AS n FROM ndr_hits FINAL WHERE timestamp > now() - toIntervalHour(?) AND {c} != '' GROUP BY v ORDER BY n DESC LIMIT {limit}"), hours).await
+    }
+
+    /// The tenant's network events per protocol of the last `hours`, most frequent first.
+    pub async fn ndr_protocols(&self, tenant_id: &str, hours: u32) -> Option<Vec<(String, u64)>> {
+        self.ndr_pairs(tenant_id, "SELECT upper(toString(event_type)) AS v, count() AS n FROM ndr_events WHERE source = 'agent-z' AND timestamp > now() - toIntervalHour(?) AND event_type != '' GROUP BY v ORDER BY n DESC", hours).await
+    }
+
+    async fn ndr_pairs(&self, tenant_id: &str, sql: &str, hours: u32) -> Option<Vec<(String, u64)>> {
+        if !self.is_connected() {
+            return None;
+        }
+        self.tenant_client(tenant_id)
+            .query(sql)
+            .bind(hours)
+            .fetch_all()
+            .await
+            .map_err(|e| warn!("Failed to group network events in ClickHouse: {}", e))
+            .ok()
+    }
+
+    /// [`Self::alert_buckets`] of the tenant's network alerts.
+    pub async fn ndr_alert_buckets(&self, tenant_id: &str, now_ms: u64, bucket_ms: u64, buckets: usize) -> Option<Vec<[u64; 4]>> {
+        let sql = format!(
+            "SELECT intDiv(? - toUInt64(toUnixTimestamp(timestamp)) * 1000, ?) AS ago, {NDR_SEVERITIES} \
+             FROM ndr_hits FINAL WHERE timestamp > toDateTime(intDiv(?, 1000)) AND timestamp <= toDateTime(intDiv(?, 1000)) GROUP BY ago"
+        );
+        self.buckets(&sql, tenant_id, now_ms, bucket_ms, buckets).await
+    }
+
     /// Alerts in `buckets` time slices of `bucket_ms` ending at `now_ms`, oldest first:
     /// [critical 12+, high 8-11, medium 4-7, low 0-3] per slice.
-    pub async fn alert_buckets(
-        &self,
-        tenant_id: &str,
-        now_ms: u64,
-        bucket_ms: u64,
-        buckets: usize,
-    ) -> Option<Vec<[u64; 4]>> {
+    pub async fn alert_buckets(&self, tenant_id: &str, now_ms: u64, bucket_ms: u64, buckets: usize) -> Option<Vec<[u64; 4]>> {
+        let sql = "SELECT intDiv(? - timestamp, ?) AS ago, countIf(rule_level >= 12) AS critical, countIf(rule_level BETWEEN 8 AND 11) AS high, \
+                 countIf(rule_level BETWEEN 4 AND 7) AS medium, countIf(rule_level <= 3) AS low \
+                 FROM siem_alerts WHERE timestamp > ? AND timestamp <= ? GROUP BY ago";
+        self.buckets(sql, tenant_id, now_ms, bucket_ms, buckets).await
+    }
+
+    async fn buckets(&self, sql: &str, tenant_id: &str, now_ms: u64, bucket_ms: u64, buckets: usize) -> Option<Vec<[u64; 4]>> {
         if !self.is_connected() {
             return None;
         }
@@ -1582,11 +1672,7 @@ impl ClickHouseDb {
         let since = now_ms.saturating_sub(bucket_ms * buckets as u64);
         let rows = self
             .tenant_client(tenant_id)
-            .query(
-                "SELECT intDiv(? - timestamp, ?) AS ago, countIf(rule_level >= 12) AS critical, countIf(rule_level BETWEEN 8 AND 11) AS high, \
-                 countIf(rule_level BETWEEN 4 AND 7) AS medium, countIf(rule_level <= 3) AS low \
-                 FROM siem_alerts WHERE timestamp > ? AND timestamp <= ? GROUP BY ago",
-            )
+            .query(sql)
             .bind(now_ms)
             .bind(bucket_ms.max(1))
             .bind(since)

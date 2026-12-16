@@ -75,6 +75,44 @@ async fn counts_in(state: &AppState, ctx: &AuthCtx, hours: u32, all_tenants: boo
     total
 }
 
+/// Network (NDR) figures of the last `hours`, summed over every tenant for a super admin.
+pub async fn admin_ndr_counts(state: &AppState, ctx: &AuthCtx, hours: u32) -> crate::db::NdrCounts {
+    let mut total = crate::db::NdrCounts::default();
+    for t in scopes(state, ctx, true) {
+        if let Some(c) = state.db.ndr_counts(&t, hours).await {
+            total.merge(&c);
+        }
+    }
+    total
+}
+
+/// Network events of the last `hours` per protocol, most frequent first, as [`admin_ndr_counts`].
+pub async fn admin_ndr_protocols(state: &AppState, ctx: &AuthCtx, hours: u32) -> Vec<(String, u64)> {
+    let mut m: HashMap<String, u64> = HashMap::new();
+    for t in scopes(state, ctx, true) {
+        for (k, n) in state.db.ndr_protocols(&t, hours).await.unwrap_or_default() {
+            *m.entry(k).or_default() += n;
+        }
+    }
+    sorted_top(m.into_iter(), 8)
+}
+
+/// SIEM and network alerts per IP of the last `hours`, as [`admin_ndr_counts`].
+pub async fn admin_top_ips(state: &AppState, ctx: &AuthCtx, hours: u32, field: AlertField, limit: usize) -> Vec<(String, u64)> {
+    let mut m: HashMap<String, u64> = top_values(state, ctx, hours, field, limit, true).await.into_iter().collect();
+    for t in scopes(state, ctx, true) {
+        for (k, n) in state.db.ndr_top_values(&t, hours, field, limit).await.unwrap_or_default() {
+            *m.entry(k).or_default() += n;
+        }
+    }
+    sorted_top(m.into_iter(), limit)
+}
+
+/// The tenant's network alerts, sliced as [`alert_buckets`].
+pub async fn ndr_alert_buckets(state: &AppState, ctx: &AuthCtx, bucket_ms: u64, buckets: usize) -> Vec<[u64; 4]> {
+    state.db.ndr_alert_buckets(&ctx.scope(), now_ms(), bucket_ms, buckets).await.unwrap_or_else(|| vec![[0; 4]; buckets])
+}
+
 fn mem_counts(state: &AppState, ctx: &AuthCtx, all_tenants: bool) -> WindowCounts {
     let hour_ago = chrono::Utc::now() - chrono::Duration::hours(1);
     let events = mem_events(state, ctx, all_tenants);

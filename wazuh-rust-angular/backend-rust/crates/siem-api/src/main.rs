@@ -4282,19 +4282,18 @@ async fn get_stats_all_tenants_handler(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> impl IntoResponse {
-    let (c, (_, agent_z_events)) = tokio::join!(
+    let (c, ndr) = tokio::join!(
         history::admin_counts(&state, &ctx, history::DEFAULT_HOURS),
-        history::event_breakdown(&state, &ctx, history::DEFAULT_HOURS, true)
+        history::admin_ndr_counts(&state, &ctx, history::DEFAULT_HOURS)
     );
-    let agent_s_events = c.events.saturating_sub(agent_z_events);
 
     Json(serde_json::json!({
-        "events_total": c.events,
-        "hits_total": c.alerts(),
-        "events_1h": c.events_1h,
-        "hits_1h": c.alerts_1h,
-        "agent_z_events": agent_z_events,
-        "agent_s_events": agent_s_events
+        "events_total": c.events + ndr.events,
+        "hits_total": c.alerts() + ndr.alerts(),
+        "events_1h": c.events_1h + ndr.events_1h,
+        "hits_1h": c.alerts_1h + ndr.alerts_1h,
+        "agent_z_events": ndr.agent_z,
+        "agent_s_events": ndr.agent_s
     }))
 }
 
@@ -4302,8 +4301,12 @@ async fn get_severity_all_tenants_handler(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> impl IntoResponse {
-    let c = history::admin_counts(&state, &ctx, history::DEFAULT_HOURS).await;
-    let (critical, high, medium, low) = (c.critical(), c.high(), c.medium(), c.low());
+    let (c, ndr) = tokio::join!(
+        history::admin_counts(&state, &ctx, history::DEFAULT_HOURS),
+        history::admin_ndr_counts(&state, &ctx, history::DEFAULT_HOURS)
+    );
+    let (critical, high, medium, low) =
+        (c.critical() + ndr.critical, c.high() + ndr.high, c.medium() + ndr.medium, c.low() + ndr.low);
 
     let tenants_count = state.tenants.read().unwrap().len() as u64;
     let t_total = if tenants_count == 0 { 1 } else { tenants_count };
@@ -4322,11 +4325,17 @@ async fn get_top_ips_all_tenants_handler(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> impl IntoResponse {
-    Json(top_ips_json(&state, &ctx, true).await)
+    let (src, dst) = tokio::join!(
+        history::admin_top_ips(&state, &ctx, history::DEFAULT_HOURS, db::AlertField::SrcIp, 10),
+        history::admin_top_ips(&state, &ctx, history::DEFAULT_HOURS, db::AlertField::DstIp, 10)
+    );
+    // the Overview reads each row by name
+    let rows = |v: Vec<(String, u64)>| v.into_iter().map(|(ip, n)| serde_json::json!({ "ip": ip, "count": n })).collect::<Vec<_>>();
+    Json(serde_json::json!({ "top_src_ips": rows(src), "top_dst_ips": rows(dst) }))
 }
 
 /// The 10 source and destination IPs with the most alerts of the history window.
-async fn top_ips_json(state: &AppState, ctx: &AuthCtx, all_tenants: bool) -> serde_json::Value {
+async fn top_ips_json(state: &AppState, ctx: &AuthCtx) -> serde_json::Value {
     let (src, dst) = tokio::join!(
         history::top_values(
             state,
@@ -4334,7 +4343,7 @@ async fn top_ips_json(state: &AppState, ctx: &AuthCtx, all_tenants: bool) -> ser
             history::DEFAULT_HOURS,
             db::AlertField::SrcIp,
             10,
-            all_tenants
+            false
         ),
         history::top_values(
             state,
@@ -4342,7 +4351,7 @@ async fn top_ips_json(state: &AppState, ctx: &AuthCtx, all_tenants: bool) -> ser
             history::DEFAULT_HOURS,
             db::AlertField::DstIp,
             10,
-            all_tenants
+            false
         )
     );
     let pairs = |v: Vec<(String, u64)>| {
@@ -4357,11 +4366,10 @@ async fn get_protocols_all_tenants_handler(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> impl IntoResponse {
-    let (protocols, _) = history::event_breakdown(&state, &ctx, history::DEFAULT_HOURS, true).await;
-    let protocols: Vec<serde_json::Value> = protocols
+    let protocols: Vec<serde_json::Value> = history::admin_ndr_protocols(&state, &ctx, history::DEFAULT_HOURS)
+        .await
         .into_iter()
-        .take(8)
-        .map(|(p, c)| serde_json::json!([p, c]))
+        .map(|(p, n)| serde_json::json!({ "proto": p, "count": n }))
         .collect();
     Json(serde_json::json!({ "protocols": protocols }))
 }
@@ -4639,9 +4647,11 @@ async fn get_hits_handler(
 struct HitsTimelineQuery {
     /// "24h" (hourly), "7d" or "30d" (daily)
     range: Option<String>,
+    /// "ndr": the network alerts; else the SIEM's
+    source: Option<String>,
 }
 
-/// The tenant's alerts per time slice and severity (Assets page's threat landscape).
+/// The tenant's alerts per time slice and severity (Assets page's threat landscape, tenant Overview).
 async fn get_hits_timeline_handler(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
@@ -4652,7 +4662,11 @@ async fn get_hits_timeline_handler(
         Some("30d") => (86_400_000, 30),
         _ => (3_600_000, 24),
     };
-    let rows = history::alert_buckets(&state, &ctx, bucket_ms, buckets).await;
+    let rows = if q.source.as_deref() == Some("ndr") {
+        history::ndr_alert_buckets(&state, &ctx, bucket_ms, buckets).await
+    } else {
+        history::alert_buckets(&state, &ctx, bucket_ms, buckets).await
+    };
     Json(serde_json::json!({
         "bucket_ms": bucket_ms,
         "buckets": rows.iter().map(|[c, h, m, l]| serde_json::json!({ "critical": c, "high": h, "medium": m, "low": l })).collect::<Vec<_>>()
@@ -4663,7 +4677,7 @@ async fn get_top_ips_handler(
     State(state): State<AppState>,
     Extension(ctx): Extension<AuthCtx>,
 ) -> impl IntoResponse {
-    Json(top_ips_json(&state, &ctx, false).await)
+    Json(top_ips_json(&state, &ctx).await)
 }
 
 async fn get_severity_handler(

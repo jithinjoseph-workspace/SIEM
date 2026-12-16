@@ -34,6 +34,7 @@ describe('TenantOverview', () => {
             getNdrStats: () => of({ events_total: 200, events_1h: 3600, hits_1h: 2 }),
             getNdrStatsTimeline: () => of(Array(60).fill(60)),
             getSeverity: () => of({ critical: 0, high: 1, medium: 2, low: 3 }),
+            getNdrHitsTimeline: () => of({ buckets: [{ critical: 0, high: 0, medium: 3, low: 0 }, { critical: 0, high: 0, medium: 1, low: 0 }] }),
             getSensorEventCounts: () => of({ s1: 300 }),
             getSensorRecentIps: () => of({ s1: '10.0.0.5' }),
             getSensorAssignments: () => of({ assignments: [] }),
@@ -76,6 +77,11 @@ describe('TenantOverview', () => {
     expect(component.ingestEventsTotal()).toBe(1200);
     expect(component.ingestHits1h()).toBe(12);
     expect(component.zeroTrustStatus()).toBe('DEGRADED'); // 1/2 active = 50% (< 60%)
+  });
+
+  it('counts the network alerts with the SIEM ones', () => {
+    fixture.componentInstance.loadIngestStats();
+    expect(fixture.componentInstance.mediumThreats()).toBe(6);
   });
 
   it('adds up the event rate of the assigned modules only', () => {

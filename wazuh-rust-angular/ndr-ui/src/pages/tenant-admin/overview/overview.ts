@@ -510,14 +510,17 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
       this.ingestEventsTotal.set((Number(stats?.total_events) || 0) + (Number(ndr?.events_total) || 0));
       this.ingestLoaded.set(true);
     });
-    this.api.getSeverity().subscribe({
-      next: (sev: any) => {
-        this.criticalThreats.set(Number(sev?.critical) || 0);
-        this.highThreats.set(Number(sev?.high) || 0);
-        this.mediumThreats.set(Number(sev?.medium) || 0);
-        this.lowThreats.set(Number(sev?.low) || 0);
-      },
-      error: reportRxjsError,
+    forkJoin([
+      this.api.getSeverity().pipe(orNull),
+      // the last 7 days, as the SIEM's
+      has('ndr') ? this.api.getNdrHitsTimeline('7d').pipe(orNull) : of(null),
+    ]).subscribe(([siem, ndr]: any[]) => {
+      if (!siem && !ndr) return;
+      const sum = (level: string) => [siem, ...(ndr?.buckets ?? [])].reduce((n, s) => n + (Number(s?.[level]) || 0), 0);
+      this.criticalThreats.set(sum('critical'));
+      this.highThreats.set(sum('high'));
+      this.mediumThreats.set(sum('medium'));
+      this.lowThreats.set(sum('low'));
     });
     this.api.getSensorEventCounts().subscribe({
       next: (counts) => this.sensorEventCounts.set(counts || {}),

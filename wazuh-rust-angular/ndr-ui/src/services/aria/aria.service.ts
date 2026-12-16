@@ -22,8 +22,9 @@ export class AriaService {
 
   constructor(private http: HttpClient) {}
 
+  // the NDR engine's ARIA, which knows the network alerts (siem-api's /api/aria is the SIEM's AI Copilot)
   chat(message: string, history: any[]): Observable<any> {
-    return this.http.post('/api/aria/chat', { message, history });
+    return this.http.post('/api/ndr/aria/chat', { message, history });
   }
 
   ask(question: string) {
@@ -31,7 +32,7 @@ export class AriaService {
   }
 
   getStatus(): Observable<any> {
-    return this.http.get('/api/aria/status');
+    return this.http.get('/api/ndr/aria/status');
   }
 
   pollStatus(intervalMs = 30000): Observable<any> {

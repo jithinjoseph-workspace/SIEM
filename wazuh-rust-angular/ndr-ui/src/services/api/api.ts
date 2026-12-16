@@ -129,17 +129,18 @@ export class Api {
     return this.http.get<any[]>(`${this.ndrUrl}/hits`, params);
   }
 
-  /** Alerts per time slice and severity: 24h (hourly), 7d or 30d (daily), oldest first. */
-  getHitsTimeline(range: string): Observable<any> {
-    return this.http.get(`${this.baseUrl}/hits/timeline`, { params: { range } });
+  /** Network (NDR) alerts per time slice and severity: 24h (hourly), 7d or 30d (daily), oldest first. */
+  getNdrHitsTimeline(range: string): Observable<any> {
+    return this.http.get(`${this.baseUrl}/hits/timeline`, { params: { range, source: 'ndr' } });
   }
 
   getInterfaces(): Observable<string[]> {
     return this.http.get<string[]>(`${this.ndrUrl}/interfaces`);
   }
 
+  /** The local sensor's services and its gateway. */
   getAgentStatus(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/agent-status`);
+    return this.http.get(`${this.ndrUrl}/agent-status`);
   }
 
   getInterface(): Observable<any> {
@@ -397,12 +398,13 @@ export class Api {
     return this.http.get(`${this.baseUrl}/soar/status`);
   }
 
+  // The NDR engine's detection thresholds and sensitive countries (siem-api only answers "ok").
   getSettings(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/settings`);
+    return this.http.get(`${this.ndrUrl}/settings`);
   }
 
   updateSettings(data: any): Observable<any> {
-    return this.http.post(`${this.baseUrl}/settings`, data);
+    return this.http.post(`${this.ndrUrl}/settings`, data);
   }
 
   getGlobalSmtp(): Observable<any> {
@@ -478,24 +480,30 @@ export class Api {
     return this.http.get<any[]>(`${this.ndrUrl}/ai-suppressions`);
   }
 
+  // Trusted domains are the NDR engine's; it reports a failure as 200 with `error`.
+  private readonly failOnError = map((r: any) => {
+    if (r?.error) throw new Error(r.error);
+    return r;
+  });
+
   listTrustedDomains(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/trusted-domains`);
+    return this.http.get(`${this.ndrUrl}/trusted-domains`).pipe(this.failOnError);
   }
 
   addTrustedDomain(domain: string, category: string, tenantId: string, note: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/trusted-domains`, {
+    return this.http.post(`${this.ndrUrl}/trusted-domains`, {
       domain, category, tenant_id: tenantId, note
-    });
+    }).pipe(this.failOnError);
   }
 
   deleteTrustedDomain(domain: string, tenantId: string): Observable<any> {
-    return this.http.post(`${this.baseUrl}/trusted-domains/delete`, {
+    return this.http.post(`${this.ndrUrl}/trusted-domains/delete`, {
       domain, tenant_id: tenantId
-    });
+    }).pipe(this.failOnError);
   }
 
   aiSuggestTrustedDomains(): Observable<any> {
-    return this.http.post(`${this.baseUrl}/trusted-domains/ai-suggest`, {});
+    return this.http.post(`${this.ndrUrl}/trusted-domains/ai-suggest`, {}).pipe(this.failOnError);
   }
 
   getAssets(): Observable<any[]> {
@@ -746,7 +754,7 @@ export class Api {
   }
 
   getClientErrors(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/admin/client-errors`);
+    return this.http.get(`${this.ndrUrl}/admin/client-errors`);
   }
 
 

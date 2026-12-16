@@ -452,12 +452,19 @@
       <!-- Right Workspace: Interactive Permission Studio -->
       <div class="studio-permissions">
         <div class="studio-perm-toolbar">
-          <div class="studio-search-box">
-            <lucide-icon [name]="SearchIcon" class="w-4 h-4 text-slate-400"></lucide-icon>
-            <input type="text"
-                   [ngModel]="permSearch()"
-                   (ngModelChange)="permSearch.set($event)"
-                   placeholder="Search pages (e.g. Risk Fabric, Intent, Honeypots, Copilot, FIM)..." />
+          <div class="studio-toolbar-top">
+            <div class="studio-search-box">
+              <lucide-icon [name]="SearchIcon" class="w-4 h-4 text-slate-400"></lucide-icon>
+              <input type="text"
+                     [ngModel]="permSearch()"
+                     (ngModelChange)="permSearch.set($event)"
+                     placeholder="Search pages (e.g. Risk Fabric, Intent, Honeypots, Copilot, FIM)..." />
+            </div>
+
+            <div class="studio-bulk-btns">
+              <button type="button" class="bulk-btn grant" (click)="grantAllLicensed()">Grant All</button>
+              <button type="button" class="bulk-btn clear" (click)="clearAllPermissions()">Clear</button>
+            </div>
           </div>
 
           <div class="studio-filter-tabs">
@@ -469,11 +476,6 @@
                     (click)="permServiceFilter.set(cat.id)">
               {{ cat.id === 'shared' ? 'Overview' : (cat.id | uppercase) }}
             </button>
-          </div>
-
-          <div class="studio-bulk-btns">
-            <button type="button" class="bulk-btn grant" (click)="grantAllLicensed()">Grant All</button>
-            <button type="button" class="bulk-btn clear" (click)="clearAllPermissions()">Clear</button>
           </div>
         </div>
 

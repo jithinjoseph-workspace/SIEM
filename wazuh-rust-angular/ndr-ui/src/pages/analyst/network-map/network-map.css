@@ -113,65 +113,77 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid #1e3a2f;
-  background: #0b1612;
+  padding: 8px 18px 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0a0a0d;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.metric-pill--blue {
-  border: 1px solid #1e3a8a;
-  background: #0c1426;
+.metric-pill:hover {
+  border-color: rgba(255, 255, 255, 0.26);
+  background: #101015;
 }
 
-.metric-pill--red {
-  border: 1px solid #7f1d1d;
-  background: #1f0b0e;
-}
-
+.metric-pill--blue,
+.metric-pill--red,
 .metric-pill--amber {
-  border: 1px solid #78350f;
-  background: #1c1208;
+  border-color: rgba(255, 255, 255, 0.14);
+  background: #0a0a0d;
 }
 
 .metric-icon {
-  display: grid;
-  place-items: center;
-  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #1c1b24;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #a855f7;
+  flex-shrink: 0;
 }
 
 .metric-icon--blue {
-  color: #7ca3ff;
+  background: #1c1b24;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #c084fc;
 }
 
 .metric-icon--red {
-  color: #f43f5e;
+  background: #3a1219;
+  border-color: rgba(244, 63, 94, 0.25);
+  color: #fca5a5;
 }
 
 .metric-icon--amber {
-  color: #f59e0b;
+  background: #2b1d0b;
+  border-color: rgba(245, 158, 11, 0.25);
+  color: #fbbf24;
 }
 
 .metric-body {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .metric-label {
-  color: #ffffff;
+  color: #d4d4d8;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 .metric-value {
   color: #ffffff;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 20px;
-  font-weight: 800;
-  line-height: 1;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Refresh Button */

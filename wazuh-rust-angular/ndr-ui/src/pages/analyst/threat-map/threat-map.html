@@ -23,12 +23,22 @@
         Live telemetry
       </div>
       <div class="tm-stat-chip">
-        <span class="tm-stat-label">Vectors</span>
-        <span class="tm-stat-val">{{ attackSources.length }}</span>
+        <span class="tm-stat-icon" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+        </span>
+        <div class="tm-stat-body">
+          <span class="tm-stat-label">Vectors</span>
+          <span class="tm-stat-val">{{ attackSources.length }}</span>
+        </div>
       </div>
       <div class="tm-stat-chip">
-        <span class="tm-stat-label">Total hits</span>
-        <span class="tm-stat-val">{{ totalAttacks.toLocaleString() }}</span>
+        <span class="tm-stat-icon tm-stat-icon--danger" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        </span>
+        <div class="tm-stat-body">
+          <span class="tm-stat-label">Total hits</span>
+          <span class="tm-stat-val">{{ totalAttacks.toLocaleString() }}</span>
+        </div>
       </div>
     </div>
   </div>
@@ -72,8 +82,12 @@
 
       <!-- Empty -->
       <div *ngIf="!loading && attackSources.length === 0" class="tm-empty">
-        <lucide-icon [name]="ShieldIcon" class="w-8 h-8"></lucide-icon>
-        <span>No external attack data in the last 24 hours</span>
+        <div class="tm-empty-card">
+          <span class="tm-empty-icon-box">
+            <lucide-icon [name]="ShieldIcon" class="w-5 h-5"></lucide-icon>
+          </span>
+          <span>No external attack data in the last 24 hours</span>
+        </div>
       </div>
     </div>
 
@@ -83,9 +97,9 @@
       <!-- Top sources -->
       <div class="tm-panel">
         <div class="tm-panel-header">
-          <lucide-icon [name]="TargetIcon" class="w-4 h-4"></lucide-icon>
-          Top Attack Sources
-          <span class="tm-panel-hint">tap row for details</span>
+          <span class="tm-panel-icon-box"><lucide-icon [name]="TargetIcon" class="w-3.5 h-3.5"></lucide-icon></span>
+          <span>Top Attack Sources</span>
+          <span class="tm-panel-hint">TAP ROW FOR DETAILS</span>
         </div>
         <div class="tm-source-list" *ngIf="attackSources.length > 0; else noSources">
           <div *ngFor="let src of attackSources.slice(0,8); let i = index"
@@ -110,7 +124,13 @@
           </div>
         </div>
         <ng-template #noSources>
-          <div class="tm-no-data">No attack data yet</div>
+          <div class="tm-no-data">
+            <span class="tm-empty-icon-box">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 14.14 14.14"/></svg>
+            </span>
+            <strong>No attack data yet</strong>
+            <span>Waiting for inbound sensor events</span>
+          </div>
         </ng-template>
 
         <!-- Attack detail panel — shown when a country is selected -->
@@ -144,25 +164,25 @@
       <!-- Network Exposure -->
       <div class="tm-panel">
         <div class="tm-panel-header">
-          <lucide-icon [name]="TrendIcon" class="w-4 h-4"></lucide-icon>
-          Network Exposure
+          <span class="tm-panel-icon-box"><lucide-icon [name]="TrendIcon" class="w-3.5 h-3.5"></lucide-icon></span>
+          <span>Network Exposure</span>
         </div>
         <div class="tm-exposure-grid">
           <div class="tm-exposure-stat">
-            <span class="tm-exposure-label">Unique Countries</span>
+            <span class="tm-exposure-label"><i class="dot-white"></i>Unique Countries</span>
             <span class="tm-exposure-val">{{ attackSources.length }}</span>
           </div>
           <div class="tm-exposure-stat">
-            <span class="tm-exposure-label">Attack Vectors</span>
-            <span class="tm-exposure-val accent">{{ attackSources.length }}</span>
+            <span class="tm-exposure-label"><i class="dot-purple"></i>Attack Vectors</span>
+            <span class="tm-exposure-val">{{ attackSources.length }}</span>
           </div>
           <div class="tm-exposure-stat">
-            <span class="tm-exposure-label">Total Hits</span>
+            <span class="tm-exposure-label"><i class="dot-cyan"></i>Total Hits</span>
             <span class="tm-exposure-val">{{ totalAttacks.toLocaleString() }}</span>
           </div>
           <div class="tm-exposure-stat">
-            <span class="tm-exposure-label">Top Threat</span>
-            <span class="tm-exposure-val danger">{{ attackSources[0]?.country || '—' }}</span>
+            <span class="tm-exposure-label"><i class="dot-red"></i>Top Threat</span>
+            <span class="tm-exposure-val">{{ attackSources[0]?.country || '—' }}</span>
           </div>
         </div>
       </div>

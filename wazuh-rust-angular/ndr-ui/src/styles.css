@@ -95,6 +95,52 @@ main table td code {
   font-size: 12px;
 }
 
+/* Global Unified AegisSec LIVE Label */
+body .tower-live-badge,
+body .live-pill,
+body .ov-live-pill,
+body .tm-live-pill,
+body .status-live-chip {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 5px 12px !important;
+  border-radius: 8px !important;
+  background: #0d1012 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #4ade80 !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  line-height: 1 !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+body .tower-live-badge .live-text {
+  color: #4ade80 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.12em !important;
+}
+
+body .tower-live-badge .live-pulse-dot,
+body .live-pill i,
+body .live-pill > span:first-child:empty,
+body .ov-live-pill .pulse,
+body .tm-live-pill .tm-live-dot,
+body .status-live-chip .live-dot {
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 50% !important;
+  background: #4ade80 !important;
+  box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.2), 0 0 8px rgba(74, 222, 128, 0.5) !important;
+  animation: none !important;
+  flex-shrink: 0 !important;
+}
+
 /* Global AegisSec uniform dropdown style across all pages & sections (excluding navbar) */
 body select:not([multiple]):not(.tower-range-select):not(nav select):not(.navbar select):not(.topbar select):not(.tower-navbar select) {
   appearance: none !important;

@@ -834,14 +834,14 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
   padding: 4px 16px 4px 4px !important;
   border-radius: 12px !important;
   background: linear-gradient(180deg, #2B2834 0%, #0F0D18 100%) !important;
-  border: 1px solid rgba(221, 184, 255, 0.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
   color: #E6E0F0 !important;
-  font-family: "Instrument Sans", var(--font-sans, sans-serif) !important;
+  font-family: var(--font-sans) !important;
   font-size: 14px !important;
   font-weight: 600 !important;
   line-height: 20px !important;
   letter-spacing: 0.1px !important;
-  box-shadow: 0 10px 15px -3px rgba(124, 3, 211, 0.25), 0 4px 6px -4px rgba(124, 3, 211, 0.25) !important;
+  box-shadow: none !important;
   cursor: pointer !important;
   user-select: none !important;
   white-space: nowrap !important;
@@ -849,8 +849,8 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 }
 
 .analyst-layout .analyst-content .aegis-refresh-btn:hover:not(:disabled) {
-  border-color: #DDB8FF !important;
-  box-shadow: 0 10px 15px -3px rgba(124, 3, 211, 0.4), 0 4px 6px -4px rgba(124, 3, 211, 0.4) !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: none !important;
 }
 
 .analyst-layout .analyst-content .aegis-refresh-btn:active:not(:disabled) {
@@ -859,7 +859,8 @@ body.has-analyst-sidebar app-navbar .notification-link:hover {
 
 .analyst-layout .analyst-content .aegis-refresh-btn:focus-visible {
   outline: none !important;
-  box-shadow: 0 0 0 2px #DDB8FF !important;
+  border-color: #ffffff !important;
+  box-shadow: none !important;
 }
 
 .analyst-layout .analyst-content .aegis-refresh-btn:disabled {

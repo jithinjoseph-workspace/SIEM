@@ -5,7 +5,7 @@ import { LucideAngularModule, Terminal, RefreshCw, Monitor, Copy, CheckCircle2, 
 import { SiemService } from '../../services/siem/siem.service';
 import {
   AgentDeployService, DeployOs, DeployParams, ServerInfo, WinInstallMode,
-  canDeploy, defaultManagerUrl, fetchManagerUrl, fetchServerInfo, downloadText, generateAgentName, installCommand, isLoopbackManager, isValidAgentName, onConsoleHost,
+  canDeploy, defaultManagerUrl, fetchManagerUrl, fetchServerInfo, downloadText, generateAgentName, installCommand, isLoopbackManager, isValidAgentName, agentUrl, proxyUrl,
   linuxDeployScript, startCommand, windowsBatScript,
 } from '../../services/siem/agent-deploy';
 
@@ -43,6 +43,8 @@ export class AgentDeploy implements OnInit {
   deployManagerUrl = signal<string>(defaultManagerUrl());
   private serverInfo = signal<ServerInfo | null>(null);
   deployManagerLoopback = computed(() => isLoopbackManager(this.deployManagerUrl()));
+  /** A tunnel or proxy address was typed (no port). */
+  deployProxy = computed(() => !!proxyUrl(this.deployManagerUrl()));
   deployAgentName = signal<string>('');
   /** Each PC enrolls under its own computer name: one command for any number of PCs. */
   useComputerName = signal(true);
@@ -81,7 +83,7 @@ export class AgentDeploy implements OnInit {
     // the box starts with the server's DNS name (else its address); the commands use the box's
     // host, so what it shows, or what is typed in it, is what agents get
     Promise.all([fetchManagerUrl(), fetchServerInfo()]).then(([url, info]) => {
-      this.deployManagerUrl.set(info ? onConsoleHost(info.https_url, url, info.server_name) : url);
+      this.deployManagerUrl.set(info ? agentUrl(info, url) : url);
       this.serverInfo.set(info && { ...info, server_name: '' });
     });
     this.deploy.tenantKey().subscribe(r => {

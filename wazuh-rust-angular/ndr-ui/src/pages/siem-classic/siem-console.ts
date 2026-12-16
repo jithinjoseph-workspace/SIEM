@@ -7,7 +7,7 @@ import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../../services/auth/auth';
 import { Api } from '../../services/api/api';
 import { SiemService } from './core/services/siem.service';
-import { SiemService as TenantSiemService } from '../../services/siem/siem.service';
+import { SiemService as TenantSiemService, outcomeText } from '../../services/siem/siem.service';
 import { Agent, Alert, RawEvent, Rule, SiemStats, AiAnalysisResponse, AiAnalysisRequest, AiChatMessage, ProcessNode } from './core/models/siem.models';
 import { CyberThreatGlobeComponent } from './components/cyber-threat-globe/cyber-threat-globe.component';
 import { AlertCausalityModalComponent, CaseLink } from './components/alert-causality-modal/alert-causality-modal';
@@ -527,7 +527,7 @@ export class SiemConsole implements OnInit, OnDestroy {
     else this.router.navigate(['/analyst/siem-collectors']);
   }
 
-  /** `extra`: the action's own fields (kill_process: pid + image, quarantine_file: path). */
+  /** `extra`: the action's own fields (kill_process: pid + image + guid, quarantine_file: path). */
   executeActiveResponse(action: 'block_ip' | 'kill_process' | 'quarantine_file' | 'yara_scan' | 'restart_agent' | 'unblock_ip', target: string, agentId = '001', extra: Record<string, unknown> = {}) {
     if (!target) return;
     this.activeResponseStatus.set(`Dispatching ${action} against ${target} to Agent ${agentId}...`);
@@ -547,8 +547,8 @@ export class SiemConsole implements OnInit, OnDestroy {
       .then(async res => {
         const body = await res.json().catch(() => ({}));
         // the manager's own answer (sent, refused by the decision gate, invalid...)
-        this.activeResponseStatus.set(res.ok ? `✓ ${body.message || `${action} sent to Agent ${agentId}`}` : `[REFUSED] ${body.message || `HTTP ${res.status}`}`);
-        setTimeout(() => this.activeResponseStatus.set(null), 8000);
+        this.activeResponseStatus.set(res.ok ? outcomeText(body, `${action} sent to Agent ${agentId}`) : `[REFUSED] ${body.message || `HTTP ${res.status}`}`);
+        setTimeout(() => this.activeResponseStatus.set(null), 15000);
       })
       .catch(err => {
         this.activeResponseStatus.set(`[ERROR] Failed to queue active response: ${err}`);

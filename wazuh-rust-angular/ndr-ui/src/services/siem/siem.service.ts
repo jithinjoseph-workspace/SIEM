@@ -45,6 +45,12 @@ import {
   FleetNodeInfo,
   SimulateTripwireRequest, ComplianceProfile, ComplianceProfileResponse, LiveResponseRequest, TamperStatus } from './siem.models';
 
+/** The answer to an endpoint action: ✓ only when it is done or sent, not when the agent failed. */
+export function outcomeText(r: { status?: string; message?: string } | null, fallback: string): string {
+  const mark = r?.status === 'failed' ? '✗ Failed:' : r?.status === 'gone' || r?.status === 'no_answer' ? 'ℹ' : '✓';
+  return `${mark} ${r?.message || fallback}`;
+}
+
 @Injectable({
   providedIn: 'root'
 })

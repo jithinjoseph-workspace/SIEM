@@ -14,6 +14,17 @@ import routes.caddy
 # Production: automatic TLS (Let's Encrypt / ZeroSSL) for SITE_DOMAIN, with HTTP->HTTPS redirects.
 # With the default (localhost) Caddy serves https://localhost with its local CA.
 {$SITE_DOMAIN:localhost} {
+    import agent_routes
+    import xdr_routes
+}
+
+# A test link of Cloudflare (cloudflared tunnel --url http://localhost:8081): one address for the
+# console and the agents. The console comes from the development server (CONSOLE_DEV).
+http://*.trycloudflare.com {
+    import agent_routes
+    handle {
+        reverse_proxy http://{$CONSOLE_DEV:host.docker.internal:4200}
+    }
     import xdr_routes
 }
 

@@ -67,7 +67,7 @@
 
           <div *ngIf="actionsMenuOpen()" class="actions-dropdown">
             <button *ngIf="focalProcess() as proc" type="button" class="dropdown-item danger"
-              (click)="triggerAction('kill_process', '' + proc.pid, { pid: proc.pid, image: proc.image })">
+              (click)="triggerAction('kill_process', '' + proc.pid, { pid: proc.pid, image: proc.image, guid: proc.guid })">
               Terminate {{ proc.name }} (PID {{ proc.pid }})
             </button>
             <button *ngIf="focalProcess()?.image || alert().decoded.file_path" type="button" class="dropdown-item warn"
@@ -198,6 +198,9 @@
           </button>
         </div>
 
+        <button *ngIf="selectedProcess() as p" type="button" class="ar-btn danger terminate-selected" (click)="terminateSelected()">
+          Terminate {{ p.name }} (PID {{ p.pid }})
+        </button>
         <button type="button" class="btn-copy-icon" (click)="copySelectedTelemetry()" title="Copy selected node details">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -378,7 +381,7 @@
             </button>
             <ng-container *ngIf="focalProcess() as proc">
               <button type="button" class="ar-btn danger"
-                (click)="triggerAction('kill_process', '' + proc.pid, { pid: proc.pid, image: proc.image })">
+                (click)="triggerAction('kill_process', '' + proc.pid, { pid: proc.pid, image: proc.image, guid: proc.guid })">
                 Terminate {{ proc.name }} (PID {{ proc.pid }})
               </button>
               <button *ngIf="proc.image" type="button" class="ar-btn"

@@ -12,9 +12,9 @@ import {
   Bug, Boxes, ArrowUpCircle, Zap, Power, ScanSearch,
   ChevronDown, ChevronUp, Clock, ShieldCheck, SlidersHorizontal
 } from 'lucide-angular';
-import { SiemService } from '../../../services/siem/siem.service';
+import { SiemService, outcomeText } from '../../../services/siem/siem.service';
 import { AuthService } from '../../../services/auth/auth';
-import { defaultManagerUrl, fetchManagerUrl, fetchServerInfo, onConsoleHost, downloadText } from '../../../services/siem/agent-deploy';
+import { defaultManagerUrl, fetchManagerUrl, fetchServerInfo, agentUrl, downloadText } from '../../../services/siem/agent-deploy';
 import { AgentDeploy } from '../../../components/agent-deploy/agent-deploy';
 import { DeployAgreement } from '../../../components/deploy-agreement/deploy-agreement';
 import { Agent, AgentInventory, ScaCheckResult, RawEvent, LiveResponseRequest, TamperStatus } from '../../../services/siem/siem.models';
@@ -456,7 +456,7 @@ export class Agents implements OnInit {
     });
     // Resolve the real LAN IP from the backend so deploy commands work from any client
     // the address agents use: the gateway (TLS) on the host this console is reached at
-    Promise.all([fetchManagerUrl(), fetchServerInfo()]).then(([url, info]) => this.deployManagerUrl.set(info ? onConsoleHost(info.https_url, url, info.server_name) : url));
+    Promise.all([fetchManagerUrl(), fetchServerInfo()]).then(([url, info]) => this.deployManagerUrl.set(info ? agentUrl(info, url) : url));
   }
 
   loadAgents() {
@@ -747,7 +747,7 @@ Its agent.conf is removed. Its agents keep their other groups (or go back to 'de
     if (!ag || (confirmText && !confirm(confirmText))) return;
     this.agentActionFeedback.set(`Sending '${action}' to ${ag.name}…`);
     this.siem.sendEdrAction(ag.id, action, params).subscribe({
-      next: (r) => this.agentActionFeedback.set(`✓ ${r?.message || 'Sent'}. The result arrives as an active-response event from the agent.`),
+      next: (r) => this.agentActionFeedback.set(action === 'kill_process' ? outcomeText(r, 'Sent') : `✓ ${r?.message || 'Sent'}. The result arrives as an active-response event from the agent.`),
       error: (err) => this.agentActionFeedback.set(`✗ ${err?.error?.message || err?.statusText || 'request failed'}`),
     });
   }

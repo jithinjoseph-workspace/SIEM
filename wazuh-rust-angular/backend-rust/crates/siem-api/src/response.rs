@@ -363,6 +363,7 @@ pub async fn confirmed(state: &AppState, agent: &str, done: &Done) {
                 let _ = put(state, &tenant, DocTable::Blocks, &b.id, &b).await;
             }
         }
+        Done::Kill(_) => {}
         Done::Isolation { id, error } => {
             for mut i in all::<Isolation>(state, &tenant, DocTable::Isolations).await.into_iter().filter(|i| waits(&i.status)) {
                 let mut d: Value = serde_json::from_str(&i.enforcement_detail).unwrap_or_default();

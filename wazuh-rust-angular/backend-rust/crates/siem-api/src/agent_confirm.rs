@@ -21,6 +21,27 @@ const STAMP: usize = 20;
 pub enum Done {
     Block { ip: String, error: Option<String> },
     Isolation { id: String, error: Option<String> },
+    Kill(Killed),
+}
+
+/// The answer of `kill-process`: status `success`, `gone` (nothing was running any more) or `failed`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Killed {
+    pub id: String,
+    pub status: String,
+    pub message: String,
+}
+
+type Waiting = HashMap<(String, String), tokio::sync::oneshot::Sender<Killed>>;
+static KILLS: LazyLock<Mutex<Waiting>> = LazyLock::new(Default::default);
+
+/// The agent's answer to kill request `id`; register before the request is sent.
+pub fn expect_kill(agent: &str, id: &str) -> tokio::sync::oneshot::Receiver<Killed> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut kills = KILLS.lock().unwrap();
+    kills.retain(|_, w| !w.is_closed());
+    kills.insert((agent.to_string(), id.to_string()), tx);
+    rx
 }
 
 /// A block program that started and has not ended yet.
@@ -43,6 +64,13 @@ pub fn read(open: &mut HashMap<(String, String), Run>, agent: &str, lines: &[Str
             if let (Some(id), Some(status)) = (v["id"].as_str(), v["status"].as_str()) {
                 let error = (status != "success").then(|| v["message"].as_str().unwrap_or("failed").to_string());
                 out.push(Done::Isolation { id: id.into(), error });
+            }
+            continue;
+        }
+        if name == "kill-process" {
+            let Ok(v) = serde_json::from_str::<Value>(message) else { continue };
+            if let (Some(id), Some(status)) = (v["id"].as_str(), v["status"].as_str()) {
+                out.push(Done::Kill(Killed { id: id.into(), status: status.into(), message: v["message"].as_str().unwrap_or("").into() }));
             }
             continue;
         }
@@ -92,6 +120,12 @@ pub async fn on_lines(state: &crate::AppState, agent: &str, lines: &[String]) {
     static OPEN: LazyLock<Mutex<HashMap<(String, String), Run>>> = LazyLock::new(Default::default);
     let done = read(&mut OPEN.lock().unwrap(), agent, lines);
     for d in done {
+        if let Done::Kill(k) = d {
+            if let Some(w) = KILLS.lock().unwrap().remove(&(agent.to_string(), k.id.clone())) {
+                let _ = w.send(k);
+            }
+            continue;
+        }
         if let Done::Block { ip, error } = &d {
             let changed: Vec<_> = {
                 let mut list = state.active_responses.write().unwrap();
@@ -163,6 +197,17 @@ mod tests {
         assert_eq!(read(&mut open, "001", &lines("active-response/bin/firewall-drop", &["Starting", ADD, "Aborted"])), ok(None), "already in place");
         assert!(read(&mut open, "001", &lines(netsh, &["Starting", &ADD.replace("add", "delete"), "Ended"])).is_empty(), "the end of a block is not a block");
         assert!(read(&mut open, "001", &["short".into(), "é".repeat(30)]).is_empty());
+    }
+
+    #[test]
+    fn a_kill_answers_with_its_id() {
+        let got = read(&mut HashMap::new(), "001", &lines(r"active-response\bin\kill-process.exe", &[
+            "Starting",
+            r#"{"version":1,"command":"add","parameters":{"extra_args":["pid=7","id=k1"]}}"#,
+            r#"{"message":"a.exe (7) had already closed","id":"k1","killed":[],"status":"gone","script":"kill-process"}"#,
+            r#"{"message":"Process 9 killed","status":"success","script":"kill-process"}"#,
+        ]));
+        assert_eq!(got, vec![Done::Kill(Killed { id: "k1".into(), status: "gone".into(), message: "a.exe (7) had already closed".into() })], "an older agent's line has no id");
     }
 
     #[test]

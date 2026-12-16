@@ -67,6 +67,9 @@
         <span *ngIf="deployManagerLoopback()" class="block mt-1 text-xs text-amber-400">
           ⚠️ This address only works when the agent runs on this same machine. For remote endpoints, use your LAN IP (e.g. 192.168.x.x).
         </span>
+        <span *ngIf="deployProxy()" class="block mt-1 text-xs text-amber-400">
+          Tunnel or proxy address (port 443): the agent uses HTTPS only, no gRPC. The tunnel must lead to Caddy (port 8081). Windows only.
+        </span>
       </label>
 
       <label class="block">

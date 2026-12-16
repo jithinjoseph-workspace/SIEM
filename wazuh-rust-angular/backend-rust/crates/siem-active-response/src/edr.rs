@@ -60,6 +60,117 @@ pub fn kill_refusal(pid: u32, image: &str, system_root: &str) -> Option<String> 
     None
 }
 
+/// A process to end, as the manager names it. A process id is used again within minutes, so the
+/// program and the start time say whether it is still the same process.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    pub pid: u32,
+    /// Unix seconds.
+    pub start: Option<u64>,
+    /// Full path or file name.
+    pub image: Option<String>,
+}
+
+/// A running process; `start` in Unix milliseconds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Proc {
+    pub pid: u32,
+    pub parent: u32,
+    pub start: u64,
+    pub image: String,
+}
+
+/// Sysmon's start time has whole seconds.
+const START_SLACK_MS: u64 = 2000;
+
+impl Wanted {
+    pub fn is(&self, p: &Proc) -> bool {
+        self.pid == p.pid && self.start.is_none_or(|s| p.start.abs_diff(s * 1000) <= START_SLACK_MS) && self.image.as_deref().is_none_or(|i| image_matches(i, &p.image))
+    }
+}
+
+/// `want` names the running program: its full path or just its file name.
+pub fn image_matches(want: &str, image: &str) -> bool {
+    let want = want.trim();
+    want.eq_ignore_ascii_case(image) || want.eq_ignore_ascii_case(file_name(image))
+}
+
+pub fn file_name(image: &str) -> &str {
+    image.rsplit(['\\', '/']).next().unwrap_or(image)
+}
+
+/// The process of a kill request (`pid=`, `image=`, `start=`) and what it started as the
+/// manager's events tell (`child=<pid>|<start>|<image>`, any number).
+pub fn kill_request(input: &Value) -> Result<(Wanted, Vec<Wanted>), String> {
+    let pid = extra_arg(input, "pid").and_then(|p| p.trim().parse().ok()).ok_or("A process id (pid=<n>) is required")?;
+    let root = Wanted { pid, start: extra_arg(input, "start").and_then(|s| s.trim().parse().ok()), image: extra_arg(input, "image").filter(|i| !i.trim().is_empty()) };
+    let args = input["parameters"]["extra_args"].as_array().cloned().unwrap_or_default();
+    let children = args
+        .iter()
+        .filter_map(|a| {
+            // all three are needed: a child is only ended when it is surely the same process
+            let mut f = a.as_str()?.strip_prefix("child=")?.splitn(3, '|');
+            let (pid, start, image) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?, f.next().filter(|i| !i.is_empty())?);
+            Some(Wanted { pid, start: Some(start), image: Some(image.to_string()) })
+        })
+        .collect();
+    Ok((root, children))
+}
+
+/// The desktop: everything the user opened is its child, so its children are never ended with it.
+pub fn is_desktop(image: &str) -> bool {
+    file_name(image).eq_ignore_ascii_case("explorer.exe")
+}
+
+/// The running processes started by one of `family` (process id, start), not in it yet. A parent id
+/// alone is not proof: a child older than its parent belongs to an earlier process with that id.
+pub fn children_of(family: &[(u32, u64)], running: &[Proc]) -> Vec<Proc> {
+    running
+        .iter()
+        .filter(|p| !family.contains(&(p.pid, p.start)) && family.iter().any(|(pid, start)| *pid == p.parent && p.start >= *start))
+        .cloned()
+        .collect()
+}
+
+/// What a kill did.
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub root: Option<Wanted>,
+    /// The process asked for was still running.
+    pub root_running: bool,
+    pub killed: Vec<Proc>,
+    /// Processes left running, with the reason.
+    pub refused: Vec<String>,
+}
+
+impl Outcome {
+    /// `success`, `gone` (nothing of it was running any more) or `failed`, and the sentence shown.
+    pub fn summary(&self) -> (&'static str, String) {
+        let named = |p: &Proc| format!("{} ({})", file_name(&p.image), p.pid);
+        let root = self.root.as_ref().map(|r| format!("{} ({})", r.image.as_deref().map_or("process", file_name), r.pid)).unwrap_or_default();
+        let is_root = |p: &&Proc| self.root.as_ref().is_some_and(|r| r.is(p));
+        let others: Vec<String> = self.killed.iter().filter(|p| !is_root(p)).map(named).collect();
+        let started = match others.len() {
+            0 => String::new(),
+            n => format!("{n} process{} it started: {}", if n == 1 { "" } else { "es" }, others.join(", ")),
+        };
+        let mut text = match (self.killed.iter().find(is_root), others.is_empty()) {
+            (Some(p), true) => format!("Ended {}", named(p)),
+            (Some(p), false) => format!("Ended {} and {started}", named(p)),
+            (None, false) if !self.root_running => format!("{root} had already closed; ended {started}"),
+            (None, false) => format!("Ended {started}"),
+            (None, true) if self.refused.is_empty() => format!("{root} had already closed, and nothing it started was found running"),
+            (None, true) => String::new(),
+        };
+        if !self.refused.is_empty() {
+            let left = self.refused.join("; ");
+            text = if text.is_empty() { format!("Not ended: {left}") } else { format!("{text}. Not ended: {left}") };
+        }
+        let status = if !self.refused.is_empty() { "failed" } else if self.killed.is_empty() { "gone" } else { "success" };
+        (status, text)
+    }
+}
+
 /// Why the file must not be quarantined; None when it may be.
 pub fn quarantine_refusal(path: &str, system_root: &str, agent_home: &str) -> Option<String> {
     let p = norm(path);
@@ -166,6 +277,31 @@ pub fn valid_quarantine_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kill_names_the_process_and_what_it_started() {
+        let ps = r"C:\Windows\System32\powershell.exe";
+        let input = serde_json::json!({ "parameters": { "extra_args": ["pid=19020", "start=1000", format!("image={ps}"), format!("child=44524|1001|{ps}"), "child=7", "child=8|x|a.exe", "child=9|5|"] } });
+        let (root, children) = kill_request(&input).unwrap();
+        assert_eq!(root, Wanted { pid: 19020, start: Some(1000), image: Some(ps.into()) });
+        assert_eq!(children, [Wanted { pid: 44524, start: Some(1001), image: Some(ps.into()) }], "incomplete ones are left out");
+        assert!(kill_request(&serde_json::json!({ "parameters": { "extra_args": [] } })).is_err());
+
+        let p = |pid, parent, start, image: &str| Proc { pid, parent, start, image: image.into() };
+        assert!(root.is(&p(19020, 1, 1_000_900, ps)));
+        assert!(!root.is(&p(19020, 1, 1_300_000, ps)), "the id is used again by the same program");
+        assert!(!root.is(&p(19020, 1, 1_000_900, "git.exe")), "by another");
+        let all = [p(5, 4, 100, "a"), p(6, 5, 90, "older than its parent"), p(7, 5, 110, "b"), p(8, 7, 120, "c")];
+        assert_eq!(children_of(&[(5, 100)], &all), [all[2].clone()]);
+        assert!(is_desktop(r"C:\Windows\explorer.exe") && !is_desktop(ps));
+
+        let mut o = Outcome { root: Some(root), root_running: false, killed: vec![p(44524, 19020, 1_001_000, ps)], refused: vec![] };
+        assert_eq!(o.summary(), ("success", "powershell.exe (19020) had already closed; ended 1 process it started: powershell.exe (44524)".into()));
+        o.killed.clear();
+        assert_eq!(o.summary().0, "gone");
+        o.refused.push("lsass.exe (9): it is a critical Windows process".into());
+        assert_eq!(o.summary(), ("failed", "Not ended: lsass.exe (9): it is a critical Windows process".into()));
+    }
 
     fn msg(args: &str) -> Value {
         let m = format!(r#"{{"version":1,"origin":{{}},"command":"add","parameters":{{"extra_args":{args}}}}}"#);

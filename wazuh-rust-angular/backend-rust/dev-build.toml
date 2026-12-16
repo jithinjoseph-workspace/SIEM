@@ -1,0 +1,13 @@
+# Fast builds for a developer's PC: only start-all.bat and build-release.bat use this file
+# (cargo build --config dev-build.toml). Installers and cloud images do not name it and keep the
+# full optimisation of Cargo.toml.
+[profile.release]
+lto = "off"
+incremental = true
+
+# our two biggest crates; their dependencies stay fully optimised
+[profile.release.package.siem-api]
+opt-level = 1
+
+[profile.release.package.provigil-agent]
+opt-level = 1

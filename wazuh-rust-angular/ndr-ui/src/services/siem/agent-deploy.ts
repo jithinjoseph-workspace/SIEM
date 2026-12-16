@@ -211,6 +211,24 @@ export function onConsoleHost(url: string, consoleUrl: string, serverName?: stri
   }
 }
 
+/** A typed `https://host` without a port: a tunnel or proxy (Cloudflare) that passes port 443 to the
+ *  gateway's HTTPS port with a public certificate. No gRPC goes through it. '' for any other address. */
+export function proxyUrl(managerUrl: string): string {
+  try {
+    const u = new URL(managerUrl.trim());
+    return u.protocol === 'https:' && !u.port ? u.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+/** The address agents use: the server's DNS name, else the host of `url` (`fetchManagerUrl`); on a
+ *  Cloudflare test link the link itself, as Caddy passes agents and console on one address. */
+export function agentUrl(info: ServerInfo, url: string, origin = defaultManagerUrl()): string {
+  const link = !info.server_name && /\.trycloudflare\.com$/.test(proxyUrl(origin));
+  return link ? proxyUrl(origin) : onConsoleHost(info.https_url, url, info.server_name);
+}
+
 /** Install directory of the Windows agent (the MSI's default). */
 export const WINDOWS_AGENT_DIR = '${env:ProgramFiles(x86)}\\ProVigil Agent';
 
@@ -266,6 +284,7 @@ function windowsTrustCa(caPem: string): string[] {
 export function windowsInstallScript(p: DeployParams): string {
   const c = clean(p);
   const s = p.server!;
+  const proxy = proxyUrl(p.managerUrl);
   const files = [...WINDOWS_AGENT_FILES, ...WINDOWS_AR_FILES].filter(f => s.agent_files[f]);
   // a double-quoted string on one line: the script may be pasted
   const caPem = pq(s.ca_pem).replace(/\r?\n/g, '`n');
@@ -274,9 +293,10 @@ export function windowsInstallScript(p: DeployParams): string {
     `$ProgressPreference = 'SilentlyContinue'`,
     `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`,
     `$d = "${WINDOWS_AGENT_DIR}"`,
-    `$m = ${pq(onConsoleHost(s.https_url, c.url, s.server_name))}`,
+    `$m = ${pq(proxy || onConsoleHost(s.https_url, c.url, s.server_name))}`,
     `$u = $m`,
-    ...windowsTrustCa(s.ca_pem),
+    // a proxy has a public certificate: Windows' own trust
+    ...(proxy ? [] : windowsTrustCa(s.ca_pem)),
     `$hash = @{ ${files.map(f => `'${f}' = '${s.agent_files[f]}'`).join('; ')} }`,
     `$t = Join-Path $env:TEMP ('provigil-' + [guid]::NewGuid()); New-Item -ItemType Directory -Path $t | Out-Null`,
     // all checked before the service stops: a bad file leaves the installed agent as it was
@@ -302,7 +322,7 @@ export function windowsInstallScript(p: DeployParams): string {
     `[IO.File]::WriteAllText("$d\\ca.pem", ${caPem})`,
     // the agent's settings: the manager's addresses on the host this console is reached at
     // (never a fixed IP), its CA, the tenant key and the name
-    `$cfg = @{ manager_url = $m; grpc_url = ${pq(onConsoleHost(s.grpc_url, c.url, s.server_name))}; ca_file = "$d\\ca.pem"; agent_name = $n; groups = ${pq(c.group)}; force_enroll = $true }`,
+    `$cfg = @{ manager_url = $m; grpc_url = ${pq(proxy ? '' : onConsoleHost(s.grpc_url, c.url, s.server_name))}; ca_file = "$d\\ca.pem"; agent_name = $n; groups = ${pq(c.group)}; force_enroll = $true }`,
     c.key ? `$cfg['tenant_key'] = ${pq(c.key)}` : `$null = $cfg`,
     `[IO.File]::WriteAllText("$d\\provigil-agent.json", ($cfg | ConvertTo-Json))`,
     // the MSI's permissions (InstallerScripts.vbs): only Administrators and SYSTEM may read the key
@@ -364,9 +384,10 @@ export function installCommand(p: DeployParams): string {
   return '';
 }
 
-/** The manager's TLS details are there, and for Windows the agent program is published. */
+/** The manager's TLS details are there, and for Windows the agent program is published. Through a
+ *  proxy only the Windows agent is supported. */
 export function canDeploy(p: DeployParams): boolean {
-  return !!p.server && (p.os !== 'windows' || !!p.server.agent_files['provigil-agent.exe']);
+  return !!p.server && (p.os === 'windows' || !proxyUrl(p.managerUrl)) && (p.os !== 'windows' || !!p.server.agent_files['provigil-agent.exe']);
 }
 
 /** The command that (re)starts the agent service and shows its state. */

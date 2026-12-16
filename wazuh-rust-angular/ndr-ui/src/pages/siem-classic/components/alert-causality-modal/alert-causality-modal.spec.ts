@@ -94,6 +94,26 @@ describe('AlertCausalityModal', () => {
       alone.p.decide('Benign', 'x');
       expect(alone.p.canSave()).toBe(false);
     });
+    it('terminates the process clicked in the chain, the parent too, only after asking', () => {
+      const guid = '{fadbea11-e454-6b22-ba59-010000004d01}';
+      const { f, p } = make(10, { image: IMAGE, processId: '42516', processGuid: '{fadbea11-e657-6b22-4d60-010000004d01}', parentImage: 'C:\\\\x\\\\powershell.exe', parentProcessId: '19808', parentProcessGuid: guid });
+      const got: any[] = [];
+      p.activeResponse.subscribe((x) => got.push(x));
+      p.selectNode(p.causalityGraph().nodes.find((n) => n.pid === 19808)!);
+      f.detectChanges();
+      const button: HTMLButtonElement = f.nativeElement.querySelector('.terminate-selected');
+      expect(button.textContent).toContain('powershell.exe (PID 19808)');
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      button.click();
+      expect(got).toEqual([]);
+      ask.mockReturnValue(true);
+      button.click();
+      expect(got).toMatchObject([{ action: 'kill_process', target: '19808', extra: { pid: 19808, guid } }]);
+      ask.mockRestore();
+      f.componentRef.setInput('noResponse', 'No agent runs on it');
+      f.detectChanges();
+      expect(f.nativeElement.querySelector('.terminate-selected')).toBeNull();
+    });
     it('offers no action on a computer without an agent, and shows why the AI decided', () => {
       const { f } = make(10, { image: IMAGE }, inc);
       f.componentRef.setInput('noResponse', 'No agent runs on it');

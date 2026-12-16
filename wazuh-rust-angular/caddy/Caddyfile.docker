@@ -1,0 +1,87 @@
+# Everything in Docker (docker-compose.yml): the console, the APIs and the agents on one address.
+{
+    admin off
+    # a browser that opens https://<address> sends no name: it gets the address's certificate
+    default_sni {$SIEM_LAN_IP:127.0.0.1}
+    order rate_limit before basic_auth
+    servers {
+        # Behind a tunnel or a load balancer on this machine everyone comes from one address: the
+        # limits and the logs take the person's own from X-Forwarded-For. Only Docker's range is
+        # believed, so somebody connecting directly cannot choose an address.
+        trusted_proxies static 172.16.0.0/12
+        trusted_proxies_strict
+        client_ip_headers X-Forwarded-For
+        # a client that sends its headers byte by byte holds no connection
+        timeouts {
+            read_header 10s
+            idle 5m
+        }
+        max_header_size 32KB
+    }
+}
+
+import routes.caddy
+
+# Requests of one address. Agents and NDR sensors have no limit here: a site's sensors share one
+# address, and their keys are checked by the gateway and the engine.
+(limits) {
+    rate_limit {
+        zone sign_in {
+            match {
+                path /api/auth/login /api/v1/auth/login
+            }
+            key {client_ip}
+            events 5
+            window 1m
+        }
+        # guessing a code or a secret, and sending e-mail
+        zone account {
+            match {
+                path /api/auth/mfa/* /api/v1/auth/mfa/* /api/auth/forgot/* /api/v1/auth/forgot/* /api/auth/reset-password /api/v1/auth/reset-password
+            }
+            key {client_ip}
+            events 20
+            window 1m
+        }
+        # a page load makes 15 to 20 calls
+        zone api {
+            match {
+                path /api/*
+                not path /api/install-sensor.sh /api/uninstall-sensor.sh /api/ingest /api/sensor/* /api/pcap/pending /api/pcap/upload /api/pcap/upload-failed /api/v1/agents/enroll /api/v1/agents/*/keepalive /api/v1/agents/*/response_result /api/v1/agents/*/config /api/v1/agents/*/yara-rules /api/v1/ingest /api/events/ingest /api/v1/events/ingest /api/agents/*/commands /api/v1/agent/* /api/v1/deploy/report
+            }
+            key {client_ip}
+            events 360
+            window 1m
+        }
+    }
+}
+
+(one_address) {
+    import limits
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    # the build names these files by their content: a new build has new names
+    @hashed path_regexp ^/(main|scripts|polyfills|styles|chunk)-[A-Za-z0-9]+\.(js|css)$
+    header @hashed Cache-Control "public, max-age=31536000, immutable"
+    header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-hashes' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; connect-src 'self' https://cdn.jsdelivr.net https://unpkg.com; img-src 'self' data: https://www.google.com https://*.gstatic.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; form-action 'self';"
+    import agent_routes
+    handle {
+        reverse_proxy http://{$CONSOLE_UPSTREAM:ndr-ui:80}
+    }
+    import xdr_routes
+}
+
+# A public name gets a public certificate by itself. HTTP is sent on to HTTPS.
+{$SITE_DOMAIN:localhost} {
+    import one_address
+}
+
+# The server's address: its own certificate (start.sh), so the browser warns once.
+https://{$SIEM_LAN_IP:127.0.0.1} {
+    tls /data/address/{$SIEM_LAN_IP:127.0.0.1}.crt /data/address/{$SIEM_LAN_IP:127.0.0.1}.key
+    import one_address
+}
+
+# A test link: cloudflared tunnel --url http://localhost
+http://*.trycloudflare.com {
+    import one_address
+}

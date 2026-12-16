@@ -141,7 +141,7 @@
         <div class="telemetry-hud-strip">
           <div class="hud-tag-live">
             <span class="hud-live-ping"></span>
-            <span class="hud-live-text">STREAM ACTIVE</span>
+            <span class="hud-live-text">{{ streamStatus() }}</span>
           </div>
           <div class="hud-eps-metric">
             <span class="hud-eps-val text-cyan">{{ currentThroughputEps() }}</span>
@@ -189,17 +189,9 @@
       </div>
 
       <div class="ingest-sub-metrics">
-        <div class="ism-item">
-          <span class="ism-label">STATUS</span>
-          <strong class="ism-val text-emerald">INGESTING</strong>
-        </div>
-        <div class="ism-item">
-          <span class="ism-label">THROUGHPUT</span>
-          <strong class="ism-val text-cyan">{{ currentThroughputEps() }}</strong>
-        </div>
-        <div class="ism-item">
-          <span class="ism-label">PACKET LOSS</span>
-          <strong class="ism-val text-emerald">0.00%</strong>
+        <div class="ism-item" *ngFor="let r of ingestRates()">
+          <span class="ism-label">{{ r.name }}</span>
+          <strong class="ism-val text-cyan">{{ r.eps }}</strong>
         </div>
       </div>
 
@@ -394,6 +386,9 @@
     </div>
 
   </div>
+
+  <!-- ── GLOBAL THREAT LANDSCAPE (the super admin overview's) ── -->
+  <app-threat-landscape class="tl-tenant" *ngIf="hasThreatIntel()"></app-threat-landscape>
 
   <!-- ── 3D CYBER TOPOLOGY & REAL-TIME AUDIT STREAM ROW ── -->
   <div class="cockpit-3d-row">

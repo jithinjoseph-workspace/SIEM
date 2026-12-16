@@ -296,11 +296,24 @@ export class AlertCausalityModalComponent {
 
   decoder = computed(() => [this.alert().decoded?.decoder_name, this.alert().location].filter(Boolean).join(' · '));
 
-  focalProcess = computed<{ pid: number; image: string; name: string } | null>(() => {
+  focalProcess = computed<{ pid: number; image: string; name: string; guid: string } | null>(() => {
     const g = this.causalityGraph();
     const focal = g.nodes.find((n) => n.isFocal);
-    return focal?.pid && focal.pid > 4 ? { pid: focal.pid, image: focal.path, name: focal.label } : null;
+    return focal?.pid && focal.pid > 4 ? { pid: focal.pid, image: focal.path, name: focal.label, guid: focal.key } : null;
   });
+
+  /** The process clicked in the chain, when Terminate can act on it. */
+  selectedProcess = computed(() => {
+    const n = this.selectedNode();
+    return !this.noResponse() && n?.kind === 'process' && n.pid && n.pid > 4 ? { pid: n.pid, image: n.path, name: n.label, guid: n.key } : null;
+  });
+
+  /** Asks first: a program higher in the chain may hold the user's work. */
+  terminateSelected() {
+    const p = this.selectedProcess();
+    if (!p || !confirm(`Terminate ${p.name} (PID ${p.pid}) on ${this.alert().agent.name}?\n\nEverything it started is closed too, and unsaved work in it is lost.`)) return;
+    this.triggerAction('kill_process', '' + p.pid, { pid: p.pid, image: p.image, guid: p.guid });
+  }
 
   /** Every alert on the chain: on its processes and on what they touched. */
   private onChain = computed<Alert[]>(() => {

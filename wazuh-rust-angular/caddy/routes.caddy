@@ -1,7 +1,18 @@
 # The routes (imported by Caddyfile and by the Windows master's Caddyfile).
 (xdr_routes) {
     # 1. High-Performance Compression
-    encode zstd gzip
+    # Static files only: an API answer holds session data, and its compressed size can leak it (BREACH)
+    encode {
+        zstd
+        gzip
+        match {
+            header Content-Type text/javascript*
+            header Content-Type application/javascript*
+            header Content-Type text/css*
+            header Content-Type image/svg+xml*
+            header Content-Type application/wasm*
+        }
+    }
 
     # 2. Security Headers
     header {
@@ -9,18 +20,19 @@
         X-Frame-Options SAMEORIGIN
         Referrer-Policy strict-origin-when-cross-origin
         -Server
+        -Via
     }
 
-    # 3. Allow large telemetry log batches (up to 50MB)
+    # 3. Log batches and the sensors' packet captures (up to 100MB)
     request_body {
-        max_size 50MB
+        max_size 100MB
     }
 
     # 4. Auth Microservice APIs (/api/auth/*)
     handle /api/auth/* {
         reverse_proxy http://{$AUTH_UPSTREAM:auth-service:3001} {
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
             header_up X-Forwarded-Proto {scheme}
         }
     }
@@ -29,8 +41,8 @@
     handle /api/v1/auth/* {
         uri replace /api/v1/auth/ /api/auth/
         reverse_proxy http://{$AUTH_UPSTREAM:auth-service:3001} {
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
             header_up X-Forwarded-Proto {scheme}
         }
     }
@@ -38,8 +50,8 @@
     # 4c. Announcements also live in the auth microservice
     handle /api/announcements* {
         reverse_proxy http://{$AUTH_UPSTREAM:auth-service:3001} {
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
             header_up X-Forwarded-Proto {scheme}
         }
     }
@@ -47,8 +59,8 @@
     # 5. SIEM Microservice APIs (/api/v1/*, /api/siem/*, etc.)
     handle /api/* {
         reverse_proxy http://{$SIEM_UPSTREAM:siem-api:8088} {
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
             header_up X-Forwarded-Proto {scheme}
         }
     }
@@ -58,8 +70,8 @@
     handle_path /api/ndr/* {
         rewrite * /api{path}
         reverse_proxy http://{$NDR_UPSTREAM:ndr-engine-1:3000} {
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
             header_up X-Forwarded-Proto {scheme}
         }
     }
@@ -101,5 +113,53 @@
         root * {$CONSOLE_ROOT:/usr/share/caddy/html}
         file_server
         try_files {path} /index.html
+    }
+}
+
+# Agents and NDR sensors on the same name and port as the console: the gateway's own paths (provigil-gateway
+# http.rs `app`; the console uses none of them). Import it before xdr_routes. The gateway's
+# certificate is not checked: it is on this machine or its Docker network.
+(agent_routes) {
+    # gRPC needs HTTP/2 from the agent to here: a Cloudflare tunnel does not pass it
+    handle /provigil.agent.v1.AgentService/* {
+        reverse_proxy https://{$AGENT_GRPC_UPSTREAM:siem-api:8089} {
+            flush_interval -1
+            transport http {
+                versions 2
+                tls_insecure_skip_verify
+            }
+        }
+    }
+
+    @agent {
+        path /api/v1/agents/enroll /api/v1/agents/*/keepalive /api/v1/agents/*/response_result /api/v1/agents/*/config /api/v1/agents/*/yara-rules /api/v1/ingest /api/events/ingest /api/v1/events/ingest /api/agents/*/commands /api/v1/agent/commands/ack /api/v1/agent/state /api/v1/deploy/report /downloads/provigil-agent.exe /downloads/windows/* /downloads/provigil-agent-linux /downloads/siem-agent-linux /downloads/install.sh /downloads/sca/*
+    }
+    # the console queues commands on the same path with POST
+    @agent_commands {
+        method GET
+        path /api/v1/agent/commands
+    }
+    handle @agent {
+        import agent_https
+    }
+    # what an NDR sensor and its installer call (ndr/scripts/install-sensor.sh): the engine, not siem-api
+    @sensor {
+        path /api/install-sensor.sh /api/uninstall-sensor.sh /api/ingest /api/sensor/* /api/pcap/pending /api/pcap/upload /api/pcap/upload-failed
+    }
+    handle @sensor {
+        reverse_proxy http://{$NDR_UPSTREAM:ndr-engine-1:3000} {
+            header_up X-Real-IP {client_ip}
+        }
+    }
+    handle @agent_commands {
+        import agent_https
+    }
+}
+
+(agent_https) {
+    reverse_proxy https://{$AGENT_HTTPS_UPSTREAM:siem-api:8443} {
+        transport http {
+            tls_insecure_skip_verify
+        }
     }
 }

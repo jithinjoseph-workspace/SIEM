@@ -12,11 +12,12 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::OnceLock;
 
-use axum::extract::{Extension, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use provigil_common::enrichment::geoip::{GeoInfo, GeoIpLookup};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::tenancy::AuthCtx;
@@ -24,6 +25,7 @@ use crate::AppState;
 
 const TOP_COUNTRIES: usize = 15;
 const IPS_PER_COUNTRY: usize = 25;
+const FOUND_PER_COUNTRY: usize = 200;
 
 /// The places a database file may be, those that exist.
 fn candidates(env: &str, file: &str) -> Vec<std::path::PathBuf> {
@@ -98,6 +100,8 @@ struct Country {
     lon: f64,
     count: u64,
     ips: Vec<String>,
+    /// what each of `ips` was seen doing first, or the feed that lists it
+    ip_tags: Vec<String>,
     ip_count: u64,
     tags: HashMap<String, u64>,
 }
@@ -110,15 +114,16 @@ pub struct Seen {
 }
 
 /// Groups located IPs by country (biggest first); unlocatable ones are left out.
-pub fn rollup(seen: Vec<Seen>, locate: impl Fn(&str) -> Option<GeoInfo>, top: usize) -> Vec<Value> {
+pub fn rollup(seen: Vec<Seen>, locate: impl Fn(&str) -> Option<GeoInfo>, top: usize, per_country: usize) -> Vec<Value> {
     let mut by: HashMap<String, Country> = HashMap::new();
     for s in seen {
         let Some(g) = locate(&s.ip) else { continue };
         let c = by.entry(g.country_code.clone()).or_insert_with(|| Country { name: g.country_name.clone(), lat: g.latitude.unwrap_or(0.0), lon: g.longitude.unwrap_or(0.0), ..Default::default() });
         c.count += s.count;
         c.ip_count += 1;
-        if c.ips.len() < IPS_PER_COUNTRY {
+        if c.ips.len() < per_country {
             c.ips.push(s.ip);
+            c.ip_tags.push(s.tags.first().map(|t| t.0.clone()).unwrap_or_default());
         }
         for (t, n) in s.tags {
             *c.tags.entry(t).or_default() += n;
@@ -133,7 +138,7 @@ pub fn rollup(seen: Vec<Seen>, locate: impl Fn(&str) -> Option<GeoInfo>, top: us
             tags.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             json!({
                 "country": c.name, "code": code, "lat": c.lat, "lon": c.lon,
-                "count": c.count, "hit_count": c.count, "ip_count": c.ip_count, "ips": c.ips,
+                "count": c.count, "hit_count": c.count, "ip_count": c.ip_count, "ips": c.ips, "ip_tags": c.ip_tags,
                 "attacks": tags.into_iter().take(6).map(|(t, n)| json!({ "tag": t, "count": n })).collect::<Vec<_>>(),
             })
         })
@@ -175,7 +180,7 @@ fn since_ms() -> u64 {
 /// `GET /api/threat-map`: the caller's tenant.
 pub async fn threat_map(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> Json<Value> {
     let rows = alert_sources(&state, &ctx.scope(), since_ms()).await;
-    Json(json!({ "countries": rollup(by_ip(rows), locate, TOP_COUNTRIES), "window_hours": crate::history::DEFAULT_HOURS }))
+    Json(json!({ "countries": rollup(by_ip(rows), locate, TOP_COUNTRIES, IPS_PER_COUNTRY), "window_hours": crate::history::DEFAULT_HOURS }))
 }
 
 /// `GET /api/admin/threat-map-all-tenants` (super admin): every tenant together.
@@ -188,18 +193,45 @@ pub async fn threat_map_all_tenants(State(state): State<AppState>, Extension(ctx
     for t in crate::predictions::tenant_ids(&state) {
         rows.extend(alert_sources(&state, &t, since).await);
     }
-    Json(json!({ "countries": rollup(by_ip(rows), locate, TOP_COUNTRIES), "window_hours": crate::history::DEFAULT_HOURS })).into_response()
+    Json(json!({ "countries": rollup(by_ip(rows), locate, TOP_COUNTRIES, IPS_PER_COUNTRY), "window_hours": crate::history::DEFAULT_HOURS })).into_response()
 }
 
-/// `GET /api/threat-intel-map`: the feeds' listed IPs (and each listed range's first
-/// address) by country; `attacks` = which feeds list them.
-pub async fn threat_intel_map() -> Json<Value> {
+#[derive(Deserialize, Default)]
+pub struct Find {
+    #[serde(default)]
+    q: String,
+}
+
+/// Whether a listed address or range is what the person looks for: a part of it, an address inside the
+/// range, its feed, or the start of a word of its country ("oman" is not Romania).
+fn found(s: &Seen, q: &str, at: Option<&GeoInfo>) -> bool {
+    s.ip.contains(q)
+        || q.parse::<IpAddr>().is_ok_and(|ip| s.ip.contains('/') && crate::decisions::in_range(ip, &s.ip))
+        || s.tags.iter().any(|(t, _)| t.contains(q) || t.replace('_', " ").contains(q))
+        || at.is_some_and(|g| {
+            let name = g.country_name.to_lowercase();
+            g.country_code.eq_ignore_ascii_case(q) || name.starts_with(q) || name.contains(&format!(" {q}"))
+        })
+}
+
+/// `GET /api/threat-intel-map[?q=]`: the feeds' listed IPs and ranges by country; `attacks` = which feeds
+/// list them. The answer holds some of each country's IPs; `q` looks through all of them.
+pub async fn threat_intel_map(Query(find): Query<Find>) -> Json<Value> {
+    let place = |ip: &str| locate(ip.split('/').next().unwrap_or(ip));
     let mut seen: Vec<Seen> = crate::intel::listed_ips().into_iter().map(|(ip, source)| Seen { ip: ip.to_string(), count: 1, tags: vec![(source, 1)] }).collect();
-    seen.extend(crate::intel::listed_ranges().into_iter().filter_map(|(range, source)| {
-        let net = range.split('/').next()?.to_string();
-        Some(Seen { ip: net, count: 1, tags: vec![(format!("{source} (ranges)"), 1)] })
-    }));
-    Json(json!({ "countries": rollup(seen, locate, usize::MAX) }))
+    seen.extend(crate::intel::listed_ranges().into_iter().map(|(range, source)| Seen { ip: range, count: 1, tags: vec![(format!("{source} (ranges)"), 1)] }));
+    // the same list gives the same answer, so an open page redraws only when a feed changed
+    seen.sort_by(|a, b| a.ip.cmp(&b.ip));
+    let q: String = find.q.trim().to_lowercase().chars().take(100).collect();
+    if q.is_empty() {
+        return Json(json!({ "countries": rollup(seen, place, usize::MAX, IPS_PER_COUNTRY) }));
+    }
+    let searched = seen.len();
+    seen.retain(|s| found(s, &q, place(&s.ip).as_ref()));
+    let total = seen.len();
+    // a listed address without a known place is still listed
+    let anywhere = |ip: &str| place(ip).or_else(|| Some(GeoInfo { country_name: "Unknown location".into(), ..Default::default() }));
+    Json(json!({ "q": q, "searched": searched, "total": total, "countries": rollup(seen, anywhere, usize::MAX, FOUND_PER_COUNTRY) }))
 }
 
 #[cfg(test)]
@@ -223,12 +255,25 @@ mod tests {
             Seen { ip: "8.8.8.8".into(), count: 3, tags: vec![("Discovery".into(), 3)] },
             Seen { ip: "203.0.113.1".into(), count: 9, tags: vec![] },
         ];
-        let c = rollup(seen, fake, 15);
+        let c = rollup(seen, fake, 15, 25);
         assert_eq!(c.len(), 2, "the unlocatable IP is left out");
         assert_eq!((c[0]["code"].as_str(), c[0]["count"].as_u64(), c[0]["ip_count"].as_u64()), (Some("RU"), Some(7), Some(2)));
         assert_eq!(c[0]["attacks"][0], json!({ "tag": "Credential Access", "count": 6 }));
+        assert_eq!((&c[0]["ips"][1], &c[0]["ip_tags"][1]), (&json!("45.1.1.2"), &json!("Credential Access")));
         assert_eq!(c[1]["code"], "US");
-        assert_eq!(rollup(vec![Seen { ip: "45.1.1.1".into(), count: 1, tags: vec![] }], fake, 0).len(), 0);
+        assert_eq!(rollup(vec![Seen { ip: "45.1.1.1".into(), count: 1, tags: vec![] }], fake, 0, 25).len(), 0);
+    }
+
+    #[test]
+    fn a_search_finds_what_is_listed_and_nothing_else() {
+        let s = |ip: &str, tag: &str| Seen { ip: ip.into(), count: 1, tags: vec![(tag.into(), 1)] };
+        let (ip, range) = (s("45.1.1.1", "threatfox"), s("89.45.35.0/24", "spamhaus_drop (ranges)"));
+        let ro = at("RO", "Romania");
+        assert!(found(&ip, "45.1.1", None) && found(&ip, "threatfox", None) && found(&ip, "ro", ro.as_ref()) && found(&ip, "roman", ro.as_ref()));
+        assert!(!found(&ip, "oman", ro.as_ref()), "Oman is not Romania");
+        assert!(found(&ip, "emirates", at("AE", "United Arab Emirates").as_ref()));
+        assert!(found(&range, "89.45.35.77", None) && found(&range, "spamhaus drop", None));
+        assert!(!found(&range, "89.45.36.77", None) && !found(&ip, "45.1.1.2", None));
     }
 
     /// The files the installers ship (siem-api.Dockerfile, build-msi.ps1) are in the repository and readable.

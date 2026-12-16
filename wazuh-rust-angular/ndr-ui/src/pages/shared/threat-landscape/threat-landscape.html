@@ -1,0 +1,233 @@
+<!-- ── ROW 2: Global Security Fabric & Threat Intelligence ──────── -->
+<section class="ov-bento-row ov-row--fabric" [class.row--expanded]="isMapExpanded">
+  <!-- Global Security Fabric (Left - 66% or 100% when expanded) -->
+  <article class="ov-card ov-card--fabric glass-card" [class.fabric--expanded]="isMapExpanded">
+    <div class="ov-card-head">
+      <div>
+        <div class="ov-card-tag">GLOBAL ATTACK ATTRIBUTION &amp; THREAT INTELLIGENCE</div>
+        <h2 class="ov-card-title">Global Threat <em>Landscape</em></h2>
+        <p class="ov-card-desc">Active malicious IPs and real-time threat intelligence feeds mapped across global origins.</p>
+      </div>
+
+      <!-- View Mode Toggle: Interactive Map vs 3D Globe -->
+      <div class="ov-mode-toggle" role="radiogroup" aria-label="Topology view mode">
+        <button type="button" class="ov-mode-btn" [class.active]="fabricMode === 'map'" (click)="setFabricMode('map')">
+          <lucide-icon [name]="GlobeIcon" class="w-3.5 h-3.5"></lucide-icon>
+          <span>Global Map</span>
+        </button>
+        <button type="button" class="ov-mode-btn" [class.active]="fabricMode === 'globe'" (click)="setFabricMode('globe')">
+          <lucide-icon [name]="GlobeIcon" class="w-3.5 h-3.5 tl-accent"></lucide-icon>
+          <span>3D Rotating Globe</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Region Filter Pills Bar (For 2D Map & 3D Globe) -->
+    <div class="ov-region-bar">
+      <button type="button" class="region-pill" [class.active]="activeRegionFilter === 'all'" (click)="focusRegion('all')">
+        <span>🌐 All ({{ relayHubs.length }})</span>
+      </button>
+      <button type="button" class="region-pill" [class.active]="activeRegionFilter === 'eu'" (click)="focusRegion('eu')">
+        <span>🇪🇺 Europe ({{ getRegionCount('eu') }})</span>
+      </button>
+      <button type="button" class="region-pill" [class.active]="activeRegionFilter === 'apac'" (click)="focusRegion('apac')">
+        <span>🌏 Asia-Pac ({{ getRegionCount('apac') }})</span>
+      </button>
+      <button type="button" class="region-pill" [class.active]="activeRegionFilter === 'americas'" (click)="focusRegion('americas')">
+        <span>🌎 Americas ({{ getRegionCount('americas') }})</span>
+      </button>
+      <button type="button" class="region-pill" [class.active]="activeRegionFilter === 'mea'" (click)="focusRegion('mea')">
+        <span>🌍 MidEast &amp; Africa ({{ getRegionCount('mea') }})</span>
+      </button>
+    </div>
+
+    <!-- Canvas Body -->
+    <div class="ov-fabric-body" [class.is-expanded]="isMapExpanded">
+      <!-- Mode 1: Interactive D3 World Map with Real Geolocation Data -->
+      <div *ngIf="fabricMode === 'map'" #worldMapContainer id="security-fabric-map" class="ov-world-map-wrapper"></div>
+
+      <!-- Mode 2: 3D Rotating Globe -->
+      <div *ngIf="fabricMode === 'globe'" #globalGlobe class="ov-three-globe-wrapper"></div>
+
+      <!-- Map & Globe Interactive Controls Overlay -->
+      <div class="ov-map-controls">
+        <button type="button" class="map-ctrl-btn" (click)="zoomIn()" title="Zoom In (+)">
+          <lucide-icon [name]="ZoomInIcon" class="w-3.5 h-3.5"></lucide-icon>
+        </button>
+        <button type="button" class="map-ctrl-btn" (click)="zoomOut()" title="Zoom Out (-)">
+          <lucide-icon [name]="ZoomOutIcon" class="w-3.5 h-3.5"></lucide-icon>
+        </button>
+        <button type="button" class="map-ctrl-btn" (click)="resetZoom()" title="Reset Global View">
+          <lucide-icon [name]="RotateCcwIcon" class="w-3.5 h-3.5"></lucide-icon>
+        </button>
+        <button type="button" class="map-ctrl-btn" (click)="toggleMapExpanded()" [title]="isMapExpanded ? 'Collapse Height' : 'Expand Height'">
+          <lucide-icon [name]="isMapExpanded ? MinimizeIcon : MaximizeIcon" class="w-3.5 h-3.5"></lucide-icon>
+        </button>
+      </div>
+
+      <!-- Active Relay Detail Floating Card (if selected) -->
+      <div *ngIf="selectedRelay" class="ov-relay-floating-card">
+        <div class="card-top">
+          <div class="flag-title">
+            <span class="flag">{{ selectedRelay.flag }}</span>
+            <div>
+              <strong>{{ selectedRelay.name }}</strong>
+              <span class="text-rose-400 font-mono text-xs">{{ selectedRelay.region }}</span>
+            </div>
+          </div>
+          <button class="close-btn" (click)="clearSelectedRelay()" title="Close details & reset table filter">✕</button>
+        </div>
+        <div class="card-meta">
+          <div><span>Threat Posture:</span> <b class="text-rose-400 font-bold font-mono">{{ selectedRelay.status }}</b></div>
+                    <div><span>Coordinates:</span> <b>{{ selectedRelay.lat }}°, {{ selectedRelay.lon }}°</b></div>
+          <div><span>Flagged IPs:</span> <b class="text-amber-400 font-mono">{{ selectedRelay.attackCount | number }} listed</b></div>
+        </div>
+        <div class="card-ips-section" *ngIf="getRelayIps(selectedRelay).length > 0">
+          <div class="ips-section-title">Active Malicious IPs:</div>
+          <div class="ips-chips-wrap">
+            <span *ngFor="let ip of getRelayIps(selectedRelay).slice(0, 6)" class="threat-ip-chip" (click)="filterByIp(ip)" title="Filter table by this IP">
+              {{ ip }}
+            </span>
+            <span *ngIf="getRelayIps(selectedRelay).length > 6" class="threat-ip-more">
+              +{{ getRelayIps(selectedRelay).length - 6 }} more
+            </span>
+          </div>
+        </div>
+        <div class="card-footer-action">
+          <button type="button" class="card-action-btn" (click)="clearSelectedRelay()" *ngIf="threatSearchQuery.toLowerCase() === selectedRelay.name.toLowerCase()">
+            ✓ Filtered in Table (Click to Show All)
+          </button>
+          <button type="button" class="card-action-btn" (click)="filterByCountry(selectedRelay.name)" *ngIf="threatSearchQuery.toLowerCase() !== selectedRelay.name.toLowerCase()">
+            Filter Table to {{ selectedRelay.name }} →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Relay Mesh Footer Chips -->
+    <footer class="ov-fabric-footer">
+      <div class="fabric-stat">
+        <lucide-icon [name]="NetworkIcon" class="w-4 h-4 tl-accent"></lucide-icon>
+        <div><strong>{{ relayHubs.length }} Threat Origins</strong><span>Mapped Worldwide</span></div>
+      </div>
+      <div class="fabric-stat">
+        <lucide-icon [name]="ShieldAlertIcon" class="w-4 h-4 text-rose-400"></lucide-icon>
+        <div><strong>{{ listedTotal | number }} Malicious IPs</strong><span>{{ threatIntelItems.length | number }} of them on the map</span></div>
+      </div>
+      <div class="fabric-stat">
+        <lucide-icon [name]="DatabaseIcon" class="w-4 h-4 tl-accent"></lucide-icon>
+        <div *ngIf="allTenants"><strong>{{ totalThreatIps | number }} Global IOCs</strong><span>{{ feeds.join(', ') }}</span></div>
+        <div *ngIf="!allTenants"><strong>{{ feeds.length }} Threat Feeds</strong><span>{{ feeds.join(', ') }}</span></div>
+      </div>
+    </footer>
+  </article>
+
+  <!-- Threat Intelligence Malicious IPs Table & Leaderboard (Right - 34%, hidden when map is full width) -->
+  <article class="ov-card ov-card--leaderboard glass-card" *ngIf="!isMapExpanded">
+    <div class="ov-card-head">
+      <div>
+        <div class="ov-card-tag">{{ sideCardTab === 'threat' ? 'GLOBAL THREAT ATTRIBUTION' : 'ADOPTION LEADERBOARD' }}</div>
+        <h2 class="ov-card-title">{{ sideCardTab === 'threat' ? 'Threat Intelligence' : 'Top Organizations' }}</h2>
+        <p class="ov-card-desc">
+          {{ sideCardTab === 'threat' ? 'Active public malicious IPs and origin countries mapped worldwide.' : 'Tenants with largest platform footprint and operator adoption.' }}
+        </p>
+      </div>
+      <div class="ov-side-tab-toggle" *ngIf="orgs">
+        <button type="button" class="side-tab-btn" [class.active]="sideCardTab === 'threat'" (click)="setSideCardTab('threat')">
+          <lucide-icon [name]="ShieldAlertIcon" class="w-3.5 h-3.5"></lucide-icon>
+          <span>Threat IPs</span>
+        </button>
+        <button type="button" class="side-tab-btn" [class.active]="sideCardTab === 'orgs'" (click)="setSideCardTab('orgs')">
+          <lucide-icon [name]="BuildingIcon" class="w-3.5 h-3.5"></lucide-icon>
+          <span>Tenants</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 1. Global Threat Intel Malicious IPs Table -->
+    <div class="ov-threat-table-wrap" *ngIf="sideCardTab === 'threat'">
+      <div class="threat-table-toolbar">
+        <div class="threat-search-box">
+          <lucide-icon [name]="FilterIcon" class="w-3.5 h-3.5 tl-accent"></lucide-icon>
+          <input
+            type="text"
+            [value]="threatSearchQuery"
+            (input)="onThreatSearch($event)"
+            placeholder="Filter all IPs, countries, or feeds..."
+            class="threat-search-input"
+          />
+          <button *ngIf="threatSearchQuery" type="button" class="threat-search-clear" (click)="clearThreatSearch()" title="Clear filter">✕</button>
+        </div>
+        <span class="threat-count-pill">{{ filteredThreatIntelItems.length | number }} of {{ (threatSearchQuery ? (matchTotal ?? filteredThreatIntelItems.length) : listedTotal) | number }} IPs</span>
+      </div>
+
+      <table class="ov-cyber-table compact threat-table">
+        <thead>
+          <tr>
+            <th class="th-ip">Malicious IP</th>
+            <th class="th-country">Country</th>
+            <th class="th-feed">Listed by</th>
+            <th class="th-pin">Pin</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let item of filteredThreatIntelItems; trackBy: trackByIp"
+              (click)="focusThreatCountry(item)" 
+              class="threat-row" 
+              [class.threat-row--selected]="selectedRelay?.name?.toLowerCase() === item.country.toLowerCase() || selectedRelay?.city?.toLowerCase() === item.country.toLowerCase()">
+            <td class="td-ip">
+              <div class="ip-cell">
+                <span class="threat-dot"></span>
+                <strong class="text-rose-400 font-mono" [title]="item.ip">{{ item.ip }}</strong>
+              </div>
+            </td>
+            <td class="td-country">
+              <span class="country-pill">
+                <span class="flag-icon">{{ item.flag }}</span>
+                <span>{{ item.country }}</span>
+              </span>
+            </td>
+            <td class="td-feed" [title]="item.feed">
+              {{ item.feed }}
+            </td>
+            <td class="td-pin">
+              <button type="button" class="pin-btn" (click)="focusThreatCountry(item); $event.stopPropagation()" title="Pin & Focus on Globe">
+                <lucide-icon [name]="RadioIcon" class="w-3 h-3"></lucide-icon>
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div *ngIf="filteredThreatIntelItems.length === 0 && threatIntelItems.length > 0" class="ov-empty-state">
+        <span>{{ threatSearchQuery ? 'None of the ' + (listedTotal | number) + ' listed IPs matches "' + threatSearchQuery + '"' : 'No listed IP in this region' }}</span>
+      </div>
+      <div *ngIf="threatIntelItems.length === 0" class="ov-empty-state">
+        <span>{{ loadState === 'loading' ? 'Loading global threat intel feeds...' : loadState === 'error' ? 'The threat intelligence feeds cannot be read right now' : 'No threat intelligence feed has any IPs yet' }}</span>
+      </div>
+    </div>
+
+    <!-- 2. Organizations Adoption List -->
+    <div class="ov-leaderboard-list" *ngIf="sideCardTab === 'orgs'">
+      <div *ngFor="let org of orgs || []; let i = index" class="leaderboard-item">
+        <div class="item-head">
+          <div class="item-info">
+            <span class="org-flag">{{ org.flag }}</span>
+            <div>
+              <strong class="org-name">{{ org.name }}</strong>
+              <span class="org-region">{{ org.region }}</span>
+            </div>
+          </div>
+          <div class="item-badge">
+            <span class="user-badge">{{ org.userCount }} users</span>
+          </div>
+        </div>
+        <div class="item-progress">
+          <div class="progress-bar" [style.width]="org.percentage + '%'"></div>
+        </div>
+      </div>
+      <div *ngIf="orgs?.length === 0" class="ov-empty-state">
+        <span>No tenant adoption data recorded</span>
+      </div>
+    </div>
+  </article>
+</section>

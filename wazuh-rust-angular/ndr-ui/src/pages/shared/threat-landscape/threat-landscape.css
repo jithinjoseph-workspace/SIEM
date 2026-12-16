@@ -1,0 +1,884 @@
+/* The threat map and its table. The card, tab and table rules are also in the super admin overview,
+   whose other cards use them. */
+app-threat-landscape {
+  display: block;
+  --tl-accent: 56, 189, 248;
+  --tl-panel: 15, 23, 42;
+  --tl-muted: #8da4c4;
+}
+
+/* The tenant admin's colours, around the map: the globe and the map keep their own */
+app-threat-landscape.tl-tenant {
+  --tl-accent: 232, 121, 249;
+  --tl-panel: 24, 12, 32;
+  --tl-muted: #94a3b8;
+}
+app-threat-landscape.tl-tenant .glass-card {
+  background: linear-gradient(160deg, #140d1c 0%, #0a0a0f 55%, #0a0a0f 100%);
+}
+app-threat-landscape.tl-tenant .ov-fabric-body {
+  background: radial-gradient(circle at 50% 50%, #120a1a 0%, #08060c 100%);
+}
+app-threat-landscape.tl-tenant :is(.ov-mode-btn, .side-tab-btn, .region-pill).active {
+  color: #ffffff;
+  background: linear-gradient(135deg, #980abb 0%, #6b0785 100%);
+}
+app-threat-landscape .tl-accent { color: rgb(var(--tl-accent)); }
+
+/* as the super admin's shell draws its cards */
+app-threat-landscape .glass-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(16, 24, 44, 0.70), rgba(10, 16, 32, 0.80));
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+app-threat-landscape .ov-bento-row {
+  display: flex;
+  gap: 20px;
+  width: 100%;
+}
+
+/* Universal Card Design */
+app-threat-landscape .ov-card {
+  border-radius: 18px;
+  padding: 22px 24px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+app-threat-landscape .ov-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+app-threat-landscape .ov-card-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgb(var(--tl-accent));
+  margin-bottom: 4px;
+}
+
+app-threat-landscape .ov-card-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #f8fafc;
+  letter-spacing: -0.015em;
+}
+
+app-threat-landscape .ov-card-title em {
+  font-style: normal;
+  color: rgb(var(--tl-accent));
+}
+
+app-threat-landscape .ov-card-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--tl-muted);
+  line-height: 1.4;
+}
+
+app-threat-landscape .ov-side-tab-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(var(--tl-panel), 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 2px;
+}
+
+app-threat-landscape .side-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+app-threat-landscape .side-tab-btn.active {
+  color: #ffffff;
+  background: rgba(var(--tl-accent), 0.18);
+  box-shadow: 0 0 10px rgba(var(--tl-accent), 0.25);
+}
+
+app-threat-landscape .side-tab-btn:hover:not(.active) {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+app-threat-landscape .ov-cyber-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12.5px;
+}
+
+app-threat-landscape .ov-cyber-table th,
+app-threat-landscape .ov-cyber-table td {
+  white-space: nowrap;
+}
+
+app-threat-landscape .ov-cyber-table th {
+  padding: 10px 14px;
+  color: var(--tl-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(var(--tl-accent), 0.14);
+}
+
+app-threat-landscape .ov-cyber-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  vertical-align: middle;
+}
+
+app-threat-landscape .ov-cyber-table tr:hover td {
+  background: rgba(var(--tl-accent), 0.035);
+}
+
+app-threat-landscape .ov-cyber-table.compact th,
+app-threat-landscape .ov-cyber-table.compact td {
+  padding: 8px 12px;
+  font-size: 11.5px;
+}
+
+/* ── Cyber D3 Tooltip ─────────────────────────────────────────────── */
+.cyber-d3-tooltip {
+  position: fixed !important;
+  background: rgba(6, 12, 29, 0.96) !important;
+  border: 1px solid #38bdf8 !important;
+  border-radius: 10px;
+  padding: 10px 14px;
+  color: #f1f5f9;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.9), 0 0 25px rgba(56, 189, 248, 0.35) !important;
+  font-size: 12px;
+  z-index: 9999999 !important;
+  pointer-events: none;
+  min-width: 230px;
+  max-width: 320px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.cyber-tt-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.2);
+  padding-bottom: 4px;
+}
+
+.cyber-tt-flag {
+  font-size: 16px;
+}
+
+.cyber-tt-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3.5px;
+}
+
+.tt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 11px;
+}
+
+.tt-row span {
+  color: #94a3b8;
+}
+
+.tt-row b {
+  color: #38bdf8;
+  font-family: var(--font-mono);
+}
+
+.tt-status {
+  color: #34d399 !important;
+}
+
+.tt-danger {
+  color: #fb7185 !important;
+  font-weight: 700 !important;
+}
+
+.tt-alert {
+  color: #f59e0b !important;
+  font-weight: 700 !important;
+}
+
+app-threat-landscape .ov-row--fabric .ov-card--fabric      { flex: 0 0 calc(65% - 10px); transition: flex 0.3s ease; }
+app-threat-landscape .ov-row--fabric .ov-card--fabric.fabric--expanded { flex: 0 0 100% !important; }
+app-threat-landscape .ov-row--fabric .ov-card--leaderboard { flex: 0 0 calc(35% - 10px); }
+
+/* ── Row 2 Details: Security Fabric & Leaderboard ─────────────────── */
+app-threat-landscape .ov-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(var(--tl-panel), 0.80);
+  border: 1px solid rgba(var(--tl-accent), 0.18);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+app-threat-landscape .ov-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+app-threat-landscape .ov-mode-btn:hover {
+  color: #f8fafc;
+}
+
+app-threat-landscape .ov-mode-btn.active {
+  background: rgba(var(--tl-accent), 0.18);
+  color: rgb(var(--tl-accent));
+}
+
+/* Region Filter Pills Bar (For 2D Map) */
+app-threat-landscape .ov-region-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: rgba(var(--tl-panel), 0.65);
+  border: 1px solid rgba(var(--tl-accent), 0.12);
+  border-radius: 9px;
+  margin-bottom: 10px;
+}
+
+app-threat-landscape .region-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+app-threat-landscape .region-pill:hover {
+  color: #f1f5f9;
+  background: rgba(var(--tl-accent), 0.1);
+  border-color: rgba(var(--tl-accent), 0.3);
+}
+
+app-threat-landscape .region-pill.active {
+  color: #ffffff;
+  background: rgba(var(--tl-accent), 0.2);
+  border-color: rgb(var(--tl-accent));
+  box-shadow: 0 0 12px rgba(var(--tl-accent), 0.35);
+}
+
+app-threat-landscape .ov-fabric-body {
+  position: relative;
+  width: 100%;
+  height: 480px;
+  background: radial-gradient(circle at 50% 50%, rgba(var(--tl-panel), 0.6) 0%, rgba(6, 12, 26, 0.92) 100%);
+  border-radius: 12px;
+  border: 1px solid rgba(var(--tl-accent), 0.14);
+  overflow: hidden;
+  transition: height 0.3s ease;
+}
+
+app-threat-landscape .ov-fabric-body.is-expanded {
+  height: 640px;
+}
+
+app-threat-landscape .ov-world-map-wrapper, app-threat-landscape .ov-three-globe-wrapper {
+  width: 100%;
+  height: 100%;
+}
+
+app-threat-landscape .ov-three-globe-wrapper canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Map Interactive Controls Overlay */
+app-threat-landscape .ov-map-controls {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 20;
+}
+
+app-threat-landscape .map-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(var(--tl-panel), 0.85);
+  border: 1px solid rgba(var(--tl-accent), 0.3);
+  color: rgb(var(--tl-accent));
+  cursor: pointer;
+  transition: all 0.18s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+app-threat-landscape .map-ctrl-btn:hover {
+  background: rgb(var(--tl-accent));
+  color: #040914;
+  box-shadow: 0 0 14px rgba(var(--tl-accent), 0.7);
+  transform: scale(1.05);
+}
+
+/* Floating Relay Node Card */
+app-threat-landscape .ov-relay-floating-card {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 250px;
+  padding: 14px 16px;
+  background: rgba(var(--tl-panel), 0.95);
+  border: 1px solid rgba(var(--tl-accent), 0.4);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7), 0 0 20px rgba(var(--tl-accent), 0.25);
+  z-index: 30;
+  animation: ovFadeIn 0.2s ease forwards;
+}
+
+app-threat-landscape .ov-relay-floating-card .card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+app-threat-landscape .ov-relay-floating-card .flag-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+app-threat-landscape .ov-relay-floating-card .flag {
+  font-size: 18px;
+}
+
+app-threat-landscape .ov-relay-floating-card strong {
+  display: block;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+app-threat-landscape .ov-relay-floating-card span {
+  display: block;
+  font-size: 10px;
+  color: #64748b;
+}
+
+app-threat-landscape .ov-relay-floating-card .close-btn {
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+app-threat-landscape .ov-relay-floating-card .card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+app-threat-landscape .ov-relay-floating-card .card-meta div {
+  display: flex;
+  justify-content: space-between;
+}
+
+app-threat-landscape .ov-relay-floating-card .card-meta span {
+  color: #94a3b8;
+}
+
+app-threat-landscape .ov-relay-floating-card .card-meta b {
+  color: rgb(var(--tl-accent));
+  font-family: var(--font-mono);
+}
+
+app-threat-landscape .card-ips-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+app-threat-landscape .ips-section-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  margin-bottom: 6px;
+}
+
+app-threat-landscape .ips-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+app-threat-landscape .threat-ip-chip {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: #fb7185;
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.25);
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+app-threat-landscape .threat-ip-chip:hover {
+  background: #f43f5e;
+  color: #ffffff;
+}
+
+app-threat-landscape .threat-ip-more {
+  font-size: 9.5px;
+  color: #94a3b8;
+  padding: 2px 4px;
+}
+
+app-threat-landscape .card-footer-action {
+  margin-top: 10px;
+}
+
+app-threat-landscape .card-action-btn {
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(var(--tl-accent), 0.12);
+  border: 1px solid rgba(var(--tl-accent), 0.3);
+  color: rgb(var(--tl-accent));
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+}
+
+app-threat-landscape .card-action-btn:hover {
+  background: rgb(var(--tl-accent));
+  color: #040914;
+  box-shadow: 0 0 12px rgba(var(--tl-accent), 0.5);
+}
+
+/* Google Maps-Style Cyber Cluster Badges */
+app-threat-landscape .cluster-badge-group {
+  cursor: pointer;
+}
+
+app-threat-landscape .cluster-hit-target {
+  cursor: pointer;
+  pointer-events: all;
+}
+
+app-threat-landscape .cluster-badge-group:hover .cluster-badge-core {
+  fill: #e11d48;
+  stroke: #ffffff;
+}
+
+app-threat-landscape .cluster-badge-group:hover .cluster-badge-text {
+  fill: #ffffff;
+}
+
+app-threat-landscape .cluster-halo-pulse {
+  pointer-events: none;
+  animation: clusterAura 2.2s infinite ease-in-out;
+}
+
+@keyframes clusterAura {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
+
+app-threat-landscape .cluster-badge-text {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+  user-select: none;
+  pointer-events: none;
+}
+
+app-threat-landscape .ov-fabric-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+app-threat-landscape .fabric-stat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+app-threat-landscape .fabric-stat div {
+  display: flex;
+  flex-direction: column;
+}
+
+app-threat-landscape .fabric-stat strong {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+app-threat-landscape .fabric-stat span {
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+/* Leaderboard List */
+app-threat-landscape .ov-leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+
+app-threat-landscape .leaderboard-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  transition: background 0.15s ease;
+}
+
+app-threat-landscape .leaderboard-item:hover {
+  background: rgba(var(--tl-accent), 0.04);
+  border-color: rgba(var(--tl-accent), 0.12);
+}
+
+app-threat-landscape .item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+app-threat-landscape .item-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+app-threat-landscape .org-flag {
+  font-size: 18px;
+}
+
+app-threat-landscape .org-name {
+  display: block;
+  font-size: 13px;
+  color: #f1f5f9;
+}
+
+app-threat-landscape .org-region {
+  display: block;
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+app-threat-landscape .user-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgb(var(--tl-accent));
+  background: rgba(var(--tl-accent), 0.10);
+  border: 1px solid rgba(var(--tl-accent), 0.22);
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+}
+
+app-threat-landscape .item-progress {
+  width: 100%;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+app-threat-landscape .progress-bar {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #2563eb, rgb(var(--tl-accent)));
+  box-shadow: 0 0 8px rgba(var(--tl-accent), 0.5);
+  transition: width 0.6s ease;
+}
+
+app-threat-landscape .ov-threat-table-wrap {
+  width: 100%;
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+app-threat-landscape .threat-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(var(--tl-panel), 0.75);
+  border-bottom: 1px solid rgba(var(--tl-accent), 0.12);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+app-threat-landscape .threat-search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  background: rgba(var(--tl-panel), 0.85);
+  border: 1px solid rgba(var(--tl-accent), 0.2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+app-threat-landscape .threat-search-box:focus-within {
+  border-color: rgb(var(--tl-accent));
+  box-shadow: 0 0 8px rgba(var(--tl-accent), 0.25);
+}
+
+app-threat-landscape .threat-search-input {
+  background: transparent;
+  border: none;
+  color: #f1f5f9;
+  font-size: 11px;
+  width: 100%;
+  outline: none;
+  font-family: inherit;
+}
+
+app-threat-landscape .threat-search-input::placeholder {
+  color: #64748b;
+}
+
+app-threat-landscape .threat-search-clear {
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 1;
+  transition: color 0.15s;
+}
+
+app-threat-landscape .threat-search-clear:hover {
+  color: #f43f5e;
+}
+
+app-threat-landscape .threat-count-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: rgb(var(--tl-accent));
+  background: rgba(var(--tl-accent), 0.1);
+  border: 1px solid rgba(var(--tl-accent), 0.25);
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+}
+
+app-threat-landscape .threat-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+app-threat-landscape .threat-table th,
+app-threat-landscape .threat-table td {
+  padding: 8px 8px;
+  font-size: 11.5px;
+  vertical-align: middle;
+}
+
+app-threat-landscape .threat-table th {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+app-threat-landscape .threat-table .th-ip, app-threat-landscape .threat-table .td-ip {
+  width: 44%;
+  text-align: left;
+}
+
+app-threat-landscape .threat-table .th-country, app-threat-landscape .threat-table .td-country {
+  width: 32%;
+  text-align: left;
+}
+
+app-threat-landscape .threat-table .th-hits, app-threat-landscape .threat-table .td-hits {
+  width: 14%;
+  text-align: center;
+}
+
+app-threat-landscape .threat-table .th-pin, app-threat-landscape .threat-table .td-pin {
+  width: 10%;
+  text-align: center;
+}
+
+app-threat-landscape .threat-row {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+app-threat-landscape .threat-row:hover td {
+  background: rgba(244, 63, 94, 0.06);
+}
+
+app-threat-landscape .threat-row--selected td {
+  background: rgba(244, 63, 94, 0.15) !important;
+  border-top: 1px solid rgba(244, 63, 94, 0.35);
+  border-bottom: 1px solid rgba(244, 63, 94, 0.35);
+}
+
+app-threat-landscape .ip-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+app-threat-landscape .threat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f43f5e;
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.8);
+  flex-shrink: 0;
+}
+
+app-threat-landscape .country-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #cbd5e1;
+  font-size: 11px;
+}
+
+app-threat-landscape .flag-icon {
+  font-size: 14px;
+}
+
+app-threat-landscape .pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(var(--tl-accent), 0.1);
+  border: 1px solid rgba(var(--tl-accent), 0.25);
+  color: rgb(var(--tl-accent));
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+app-threat-landscape .pin-btn:hover {
+  background: rgb(var(--tl-accent));
+  color: #050a14;
+  box-shadow: 0 0 10px rgba(var(--tl-accent), 0.6);
+}
+
+@media (max-width: 1200px) {
+  app-threat-landscape .ov-bento-row { flex-direction: column; }
+  app-threat-landscape .ov-row--fabric .ov-card--fabric,
+  app-threat-landscape .ov-row--fabric .ov-card--leaderboard { flex: 1 1 100%; }
+}
+
+/* ── The table fills its card, beside a map of any height ── */
+app-threat-landscape .ov-mode-toggle { flex-shrink: 0; }
+app-threat-landscape .ov-mode-btn { white-space: nowrap; }
+app-threat-landscape .ov-card--leaderboard { min-width: 0; }
+app-threat-landscape .ov-threat-table-wrap {
+  flex: 1 1 0px;
+  min-height: 420px;
+  max-height: none;
+  border: 1px solid rgba(var(--tl-accent), 0.14);
+  border-radius: 10px;
+}
+app-threat-landscape .threat-table-toolbar { background: rgb(var(--tl-panel)); }
+app-threat-landscape .threat-search-box { min-width: 0; }
+/* over the page's own style for text fields */
+app-threat-landscape .threat-search-box input.threat-search-input {
+  min-width: 0;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 2px 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+app-threat-landscape .threat-table th,
+app-threat-landscape .threat-table td { padding: 8px 10px; overflow: hidden; text-overflow: ellipsis; }
+app-threat-landscape .threat-table .th-ip { width: 35%; }
+app-threat-landscape .threat-table .th-country { width: 27%; }
+app-threat-landscape .threat-table th { letter-spacing: 0.02em; }
+app-threat-landscape .threat-table .td-feed { color: var(--tl-muted); }
+app-threat-landscape .threat-table .th-pin { width: 52px; }
+app-threat-landscape .threat-table .td-pin { padding: 6px; overflow: visible; }
+app-threat-landscape .ip-cell strong,
+app-threat-landscape .country-pill span:last-child { overflow: hidden; text-overflow: ellipsis; }
+app-threat-landscape .country-pill { max-width: 100%; }

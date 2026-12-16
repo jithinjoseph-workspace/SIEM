@@ -1,35 +1,50 @@
 # ==============================================================================
-# Unified XDR Platform (NDR + SIEM) - Production Docker Compose
-# Architecture: Caddy (Edge Proxy) -> Rust Microservices -> ClickHouse DB
+# ProVigil in Docker on one server: NDR, SIEM, EDR and the console behind Caddy, on one address.
+#   docker compose --profile ndr up -d        (without the profile: no NDR)
+# Then open https://<SIEM_LAN_IP> or https://<SITE_DOMAIN>. In .env: JWT_SECRET, AGENT_KEYS_SECRET,
+# GATEWAY_INTERNAL_TOKEN, CLICKHOUSE_PASSWORD, SIEM_LAN_IP (this server's address), and SITE_DOMAIN
+# when it has a name. Add --build to build the images from this source instead of downloading them.
+# start-all.bat (development) uses only clickhouse and valkey from here.
 # ==============================================================================
 
 services:
-  # 1. Edge Reverse Proxy & Automatic TLS
+  # 1. The only web entrance: console, APIs, and the agents' and sensors' calls (caddy/Caddyfile.docker)
   caddy:
-    image: caddy:alpine
+    image: provigil-caddy:2.11.4
+    build: ./caddy
     container_name: xdr-caddy-proxy
     restart: always
     ports:
-      - "80:80"       # HTTP & WebSocket entrypoint
-      - "443:443"     # HTTPS SSL entrypoint
-      - "443:443/udp" # HTTP/3 QUIC
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp" # HTTP/3
     environment:
-      - SITE_DOMAIN=localhost # Replace with your production domain (e.g. siem.company.com)
+      - SITE_DOMAIN=${SITE_DOMAIN:-localhost}
+      - SIEM_LAN_IP=${SIEM_LAN_IP:-127.0.0.1}
+      - NDR_UPSTREAM=ndr-engine:3000
     volumes:
-      - ./caddy:/etc/caddy:ro   # Caddyfile and the routes.caddy it imports
-      - ./frontend-angular/dist/frontend-angular/browser:/usr/share/caddy/html:ro
+      - ./caddy:/etc/caddy:ro   # Caddyfile.docker and the routes.caddy it imports
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - clickhouse
+      - ndr-ui
       - siem-api
       - auth-service
+
+  # the console's files
+  ndr-ui:
+    image: ghcr.io/jithinjoseph-workspace/ndr-ui:${PROVIGIL_VERSION:-latest}
+    build: ./ndr-ui
+    container_name: xdr-ndr-ui
+    restart: always
 
   # 2. High-Performance Columnar Big Data Engine (Shared NDR + SIEM)
   clickhouse:
     image: clickhouse/clickhouse-server:latest
     container_name: xdr-clickhouse
     restart: always
+    mem_limit: ${CH_MEM:-0} # 0: no limit
+    cpus: ${CH_CPUS:-0}
     environment:
       CLICKHOUSE_DB: ndr
       CLICKHOUSE_USER: default
@@ -62,17 +77,16 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
 
-  # 4. Multi-Tenant JWT & RBAC Auth Microservice
+  # 4. Sign-in service
   auth-service:
-    build:
-      context: ./backend-rust
-      dockerfile: Dockerfile.auth
+    image: ghcr.io/jithinjoseph-workspace/provigil-auth:${PROVIGIL_VERSION:-latest}
+    build: { context: .., dockerfile: ndr/rust/docker/auth-service.Dockerfile }
     container_name: xdr-auth-service
     restart: always
-    ports:
-      - "127.0.0.1:3001:3001"
+    mem_limit: 256m
+    volumes:
+      - ../ndr/config/clickhouse/init.sql:/app/config/clickhouse/init.sql:ro # a new tenant's database
     environment:
-      - PORT=3001
       - LISTEN_ADDR=0.0.0.0:3001
       - CLICKHOUSE_URL=http://clickhouse:8123
       - CLICKHOUSE_DB=ndr
@@ -81,6 +95,10 @@ services:
       - VALKEY_URL=redis://valkey:6379
       - REDIS_URL=redis://valkey:6379
       - "JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env}" # generate with openssl rand -hex 32
+      - "AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET:?set AGENT_KEYS_SECRET in .env}" # seals two-step sign-in secrets
+      - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY:-}
+      - LICENSE_TOKEN=${LICENSE_TOKEN:-}
+      - SUPER_ADMIN_PASS=${SUPER_ADMIN_PASS:-}
       - TOKEN_TTL_SECS=3600
     depends_on:
       clickhouse:
@@ -88,68 +106,58 @@ services:
       valkey:
         condition: service_started
 
-  # 5. Rust SIEM Microservice (AnalysisEngine + Sliding Window Accumulator + Ingestion + WebSockets + Syslog)
+  # 5. SIEM and EDR: siem-api, the rules engine and the agents' gateway, in one container
   siem-api:
-    build:
-      context: ./backend-rust
-      dockerfile: Dockerfile
+    image: ghcr.io/jithinjoseph-workspace/siem-api:${PROVIGIL_VERSION:-latest}
+    build: { context: .., dockerfile: wazuh-rust-angular/backend-rust/docker/siem-api.Dockerfile }
     container_name: xdr-siem-api
+    hostname: ${SIEM_HOSTNAME:-provigil} # in the agents' certificate: the name they know this server by
     restart: always
+    mem_limit: ${SIEM_API_MEM:-8g}
+    cpus: ${SIEM_API_CPUS:-0} # 0: no limit
+    ulimits:
+      nofile: { soft: 524288, hard: 524288 }
     ports:
+      - "8443:8443"   # agents: enrollment, updates, HTTPS (TLS with the private CA in siem_tls)
+      - "8089:8089"   # agents: gRPC over TLS
       - "6514:6514"   # Syslog over TLS (RFC 5425), per-tenant client certificates
       # Plain syslog has no sender authentication: publish it only on a private/VPN interface,
       # e.g. "10.0.0.5:514:514/udp" (sources are mapped to tenants by IP in the UI).
       - "514:514/udp" # Syslog UDP
       - "601:601"     # Syslog RFC 6587 TCP
+      - "9201:9201"   # Beats (Winlogbeat / Filebeat), with a key
     volumes:
-      - siem_data:/app/data # agent and syslog CAs, device registry, learned parsers
+      - siem_tls:/app/data/tls         # the agents' CA: a new one would cut off every agent
+      - siem_manager:/app/data/manager # agent database, rules, queues
+      - ../ndr/config/clickhouse/init.sql:/app/config/clickhouse/init.sql:ro
     environment:
-      - SIEM_PORT=8088
+      - PROVIGIL_MANAGER=1
+      - INSTALL_DIR=/app
       - SIEM_EVENTS_RETENTION_DAYS=${SIEM_EVENTS_RETENTION_DAYS:-7}   # raw events, deleted after this
       - SIEM_ALERTS_RETENTION_DAYS=${SIEM_ALERTS_RETENTION_DAYS:-365} # alerts
       - SIEM_LAN_IP=${SIEM_LAN_IP:-} # the address agents use: it goes in the TLS certificate
-      - SYSLOG_UDP_PORT=514
-      - SYSLOG_TCP_PORT=601
-      - SYSLOG_TLS_PORT=6514
-      - SITE_DOMAIN=localhost # the syslog TLS certificate names (comma-separated: SYSLOG_TLS_HOSTNAMES)
+      - SITE_DOMAIN=${SITE_DOMAIN:-}
+      - GATEWAY_PUBLIC_HOSTS=${GATEWAY_PUBLIC_HOSTS:-}
       - CLICKHOUSE_URL=http://clickhouse:8123
       - CLICKHOUSE_DB=ndr
       - CLICKHOUSE_USER=ndr
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
+      - VALKEY_URL=redis://valkey:6379
       - "JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env}" # the same value as auth-service
-      - SIEM_API_INTERNAL_ADDR=0.0.0.0:9102 # the gateway's calls; not published outside the compose network
+      - "AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET:?set AGENT_KEYS_SECRET in .env}"
       - "GATEWAY_INTERNAL_TOKEN=${GATEWAY_INTERNAL_TOKEN:?set GATEWAY_INTERNAL_TOKEN in .env}"
+      - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY:-}
+      - LICENSE_PRIVATE_KEY=${LICENSE_PRIVATE_KEY:-} # only where licences are issued
+      - LICENSE_TOKEN=${LICENSE_TOKEN:-}
+      - ABUSECH_AUTH_KEY=${ABUSECH_AUTH_KEY:-}
+      - OTX_API_KEY=${OTX_API_KEY:-}
+      - ABUSEIPDB_API_KEY=${ABUSEIPDB_API_KEY:-}
+      - RUST_LOG=info
     depends_on:
       clickhouse:
         condition: service_healthy
-
-  # Agent gateway: every agent connection (gRPC 8089, HTTPS 8443); shares siem-api's data volume
-  # (the agent CA, the published package, the manager's sockets)
-  provigil-gateway:
-    build:
-      context: ./backend-rust
-      dockerfile: Dockerfile
-    container_name: xdr-provigil-gateway
-    restart: always
-    command: ["/app/provigil-gateway"]
-    ports:
-      - "8443:8443"   # agents: HTTPS (TLS with the private CA in siem_data)
-      - "8089:8089"   # agents: gRPC over TLS
-    volumes:
-      - siem_data:/app/data
-    environment:
-      - GATEWAY_GRPC_PORT=8089
-      - GATEWAY_TLS_PORT=8443
-      - GATEWAY_PUBLIC_HOSTS=${SIEM_LAN_IP:-}
-      - SIEM_API_INTERNAL_URL=http://siem-api:9102
-      - "GATEWAY_INTERNAL_TOKEN=${GATEWAY_INTERNAL_TOKEN:?set GATEWAY_INTERNAL_TOKEN in .env}"
-      - "AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET:?set AGENT_KEYS_SECRET in .env}"
-      - PROVIGIL_MANAGER_HOME=/app/data/manager
-      - CLICKHOUSE_URL=http://clickhouse:8123
-      - CLICKHOUSE_USER=ndr
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
-    depends_on:
-      - siem-api
+      valkey:
+        condition: service_started
 
   # 7. NDR: one Kafka broker and one engine, for a single PC. Only with the profile:
   #   docker compose --profile ndr up -d --no-deps --build kafka kafka-init ndr-engine
@@ -210,6 +218,7 @@ services:
       && $$K --topic siem-parse-errors --partitions 3"]
 
   ndr-engine:
+    image: ghcr.io/jithinjoseph-workspace/ndr-engine:${PROVIGIL_VERSION:-latest}
     build: { context: .., dockerfile: ndr/rust/Dockerfile }
     container_name: xdr-ndr-engine
     profiles: ["ndr"]
@@ -240,6 +249,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
+      - ../ndr/scripts:/scripts:ro # the sensor's installer, which the engine serves
       - ../ndr/rust/ndr-engine/rules:/app/ndr-engine/rules:ro
       - ../ndr/rust/ndr-engine/data:/app/ndr-engine/data:ro
       - ../ndr/config:/app/config:ro
@@ -265,7 +275,9 @@ volumes:
     driver: local
   caddy_config:
     driver: local
-  siem_data:
+  siem_tls:
+    driver: local
+  siem_manager:
     driver: local
   kafka_data:
     driver: local

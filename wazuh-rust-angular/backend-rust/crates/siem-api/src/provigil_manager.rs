@@ -1720,11 +1720,9 @@ async fn send_edr(agent_id: &str, command: &str, extra_args: &[String]) -> Resul
     send_ar_queue(&format!("(msg_to_agent) [] NNS {id} {m}")).await
 }
 
-/// EDR: ends process `pid` on the agent (with `image`, only while the PID still runs it).
-pub async fn kill_process(agent_id: &str, pid: u32, image: Option<&str>) -> Result<(), String> {
-    let mut args = vec![format!("pid={pid}")];
-    args.extend(image.map(|i| format!("image={i}")));
-    send_edr(agent_id, "kill-process0", &args).await
+/// EDR: ends a process and what it started (`args`: siem-active-response's kill-process).
+pub async fn kill_process(agent_id: &str, args: &[String]) -> Result<(), String> {
+    send_edr(agent_id, "kill-process0", args).await
 }
 
 /// EDR: scans `path` with the YARA rules the agent has (`yara_edr.rs`).

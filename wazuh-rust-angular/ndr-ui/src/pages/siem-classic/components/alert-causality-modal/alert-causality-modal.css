@@ -421,6 +421,8 @@
   justify-content: center;
   cursor: pointer;
 }
+/* Terminate, beside the copy button */
+.terminate-selected { margin: 0 8px 0 auto; white-space: nowrap; }
 .btn-copy-icon:hover { color: #fff; background: #323539; }
 
 .inspector-panel {

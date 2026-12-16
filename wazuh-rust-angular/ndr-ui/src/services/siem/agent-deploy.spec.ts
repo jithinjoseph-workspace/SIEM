@@ -1,4 +1,4 @@
-import { DeployParams, canDeploy, installCommand, linuxDeployScript, windowsBatScript, windowsInstallScript } from './agent-deploy';
+import { DeployParams, agentUrl, canDeploy, installCommand, linuxDeployScript, windowsBatScript, windowsInstallScript } from './agent-deploy';
 
 const CA = '-----BEGIN CERTIFICATE-----\nMIIBtest$`"\n-----END CERTIFICATE-----\n';
 
@@ -97,6 +97,25 @@ describe('agent install commands', () => {
     const s = windowsInstallScript({ ...p, server: { ...p.server!, server_name: 'provigil.corp.local' } });
     expect(s).toContain('$m = "https://provigil.corp.local:8443"');
     expect(s).toContain('grpc_url = "grpcs://provigil.corp.local:8089"');
+  });
+
+  it('through a Cloudflare tunnel: port 443, a public certificate, no gRPC, Windows only', () => {
+    const p = params({ managerUrl: 'https://abc.trycloudflare.com/' });
+    const s = windowsInstallScript({ ...p, server: { ...p.server!, server_name: 'soc.example.com' } });
+    expect(s).toContain('$m = "https://abc.trycloudflare.com"');
+    expect(s).toContain('grpc_url = "";');
+    expect(s).not.toContain('ServerCertificateValidationCallback = [Delegate]');
+    expect(s).toContain("$hash = @{ 'provigil-agent.exe' = 'aa11'");
+    expect(canDeploy(params({ os: 'linux', managerUrl: 'https://abc.trycloudflare.com' }))).toBe(false);
+    expect(canDeploy(params({ os: 'linux', managerUrl: 'https://abc.example.com:8443' }))).toBe(true);
+  });
+
+  it('a console opened by a Cloudflare link gives agents that link, a real name its own port', () => {
+    const s = params().server!;
+    expect(agentUrl(s, 'http://10.0.0.1:8088', 'https://abc.trycloudflare.com')).toBe('https://abc.trycloudflare.com');
+    expect(agentUrl({ ...s, server_name: 'soc.example.com' }, 'http://10.0.0.1:8088', 'https://abc.trycloudflare.com')).toBe('https://soc.example.com:8443');
+    expect(agentUrl(s, 'http://10.0.0.1:8088', 'https://10.0.0.1')).toBe('https://10.0.0.1:8443');
+    expect(agentUrl(s, 'http://10.0.0.1:8088', 'http://localhost:4200')).toBe('https://10.0.0.1:8443');
   });
 
   it('the .bat carries the script', () => {

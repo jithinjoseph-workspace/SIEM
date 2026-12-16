@@ -226,6 +226,62 @@ fn start_columns() -> String {
     )
 }
 
+/// A process start, for a kill: process, parent, PID, program.
+type Started = (String, String, String, String);
+
+/// How much the process list of one kill may take in the agent's command.
+const MAX_KILL_ARGS: usize = 16 * 1024;
+
+/// When a process started (Unix seconds), from its Sysmon GUID
+/// (`{machine-<low>-<high>-...}`, the endpoint's own clock).
+pub fn guid_start(guid: &str) -> Option<u64> {
+    let mut p = guid.trim_matches(['{', '}']).split('-').skip(1);
+    let (low, high) = (p.next()?, p.next()?);
+    let s = u64::from_str_radix(&format!("{high}{low}"), 16).ok().filter(|_| low.len() == 4 && high.len() == 4)?;
+    // 2020 or later: else it is not a Sysmon GUID
+    (s > 1_577_836_800).then_some(s)
+}
+
+/// `child=<pid>|<start>|<program>` for what process `guid` started, level by level. By GUID, as a
+/// process id is used again within minutes. Not the desktop: it holds all the user's programs.
+fn kill_args(guid: &str, starts: &[Started]) -> Vec<String> {
+    let mut children: HashMap<&str, Vec<&Started>> = HashMap::new();
+    for s in starts {
+        children.entry(s.1.as_str()).or_default().push(s);
+    }
+    let mut seen: HashSet<&str> = HashSet::from([guid]);
+    let mut next = std::collections::VecDeque::from([guid]);
+    let (mut out, mut size) = (Vec::new(), 0);
+    while let Some(g) = next.pop_front() {
+        for (c, _, pid, image) in children.remove(g).unwrap_or_default() {
+            let name = image.rsplit('\\').next().unwrap_or("");
+            if !seen.insert(c) || name.eq_ignore_ascii_case("explorer.exe") {
+                continue;
+            }
+            next.push_back(c);
+            let (Ok(pid), Some(start), false) = (pid.parse::<u32>(), guid_start(c), name.is_empty()) else { continue };
+            let arg = format!("child={pid}|{start}|{name}");
+            size += arg.len();
+            if size > MAX_KILL_ARGS {
+                return out;
+            }
+            out.push(arg);
+        }
+    }
+    out
+}
+
+/// What process `guid` started on the agent until now, as arguments of kill-process. Needed when
+/// the process itself has closed: then nothing on the endpoint says who its children are.
+pub async fn started_by(state: &AppState, ctx: &AuthCtx, agent_id: &str, guid: &str) -> Result<Vec<String>, clickhouse::error::Error> {
+    let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
+    // from its start (the endpoint's clock may be off by some minutes), as far back as the tree looks
+    let from = guid_start(guid).map_or(now.saturating_sub(BEFORE_MS), |s| (s * 1000).saturating_sub(10 * 60 * 1000)).max(now.saturating_sub(BEFORE_MS + OLDER_START_MS));
+    let sql = format!("SELECT {} AS guid, {} AS parent_guid, {} AS pid, {} AS image FROM ({SYSMON}) WHERE {EVENT_ID} = '1' ORDER BY timestamp DESC LIMIT ?", ed("processGuid"), ed("parentProcessGuid"), ed("processId"), ed("image"));
+    let starts = state.db.tenant_client(&ctx.scope()).query(&sql).bind(from).bind(now).bind(agent_id).bind(MAX_LINKS).fetch_all::<Started>().await?;
+    Ok(kill_args(guid, &starts))
+}
+
 #[derive(Deserialize)]
 pub struct TreeQuery {
     guid: String,
@@ -233,7 +289,7 @@ pub struct TreeQuery {
 }
 
 /// A Sysmon ProcessGuid: `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`.
-fn valid_guid(g: &str) -> bool {
+pub fn valid_guid(g: &str) -> bool {
     g.len() <= 40 && g.len() >= 32 && g.chars().all(|c| c.is_ascii_hexdigit() || matches!(c, '-' | '{' | '}'))
 }
 
@@ -322,6 +378,19 @@ mod tests {
 
     fn start(ts: u64, guid: &str, parent: &str, image: &str) -> Start {
         Start { ts, event_id: "1".into(), guid: guid.into(), parent_guid: parent.into(), pid: ts.to_string(), image: image.into(), parent_image: format!("parent-of-{image}"), parent_user: "PC\\\\owner".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_kill_names_what_the_process_started() {
+        // 0x6A20_0000 = 2026-06-03
+        let g = |n: u32| format!("{{11111111-{:04x}-6a20-0000-00000000{n:04x}}}", n);
+        assert_eq!(guid_start(&g(5)), Some(0x6a20_0005));
+        assert_eq!(guid_start("{11111111-0000-0000-0000-000000000000}"), None);
+        let s = |n, parent, pid: &str, image: &str| (g(n), g(parent), pid.to_string(), format!(r"C:\\Windows\\{image}"));
+        let starts = [s(1, 0, "10", "sh.exe"), s(2, 1, "11", "ps.exe"), s(3, 2, "10", "ping.exe"), s(4, 1, "12", "explorer.exe"), s(5, 4, "13", "word.exe"), s(6, 9, "14", "other.exe")];
+        let at = |n: u32| 0x6a20_0000u64 + u64::from(n);
+        assert_eq!(kill_args(&g(1), &starts), [format!("child=11|{}|ps.exe", at(2)), format!("child=10|{}|ping.exe", at(3))]);
+        assert!(kill_args(&g(6), &starts).is_empty());
     }
 
     #[test]

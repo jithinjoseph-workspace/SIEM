@@ -708,7 +708,9 @@ export abstract class SetupBase implements OnInit, OnDestroy {
 
   private buildInstallCommand(key: string): string {
     const url = this.customServerUrl.trim() || this.cloudUrl;
-    return `curl -fsSL ${url}/api/install-sensor.sh | sudo bash -s -- --cloud-url ${url} --tenant-id ${this.currentTenantId} --api-key ${key}`;
+    // an address has the platform's own certificate, which nothing trusts yet; the installer then pins it
+    const trust = /^https:\/\/[\d.]+(:\d+)?$/.test(url) ? 'k' : '';
+    return `curl -${trust}fsSL ${url}/api/install-sensor.sh | sudo bash -s -- --cloud-url ${url} --tenant-id ${this.currentTenantId} --api-key ${key}`;
   }
 
   rebuildInstallCommand() {

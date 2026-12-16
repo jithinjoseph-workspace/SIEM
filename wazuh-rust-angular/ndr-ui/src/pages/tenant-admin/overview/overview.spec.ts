@@ -29,11 +29,13 @@ describe('TenantOverview', () => {
                 { id: 'u2', username: 'bob', role: 'senior_analyst', tenant_id: 't1', active: false, permissions: ['siem-alerts'] },
               ],
             }),
-            getStats: () => of({ events_total: 1200, events_1h: 360, hits_1h: 12 }),
+            getStats: () => of({ total_events: 1000 }),
+            getIngest: () => of({ siem: Array(60).fill(60), edr: Array(60).fill(120), alerts_1h: 10 }),
+            getNdrStats: () => of({ events_total: 200, events_1h: 3600, hits_1h: 2 }),
+            getNdrStatsTimeline: () => of(Array(60).fill(60)),
             getSeverity: () => of({ critical: 0, high: 1, medium: 2, low: 3 }),
             getSensorEventCounts: () => of({ s1: 300 }),
             getSensorRecentIps: () => of({ s1: '10.0.0.5' }),
-            getStatsTimeline: () => of([10, 20, 30, 40]),
             getSensorAssignments: () => of({ assignments: [] }),
             getActiveSessions: () => of({ sessions: [] }),
           },
@@ -71,8 +73,25 @@ describe('TenantOverview', () => {
     expect(component.activeUsers()).toBe(1);
     expect(component.suspendedUsers()).toBe(1);
     expect(component.onlineSensorCount()).toBe(1);
-    expect(component.ingestEvents1h()).toBe(360);
+    expect(component.ingestEventsTotal()).toBe(1200);
+    expect(component.ingestHits1h()).toBe(12);
     expect(component.zeroTrustStatus()).toBe('DEGRADED'); // 1/2 active = 50% (< 60%)
+  });
+
+  it('adds up the event rate of the assigned modules only', () => {
+    expect(component.currentThroughputEps()).toBe('4.0 EPS');
+    expect(component.ingestRates()).toEqual([{ name: 'NDR', eps: '1.0 EPS' }, { name: 'SIEM', eps: '1.0 EPS' }, { name: 'EDR', eps: '2.0 EPS' }]);
+    expect(component.streamStatus()).toBe('INGESTING');
+
+    component.tenantFeatures = ['ndr'];
+    component.loadIngestStats();
+    expect(component.currentThroughputEps()).toBe('1.0 EPS');
+    expect(component.ingestRates()).toEqual([{ name: 'NDR', eps: '1.0 EPS' }]);
+    expect(component.ingestEventsTotal()).toBe(200);
+
+    component.ingestPerMinute.set({ ndr: null });
+    expect(component.ingestRates()[0].eps).toBe('No data');
+    expect(component.streamStatus()).toBe('PARTLY UNAVAILABLE');
   });
 
   it('navigates to Users & Sensors page for Add User and Manage Sensors actions', () => {

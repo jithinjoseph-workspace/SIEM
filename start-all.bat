@@ -84,7 +84,7 @@ taskkill /F /IM provigil-agent.exe >nul 2>&1
 for %%p in (provigil-db provigil-analysisd provigil-modulesd) do taskkill /F /IM %%p.exe >nul 2>&1
 echo [*] Building backend and Windows agent (auth-service, siem-api, provigil-gateway, provigil-agent, manager daemons)...
 pushd "%BACKEND_DIR%"
-cargo build --release -j 2 -p auth-service -p siem-api -p provigil-gateway -p provigil-agent -p siem-active-response -p provigil-agentdb -p provigil-analysisd -p provigil-modulesd
+cargo build --release --config dev-build.toml -j 2 -p auth-service -p siem-api -p provigil-gateway -p provigil-agent -p siem-active-response -p provigil-agentdb -p provigil-analysisd -p provigil-modulesd
 if errorlevel 1 (
   popd
   echo [FAIL] Backend build failed. Fix the errors above, the old binaries were not started.

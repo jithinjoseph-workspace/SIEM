@@ -4,6 +4,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
 import {
   LucideAngularModule,
   UserPlus, ShieldCheck, Lock, Activity, Shield, Radio, Cpu,
@@ -14,9 +15,20 @@ import { AuthService } from '../../../services/auth/auth';
 import { TenantStatusService } from '../../../services/tenant-status/tenant-status';
 import { BaseChartDirective } from 'ng2-charts';
 import * as THREE from 'three';
+import { ThreatLandscape } from '../../shared/threat-landscape/threat-landscape';
 import { reportRxjsError } from '../../../services/error-reporter/error-reporter';
 import { buildPermissionCategories } from '../tenant-permissions';
 import { splitLevel } from '../../../services/auth/permissions';
+
+const INGEST_MODULES = ['ndr', 'siem', 'edr'] as const;
+type IngestModule = typeof INGEST_MODULES[number];
+
+/** Events of one hour as a rate. */
+function epsText(events1h: number): string {
+  const eps = events1h / 3600;
+  if (eps > 0 && eps < 0.1) return '<0.1 EPS';
+  return `${eps >= 10 ? Math.round(eps) : eps.toFixed(1)} EPS`;
+}
 
 interface OverviewTenantUser {
   id: string;
@@ -33,7 +45,7 @@ interface OverviewTenantUser {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [CommonModule, LucideAngularModule, BaseChartDirective],
+  imports: [CommonModule, LucideAngularModule, BaseChartDirective, ThreatLandscape],
   templateUrl: './overview.html',
   styleUrl: './overview.css',
 })
@@ -115,7 +127,6 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
 
   // Real ingestion telemetry
   readonly ingestEventsTotal = signal(0);
-  readonly ingestEvents1h    = signal(0);
   readonly ingestHits1h      = signal(0);
   readonly sensorEventCounts = signal<Record<string, number>>({});
 
@@ -125,13 +136,38 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
   readonly mediumThreats   = signal(0);
   readonly lowThreats      = signal(0);
 
-  readonly sparklinePoints = signal<number[]>([]);
+  readonly hasThreatIntel = computed(() => this._tenantFeatures().includes('threat_intel'));
 
-  readonly currentThroughputEps = computed(() => {
-    const e1h = this.ingestEvents1h();
-    if (e1h <= 0) return '0.0 EPS';
-    const eps = e1h / 3600;
-    return eps >= 10 ? `${Math.round(eps)} EPS` : `${eps.toFixed(1)} EPS`;
+  /** The event sources this client's licence has. */
+  readonly ingestModules = computed(() => INGEST_MODULES.filter(m => this._tenantFeatures().includes(m)));
+  /** Events per minute of the last hour, by module; null: its server did not answer. */
+  readonly ingestPerMinute = signal<Partial<Record<IngestModule, number[] | null>>>({});
+  readonly ingestLoaded = signal(false);
+
+  private moduleEvents1h(m: IngestModule): number | null {
+    const points = this.ingestPerMinute()[m];
+    return points ? points.reduce((a, b) => a + b, 0) : null;
+  }
+
+  readonly ingestRates = computed(() => this.ingestModules().map(m => {
+    const n = this.moduleEvents1h(m);
+    return { name: m.toUpperCase(), eps: n === null ? 'No data' : epsText(n) };
+  }));
+
+  readonly ingestEvents1h = computed(() => this.ingestModules().reduce((s, m) => s + (this.moduleEvents1h(m) ?? 0), 0));
+  readonly currentThroughputEps = computed(() => epsText(this.ingestEvents1h()));
+
+  /** The assigned modules together, per minute. */
+  readonly sparklinePoints = computed<number[]>(() => {
+    const series = this.ingestModules().map(m => this.ingestPerMinute()[m]).filter((p): p is number[] => !!p?.length);
+    return series.length ? series[0].map((_, i) => series.reduce((s, p) => s + (p[i] ?? 0), 0)) : [];
+  });
+
+  readonly streamStatus = computed(() => {
+    if (!this.ingestLoaded()) return 'CHECKING';
+    if (this.ingestModules().some(m => !this.ingestPerMinute()[m])) return 'PARTLY UNAVAILABLE';
+    // the last 5 minutes
+    return this.sparklinePoints().slice(-5).some(n => n > 0) ? 'INGESTING' : 'NO EVENTS NOW';
   });
 
   readonly sparklineSvgPath = computed(() => {
@@ -343,7 +379,6 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
     this.loadUsers();
     this.loadSensorData();
     this.loadIngestStats();
-    this.loadIngestTimeline();
     this.startIngestRefresh();
   }
 
@@ -460,13 +495,20 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
   }
 
   loadIngestStats() {
-    this.api.getStats().subscribe({
-      next: (stats: any) => {
-        this.ingestEventsTotal.set(Number(stats?.events_total) || 0);
-        this.ingestEvents1h.set(Number(stats?.events_1h) || 0);
-        this.ingestHits1h.set(Number(stats?.hits_1h) || 0);
-      },
-      error: reportRxjsError,
+    // each module from its own server, and only the ones this client has
+    const has = (m: IngestModule) => this.ingestModules().includes(m);
+    const logs = has('siem') || has('edr');
+    const orNull = catchError((e: unknown) => { reportRxjsError(e); return of(null); });
+    forkJoin({
+      ingest: logs ? this.api.getIngest().pipe(orNull) : of(null),
+      stats: logs ? this.api.getStats().pipe(orNull) : of(null),
+      ndr: has('ndr') ? this.api.getNdrStats().pipe(orNull) : of(null),
+      ndrPoints: has('ndr') ? this.api.getNdrStatsTimeline().pipe(orNull) : of(null),
+    }).subscribe(({ ingest, stats, ndr, ndrPoints }: any) => {
+      this.ingestPerMinute.set({ siem: ingest?.siem ?? null, edr: ingest?.edr ?? null, ndr: ndrPoints?.length ? ndrPoints : null });
+      this.ingestHits1h.set((Number(ingest?.alerts_1h) || 0) + (Number(ndr?.hits_1h) || 0));
+      this.ingestEventsTotal.set((Number(stats?.total_events) || 0) + (Number(ndr?.events_total) || 0));
+      this.ingestLoaded.set(true);
     });
     this.api.getSeverity().subscribe({
       next: (sev: any) => {
@@ -487,18 +529,10 @@ export class TenantOverview implements OnInit, OnDestroy, AfterViewInit {
     });
   }
 
-  loadIngestTimeline() {
-    this.api.getStatsTimeline().subscribe({
-      next: (points) => this.sparklinePoints.set(points || []),
-      error: reportRxjsError,
-    });
-  }
-
   startIngestRefresh() {
     if (this.telemetryTickerTimer) clearInterval(this.telemetryTickerTimer);
     this.telemetryTickerTimer = setInterval(() => {
       this.loadIngestStats();
-      this.loadIngestTimeline();
     }, 30000);
   }
 

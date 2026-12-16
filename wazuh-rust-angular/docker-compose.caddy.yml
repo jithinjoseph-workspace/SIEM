@@ -14,7 +14,9 @@ services:
       - SITE_DOMAIN=localhost # Set to your domain (e.g. siem.company.com) in production
       - SIEM_UPSTREAM=host.docker.internal:8088
       - AUTH_UPSTREAM=host.docker.internal:3011
-      - NDR_UPSTREAM=host.docker.internal:8088
+      - NDR_UPSTREAM=host.docker.internal:13000
+      - AGENT_HTTPS_UPSTREAM=host.docker.internal:8443
+      - AGENT_GRPC_UPSTREAM=host.docker.internal:8089
     volumes:
       - ./caddy:/etc/caddy:ro   # Caddyfile and the routes.caddy it imports
       - ./dist/frontend-angular:/usr/share/caddy/html:ro

@@ -116,6 +116,23 @@ const PROTOCOL_SQL: &str = "multiIf(\
     positionCaseInsensitive(location, 'dns') > 0 OR positionCaseInsensitive(message, 'dns') > 0, 'DNS', \
     positionCaseInsensitive(location, 'smb') > 0 OR positionCaseInsensitive(message, 'smb') > 0, 'SMB', \
     positionCaseInsensitive(location, 'syslog') > 0, 'SYSLOG', 'TCP/IP')";
+/// `(minutes ago, from an agent, events)` as [SIEM, EDR], each 60 minutes, oldest first.
+fn per_minute(rows: &[(u64, u8, u64)]) -> [Vec<u64>; 2] {
+    let mut out = [vec![0u64; 60], vec![0u64; 60]];
+    for &(ago, edr, n) in rows.iter().filter(|r| r.0 < 60) {
+        out[usize::from(edr == 1)][59 - ago as usize] += n;
+    }
+    out
+}
+
+#[cfg(test)]
+#[test]
+fn events_per_minute_of_siem_and_edr() {
+    let [siem, edr] = per_minute(&[(0, 0, 5), (0, 1, 7), (59, 1, 2), (60, 1, 9)]);
+    assert_eq!((siem[59], siem.iter().sum::<u64>()), (5, 5));
+    assert_eq!((edr[59], edr[0], edr.iter().sum::<u64>()), (7, 2, 9));
+}
+
 /// Events from network sensors (flows, Zeek).
 const NETWORK_SQL: &str = "position(source, 'network') > 0 OR position(location, 'flow') > 0 OR position(location, 'zeek') > 0";
 
@@ -1588,6 +1605,26 @@ impl ClickHouseDb {
             }
         }
         Some(out)
+    }
+
+    /// The last 60 minutes' events per minute, oldest first: from log sources (SIEM), from agents (EDR).
+    pub async fn ingest_per_minute(&self, tenant_id: &str, now_ms: u64) -> Option<[Vec<u64>; 2]> {
+        if !self.is_connected() {
+            return None;
+        }
+        let since = now_ms.saturating_sub(60 * 60_000);
+        let rows = self
+            .tenant_client(tenant_id)
+            // agents have a number as id, log sources ingest-..., fwd-... and the like
+            .query("SELECT intDiv(? - timestamp, 60000) AS ago, toUInt8(match(agent_id, '^[0-9]+$')) AS edr, count() AS n FROM siem_events WHERE timestamp > ? AND timestamp <= ? GROUP BY ago, edr")
+            .bind(now_ms)
+            .bind(since)
+            .bind(now_ms)
+            .fetch_all::<(u64, u8, u64)>()
+            .await
+            .map_err(|e| warn!("Failed to count the last hour's events in ClickHouse: {}", e))
+            .ok()?;
+        Some(per_minute(&rows))
     }
 
     /// Events in `buckets` time slices of `bucket_ms` ending at `now_ms`, oldest first.

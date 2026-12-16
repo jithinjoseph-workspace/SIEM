@@ -163,3 +163,23 @@ restart` from the agent's folder, with no input or output. Log errors.
 
 Then: `cargo build` and `cargo test` for this crate, `cargo clippy -p siem-active-response
 --all-targets --no-deps` clean, and `cargo build -p siem-api` (it uses `live` and `yara`).
+
+## Terminate (kill-process), 2026-12-16
+
+Ends a process and everything it started. Reason: a dropper starts the next program and closes
+within a second, so ending only the process of the alert did nothing, and the console still said "sent".
+
+- Arguments: `pid`, `image`, `start` (Unix seconds), `id`, and `child=<pid>|<start>|<program>` per
+  known descendant. An older server sends only `pid` and `image`; that still works.
+- A process is ended only when PID, program and start time (2 s tolerance) match: a PID is used
+  again within minutes. The start time comes from the Sysmon process GUID.
+- siem-api names the descendants from the stored Sysmon events, by GUID. The program adds what it
+  sees running itself, and looks again twice for what started meanwhile.
+- Never ended: critical Windows processes, the agent, and the desktop (`explorer.exe`) unless it is
+  the process asked for; nothing started from the desktop is ended either.
+- The result line carries `id`, `status` (`success`, `gone`, `failed`) and a sentence. siem-api
+  waits 25 s for it and answers with it; without an answer the status is `no_answer`.
+- Limits: a kill from the Agents page has no GUID, so it only finds children that are visible on the
+  endpoint while the process runs. Without Sysmon the same holds for every kill.
+- The program that started the process is left running: it is often the user's own. The analyst can click any
+  process of the alert's chain and terminate it, after a question.

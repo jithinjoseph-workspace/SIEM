@@ -302,8 +302,9 @@ export class Api {
     return this.http.get(`${this.ndrUrl}/threat-intel`);
   }
 
-  getThreatIntelMap(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/threat-intel-map`);
+  /** with `q`: what matches it among every listed IP, not only those the map shows */
+  getThreatIntelMap(q = ''): Observable<any> {
+    return this.http.get(`${this.baseUrl}/threat-intel-map`, { params: q ? { q } : {} });
   }
 
   lookupIoc(ip: string): Observable<any> {
@@ -790,6 +791,11 @@ export class Api {
 
   // Real per-minute event counts (last 60 minutes) for the caller's own
   // tenant — a genuine history for an ingestion sparkline, not simulated.
+  /** The last 60 minutes of events per minute from log sources (siem) and agents (edr). */
+  getIngest(): Observable<{ siem: number[]; edr: number[]; alerts_1h: number }> {
+    return this.http.get<{ siem: number[]; edr: number[]; alerts_1h: number }>(`${this.baseUrl}/stats/ingest`);
+  }
+
   getStatsTimeline(): Observable<number[]> {
     return this.http
       .get<{ status?: string; points?: number[]; message?: string }>(`${this.baseUrl}/stats/timeline`)

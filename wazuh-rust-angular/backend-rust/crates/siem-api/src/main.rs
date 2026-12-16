@@ -1180,6 +1180,7 @@ async fn main() {
         .route("/api/stats", get(get_stats))
         .route("/api/stats/unified", get(get_unified_stats_handler))
         .route("/api/stats/timeline", get(get_stats_timeline_handler))
+        .route("/api/stats/ingest", get(get_stats_ingest_handler))
         .route("/api/hits", get(get_hits_handler))
         .route("/api/hits/timeline", get(get_hits_timeline_handler))
         .route("/api/top-ips", get(get_top_ips_handler))
@@ -3873,6 +3874,9 @@ async fn provigil_agent_action(
     }
 }
 
+/// How long a kill waits for the agent's answer.
+const KILL_ANSWER: std::time::Duration = std::time::Duration::from_secs(25);
+
 /// EDR actions on a Windows ProVigil agent (siem-active-response's kill-process,
 /// quarantine-file, isolate-host). Each passes the decision gate on the agent's
 /// address (recorded; a protected host is refused), except lifting an isolation.
@@ -3928,7 +3932,8 @@ async fn edr_agent_action(
                     "A process id (pid) is required".into(),
                 );
             };
-            let image = str_of("image");
+            let image = str_of("image").filter(|i| i.len() < 1024);
+            let guid = str_of("guid").filter(|g| process_tree::valid_guid(g));
             if let Err(m) = gate(
                 "manual_kill_process",
                 serde_json::json!({ "agent_id": agent_id, "pid": pid, "image": image }),
@@ -3937,9 +3942,31 @@ async fn edr_agent_action(
             {
                 return reply(StatusCode::FORBIDDEN, m);
             }
-            provigil_manager::kill_process(agent_id, pid as u32, image.as_deref())
-                .await
-                .map(|_| format!("Kill of process {pid} sent to the agent"))
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let mut args = vec![format!("pid={pid}"), format!("id={id}")];
+            args.extend(image.map(|i| format!("image={i}")));
+            let mut unread = "";
+            if let Some(g) = guid {
+                args.extend(process_tree::guid_start(&g).map(|s| format!("start={s}")));
+                match tokio::time::timeout(std::time::Duration::from_secs(15), process_tree::started_by(state, ctx, agent_id, &g)).await {
+                    Ok(Ok(children)) => args.extend(children),
+                    e => {
+                        tracing::warn!("Kill of process {pid} on agent {agent_id}: what it started is not read: {:?}", e.map(|r| r.err()));
+                        unread = ". Its event history could not be read: if it had already closed, what it started may still run";
+                    }
+                }
+            }
+            let answer = agent_confirm::expect_kill(&provigil_manager::agent_key(agent_id), &id);
+            if let Err(e) = provigil_manager::kill_process(agent_id, &args).await {
+                return reply(StatusCode::SERVICE_UNAVAILABLE, e);
+            }
+            info!("ProVigil agent {agent_id}: {action} by {}", ctx.username);
+            // the outcome, not just "sent"
+            let (status, message) = match tokio::time::timeout(KILL_ANSWER, answer).await {
+                Ok(Ok(k)) => (k.status, format!("{}{unread}", k.message)),
+                _ => ("no_answer".to_string(), format!("Kill of process {pid} sent, but the agent has not answered yet: it is offline, or it needs the agent upgrade{unread}")),
+            };
+            return Json(serde_json::json!({ "status": status, "message": message })).into_response();
         }
         "quarantine_file" => {
             let Some(path) = str_of("path").filter(|p| p.len() < 1024) else {
@@ -4559,6 +4586,18 @@ async fn get_unified_stats_handler(
         "high_alerts": day.high(),
         "medium_alerts": day.medium()
     }))
+}
+
+/// The last 60 minutes of the tenant's events per module and minute, oldest first, and its alerts:
+/// the tenant admin's event rate. The NDR engine answers for its own events.
+async fn get_stats_ingest_handler(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> axum::response::Response {
+    let now = Utc::now().timestamp_millis().max(0) as u64;
+    let scope = ctx.scope();
+    let (events, counts) = tokio::join!(state.db.ingest_per_minute(&scope, now), history::counts(&state, &ctx, 1));
+    match events {
+        Some([siem, edr]) => Json(serde_json::json!({ "status": "ok", "siem": siem, "edr": edr, "alerts_1h": counts.alerts_1h })).into_response(),
+        None => (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({ "status": "error", "message": "The event counts cannot be read right now" }))).into_response(),
+    }
 }
 
 /// The tenant's events per minute over the last 60 minutes, oldest first.

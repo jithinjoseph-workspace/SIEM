@@ -5,7 +5,7 @@ import { LucideAngularModule, Terminal, RefreshCw, Monitor, Copy, CheckCircle2, 
 import { SiemService } from '../../services/siem/siem.service';
 import {
   AgentDeployService, DeployOs, DeployParams, ServerInfo, WinInstallMode,
-  canDeploy, defaultManagerUrl, fetchManagerUrl, fetchServerInfo, downloadText, generateAgentName, installCommand, isLoopbackManager, isValidAgentName,
+  canDeploy, defaultManagerUrl, fetchManagerUrl, fetchServerInfo, downloadText, generateAgentName, installCommand, isLoopbackManager, isValidAgentName, onConsoleHost,
   linuxDeployScript, startCommand, windowsBatScript,
 } from '../../services/siem/agent-deploy';
 
@@ -78,8 +78,12 @@ export class AgentDeploy implements OnInit {
   deployStartCommand = computed(() => startCommand(this.deployParams()));
 
   ngOnInit() {
-    fetchManagerUrl().then(url => this.deployManagerUrl.set(url));
-    fetchServerInfo().then(info => this.serverInfo.set(info));
+    // the box starts with the server's DNS name (else its address); the commands use the box's
+    // host, so what it shows, or what is typed in it, is what agents get
+    Promise.all([fetchManagerUrl(), fetchServerInfo()]).then(([url, info]) => {
+      this.deployManagerUrl.set(info ? onConsoleHost(info.https_url, url, info.server_name) : url);
+      this.serverInfo.set(info && { ...info, server_name: '' });
+    });
     this.deploy.tenantKey().subscribe(r => {
       this.deployTenantKey.set(r.key);
       this.deployTenantId.set(r.tenant);

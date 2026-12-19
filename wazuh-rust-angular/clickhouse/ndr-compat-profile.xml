@@ -7,6 +7,9 @@
     <profiles>
         <default>
             <network_compression_method>LZ4</network_compression_method>
+            <!-- tables are partitioned by day: an agent coming back after months sends one batch
+                 spanning many days (the default refuses more than 100) -->
+            <max_partitions_per_insert_block>1000</max_partitions_per_insert_block>
         </default>
     </profiles>
 </clickhouse>

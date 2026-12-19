@@ -21,7 +21,7 @@ services:
     environment:
       - SITE_DOMAIN=${SITE_DOMAIN:-localhost}
       - SIEM_LAN_IP=${SIEM_LAN_IP:-127.0.0.1}
-      - NDR_UPSTREAM=ndr-engine:3000
+      - NDR_UPSTREAM=${NDR_UPSTREAM:-ndr-engine:3000} # all engines, a space between them
       - GATEWAY_PROXY_KEY=${GATEWAY_PROXY_KEY:-}
     volumes:
       - ./caddy:/etc/caddy:ro   # Caddyfile.docker and the routes.caddy it imports
@@ -41,7 +41,7 @@ services:
 
   # 2. High-Performance Columnar Big Data Engine (Shared NDR + SIEM)
   clickhouse:
-    image: clickhouse/clickhouse-server:latest
+    image: clickhouse/clickhouse-server:26.9.1.1629 # fixed: a newer one changes the data for good
     container_name: xdr-clickhouse
     restart: always
     mem_limit: ${CH_MEM:-0} # 0: no limit
@@ -75,8 +75,12 @@ services:
     image: valkey/valkey:7-alpine
     container_name: xdr-valkey
     restart: always
+    mem_limit: 300m
+    command: valkey-server --maxmemory 256mb --maxmemory-policy allkeys-lru
     ports:
       - "127.0.0.1:6379:6379"
+    volumes:
+      - valkey_data:/data
 
   # 4. Sign-in service
   auth-service:
@@ -246,6 +250,7 @@ services:
       - NDR_AGENT_URL=http://host.docker.internal:3001
       - NDR_AGENT_SECRET=${NDR_AGENT_SECRET:-}
       - SENSOR_MODE=agent
+      - QDRANT_URL=http://qdrant:6333 # profile rag; without it the AI finds no similar past incidents
       - HOST_IP=${SIEM_LAN_IP:-}
       - INSTANCE_ID=1
       - ENGINE_NAME=ndr-engine-1
@@ -272,7 +277,36 @@ services:
       valkey:
         condition: service_started
 
+  # Two more engines that share the work with the first (host-docker.sh --engines 3): one may stop.
+  # Kafka gives each a part of the events; one of them, by election, runs the periodic detections.
+  ndr-engine-2:
+    extends: { service: ndr-engine }
+    container_name: xdr-ndr-engine-2
+    profiles: !override ["ndr3"]
+    ports: !reset []
+    environment: [INSTANCE_ID=2, ENGINE_NAME=ndr-engine-2]
+  ndr-engine-3:
+    extends: { service: ndr-engine }
+    container_name: xdr-ndr-engine-3
+    profiles: !override ["ndr3"]
+    ports: !reset []
+    environment: [INSTANCE_ID=3, ENGINE_NAME=ndr-engine-3]
+
+  # Past incidents for the AI investigator to compare with
+  qdrant:
+    image: qdrant/qdrant:v1.20.4
+    container_name: xdr-qdrant
+    profiles: ["rag"]
+    restart: unless-stopped
+    mem_limit: 1g
+    volumes:
+      - qdrant_data:/qdrant/storage
+
 volumes:
+  valkey_data:
+    driver: local
+  qdrant_data:
+    driver: local
   clickhouse_data:
     driver: local
   caddy_data:

@@ -97,7 +97,7 @@ Caddy gets the public certificate by itself (skip step 5), and the firewall open
 ```
 curl -fsSL https://get.docker.com | sudo sh
 git clone -b merge-test-working https://github.com/jithinjoseph-workspace/SIEM.git provigil && cd provigil
-sudo ./host-docker.sh --domain soc.example.com --one-port
+sudo ./host-docker.sh --domain soc.example.com --one-port --engines 3
 ```
 
 It downloads the images and the Linux collector's OVA. The first super admin password is

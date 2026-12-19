@@ -1,3 +1,10 @@
+# several NDR engines: one that does not answer is left out for 10 seconds
+(ndr_engines) {
+    lb_policy {args[0]}
+    lb_try_duration 5s
+    fail_duration 10s
+}
+
 # The routes (imported by Caddyfile and by the Windows master's Caddyfile).
 (xdr_routes) {
     # 1. High-Performance Compression
@@ -69,7 +76,8 @@
     # Present only when NDR is licensed and its engine runs.
     handle_path /api/ndr/* {
         rewrite * /api{path}
-        reverse_proxy http://{$NDR_UPSTREAM:ndr-engine-1:3000} {
+        reverse_proxy {$NDR_UPSTREAM:ndr-engine-1:3000} {
+            import ndr_engines least_conn
             header_up X-Real-IP {client_ip}
             header_up X-Forwarded-For {client_ip}
             header_up X-Forwarded-Proto {scheme}
@@ -95,7 +103,9 @@
     # NDR live telemetry (/ws/ndr -> the NDR engine's /ws)
     handle /ws/ndr* {
         uri replace /ws/ndr /ws 1
-        reverse_proxy http://{$NDR_UPSTREAM:ndr-engine-1:3000}
+        reverse_proxy {$NDR_UPSTREAM:ndr-engine-1:3000} {
+            import ndr_engines client_ip_hash
+        }
     }
 
     # 7. Agent Binary Downloads (Windows .exe, Linux deb/rpm/sh)
@@ -148,7 +158,8 @@
         path /api/install-sensor.sh /api/uninstall-sensor.sh /api/ingest /api/sensor/* /api/pcap/pending /api/pcap/upload /api/pcap/upload-failed
     }
     handle @sensor {
-        reverse_proxy http://{$NDR_UPSTREAM:ndr-engine-1:3000} {
+        reverse_proxy {$NDR_UPSTREAM:ndr-engine-1:3000} {
+            import ndr_engines least_conn
             header_up X-Real-IP {client_ip}
         }
     }

@@ -228,3 +228,11 @@ INSERT INTO ndr.tenants (id, name, plan, features, active) VALUES
 INSERT INTO ndr.users (id, username, password_hash, role, tenant_id, permissions, active)
 SELECT 'u-admin', 'admin', '$2b$12$qB5uFqakHidExby4EbdH6.tFvW34sj7CAQFZdUCzk5YSi/kV3S09.', 'super_admin', 'default', 'dashboard,alerts,siem,ndr,rules,agents,sources,users,settings', 1
 WHERE (SELECT count() FROM ndr.users FINAL WHERE username = 'admin') = 0;
+
+-- The disk protection acts on a new server (this file runs on an empty database only; an existing
+-- install keeps its own choice): from 80% full, raw network events are kept 14 days and expired
+-- evidence files are deleted. Never alerts, cases or evidence on legal hold. The table as in
+-- ndr/config/clickhouse/init.sql.
+CREATE TABLE IF NOT EXISTS ndr.settings (key String, value String, updated_at DateTime DEFAULT now())
+ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/all/ndr/settings', '{replica}', updated_at) ORDER BY key;
+INSERT INTO ndr.settings (key, value) VALUES ('storage_guardian_mode', 'enforce');

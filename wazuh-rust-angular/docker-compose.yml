@@ -7,12 +7,16 @@
 # start-all.bat (development) uses only clickhouse and valkey from here.
 # ==============================================================================
 
+# Docker's own "local" log driver keeps at most 100 MB per container; the default one has no limit
+x-logs: &logs { driver: local }
+
 services:
   # 1. The only web entrance: console, APIs, and the agents' and sensors' calls (caddy/Caddyfile.docker)
   caddy:
     image: provigil-caddy:2.11.4
     build: ./caddy
     container_name: xdr-caddy-proxy
+    logging: *logs
     restart: always
     ports:
       - "${HTTP_PORT:-80}:80"
@@ -37,12 +41,14 @@ services:
     image: ghcr.io/jithinjoseph-workspace/ndr-ui:${PROVIGIL_VERSION:-latest}
     build: ./ndr-ui
     container_name: xdr-ndr-ui
+    logging: *logs
     restart: always
 
   # 2. High-Performance Columnar Big Data Engine (Shared NDR + SIEM)
   clickhouse:
     image: clickhouse/clickhouse-server:26.9.1.1629 # fixed: a newer one changes the data for good
     container_name: xdr-clickhouse
+    logging: *logs
     restart: always
     mem_limit: ${CH_MEM:-0} # 0: no limit
     cpus: ${CH_CPUS:-0}
@@ -74,6 +80,7 @@ services:
   valkey:
     image: valkey/valkey:7-alpine
     container_name: xdr-valkey
+    logging: *logs
     restart: always
     mem_limit: 300m
     command: valkey-server --maxmemory 256mb --maxmemory-policy allkeys-lru
@@ -87,6 +94,7 @@ services:
     image: ghcr.io/jithinjoseph-workspace/provigil-auth:${PROVIGIL_VERSION:-latest}
     build: { context: .., dockerfile: ndr/rust/docker/auth-service.Dockerfile }
     container_name: xdr-auth-service
+    logging: *logs
     restart: always
     mem_limit: 256m
     volumes:
@@ -116,6 +124,7 @@ services:
     image: ghcr.io/jithinjoseph-workspace/siem-api:${PROVIGIL_VERSION:-latest}
     build: { context: .., dockerfile: wazuh-rust-angular/backend-rust/docker/siem-api.Dockerfile }
     container_name: xdr-siem-api
+    logging: *logs
     hostname: ${SIEM_HOSTNAME:-provigil} # in the agents' certificate: the name they know this server by
     restart: always
     mem_limit: ${SIEM_API_MEM:-8g}
@@ -174,6 +183,7 @@ services:
   kafka:
     image: apache/kafka:4.2.0
     container_name: xdr-kafka
+    logging: *logs
     profiles: ["ndr"]
     restart: unless-stopped
     mem_limit: 1g
@@ -212,6 +222,7 @@ services:
   kafka-init:
     image: apache/kafka:4.2.0
     container_name: xdr-kafka-init
+    logging: *logs
     profiles: ["ndr"]
     restart: "no"
     depends_on:
@@ -229,6 +240,7 @@ services:
     image: ghcr.io/jithinjoseph-workspace/ndr-engine:${PROVIGIL_VERSION:-latest}
     build: { context: .., dockerfile: ndr/rust/Dockerfile }
     container_name: xdr-ndr-engine
+    logging: *logs
     profiles: ["ndr"]
     restart: unless-stopped
     mem_limit: 1536m
@@ -298,6 +310,7 @@ services:
   qdrant:
     image: qdrant/qdrant:v1.20.4
     container_name: xdr-qdrant
+    logging: *logs
     profiles: ["rag"]
     restart: unless-stopped
     mem_limit: 1g

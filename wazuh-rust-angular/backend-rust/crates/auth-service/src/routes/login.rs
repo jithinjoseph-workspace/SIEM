@@ -504,6 +504,8 @@ pub async fn issue_full_token(
     );
 
     tracing::info!("Login SUCCESS: username='{}' role='{}'", username, role);
+    let tenant_logo_version = state.tenant_logo_version(tenant_id).await;
+    let tenant_theme = state.tenant_theme(tenant_id).await;
 
     let mut resp = (
         StatusCode::OK,
@@ -522,7 +524,9 @@ pub async fn issue_full_token(
                 "sensor_ids":  sensor_ids,
                 "expires_at":  expires_at,
                 "token":       token,
-                "must_reset_password": must_reset_password
+                "must_reset_password": must_reset_password,
+                "tenant_logo_version": tenant_logo_version,
+                "tenant_theme": tenant_theme
             }
         })),
     ).into_response();

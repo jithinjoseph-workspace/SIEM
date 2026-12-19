@@ -23,6 +23,12 @@ export class AuthService implements OnDestroy {
   private readonly SESSION_POLL_MS = 30_000;
   /** Why the server refused the last change, for the bar above the page (analyst-layout). */
   readonly refused = signal('');
+  /** Version (epoch ms) of the current tenant's uploaded logo; 0 when none is set. */
+  readonly tenantLogoVersion = signal<number>(this.readStoredLogoVersion());
+  /** Active workspace color theme ID for the current tenant. */
+  readonly tenantTheme = signal<string>(this.readStoredTheme());
+  /** Optional unsaved preview theme while editing in Settings. */
+  readonly previewTenantTheme = signal<string | null>(null);
 
   private sessionPollInterval: ReturnType<typeof setInterval> | null = null;
   private sessionPollSub: Subscription | null = null;
@@ -81,6 +87,10 @@ export class AuthService implements OnDestroy {
       sensor_ids: res.user.sensor_ids ?? [],
       expires_at: res.user.expires_at,
     }));
+    this.tenantLogoVersion.set(Number(res.user.tenant_logo_version ?? 0));
+    if (res.user.tenant_theme) {
+      this.tenantTheme.set(String(res.user.tenant_theme));
+    }
     this.userDataFreshAt = Date.now();
   }
 
@@ -106,6 +116,9 @@ export class AuthService implements OnDestroy {
     localStorage.removeItem(this.USER_KEY);
     localStorage.removeItem('ndr_token');
     sessionStorage.clear();
+    this.tenantLogoVersion.set(0);
+    this.tenantTheme.set('obsidian-orchid');
+    this.previewTenantTheme.set(null);
     // Tell the backend to expire the httpOnly cookie (fire-and-forget;
     // navigation happens regardless of whether the request succeeds).
     this.http.post(`${this.baseUrl}/auth/logout`, {}, { withCredentials: true })
@@ -126,12 +139,94 @@ export class AuthService implements OnDestroy {
             ...res.user,
             permissions: parsePermissions(res.user.permissions),
           }));
+          this.tenantLogoVersion.set(Number(res.user.tenant_logo_version ?? 0));
+          if (res.user.tenant_theme) {
+            this.tenantTheme.set(String(res.user.tenant_theme));
+          }
           this.userDataFreshAt = Date.now();
         }
         // If backend returns USER_DISABLED via get_me (HTTP 200 with error body),
         // the authGuard already calls logout() when status !== 'ok'.
         // The auth-interceptor handles the 403 path (from auth_middleware).
       })
+    );
+  }
+
+  private readStoredLogoVersion(): number {
+    try {
+      const raw = localStorage.getItem(this.USER_KEY);
+      if (!raw) return 0;
+      return Number(JSON.parse(raw)?.tenant_logo_version ?? 0);
+    } catch {
+      return 0;
+    }
+  }
+
+  private readStoredTheme(): string {
+    try {
+      const raw = localStorage.getItem(this.USER_KEY);
+      if (!raw) return 'obsidian-orchid';
+      return String(JSON.parse(raw)?.tenant_theme || 'obsidian-orchid');
+    } catch {
+      return 'obsidian-orchid';
+    }
+  }
+
+  private setLocalTheme(theme: string): void {
+    this.tenantTheme.set(theme);
+    this.previewTenantTheme.set(null);
+    const current = this.getUser();
+    if (current) {
+      localStorage.setItem(this.USER_KEY, JSON.stringify({
+        ...current,
+        tenant_theme: theme,
+      }));
+    }
+  }
+
+  updateTenantTheme(tenantId: string, theme: string): Observable<any> {
+    return this.http.put(
+      `${this.baseUrl}/auth/tenants/${encodeURIComponent(tenantId)}/theme`,
+      { theme },
+      { withCredentials: true }
+    ).pipe(
+      tap((res: any) => {
+        this.setLocalTheme(res?.theme || theme);
+      })
+    );
+  }
+
+  private setLocalLogoVersion(version: number): void {
+    this.tenantLogoVersion.set(version);
+    const current = this.getUser();
+    if (current) {
+      localStorage.setItem(this.USER_KEY, JSON.stringify({
+        ...current,
+        tenant_logo_version: version,
+      }));
+    }
+  }
+
+  uploadTenantLogo(tenantId: string, dataUrlOrBase64: string): Observable<any> {
+    return this.http.put(
+      `${this.baseUrl}/auth/tenants/${encodeURIComponent(tenantId)}/logo`,
+      { data: dataUrlOrBase64 },
+      { withCredentials: true }
+    ).pipe(
+      tap((res: any) => {
+        if (res?.version) {
+          this.setLocalLogoVersion(Number(res.version));
+        }
+      })
+    );
+  }
+
+  deleteTenantLogo(tenantId: string): Observable<any> {
+    return this.http.delete(
+      `${this.baseUrl}/auth/tenants/${encodeURIComponent(tenantId)}/logo`,
+      { withCredentials: true }
+    ).pipe(
+      tap(() => this.setLocalLogoVersion(0))
     );
   }
 

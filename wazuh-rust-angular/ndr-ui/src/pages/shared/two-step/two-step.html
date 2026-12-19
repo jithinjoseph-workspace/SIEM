@@ -1,60 +1,190 @@
 <section class="ts-shell">
-  <header>
-    <div class="ts-eyebrow">Account security</div>
-    <h1>Two-step sign-in</h1>
-    <p>After your password, ProVigil also asks for a 6-digit code from an app on your phone. A stolen password alone is then not enough to sign in.</p>
+  <header class="ts-header">
+    <div>
+      <div class="ts-eyebrow">Account Security</div>
+      <h1>Two-step sign-in</h1>
+      <p>After your password, ProVigil asks for a 6-digit code from an authenticator app. A stolen password alone is not enough to sign in.</p>
+    </div>
+
+    <div *ngIf="status() as st" class="ts-status-chip" [class.enabled]="st.enabled">
+      <span class="ts-status-icon">
+        <lucide-icon [name]="st.enabled ? ShieldCheckIcon : ShieldAlertIcon" class="w-4 h-4"></lucide-icon>
+      </span>
+      <div>
+        <strong>{{ st.enabled ? 'Protection Active' : 'Protection Off' }}</strong>
+        <small>{{ st.enabled ? (st.backup_left + ' backup ' + (st.backup_left === 1 ? 'code' : 'codes') + ' left') : 'Recommended for all admins' }}</small>
+      </div>
+    </div>
   </header>
 
   <div *ngIf="error()" class="ts-error" role="alert">{{ error() }}</div>
 
-  <!-- Backup codes, once -->
-  <div *ngIf="backupCodes() as codes; else main" class="ts-card">
-    <h2>Two-step sign-in is on. Save your backup codes</h2>
-    <p>If you lose your phone, sign in with one of these codes instead. Each works once. They are not shown again.</p>
-    <ul class="ts-codes"><li *ngFor="let c of codes">{{ c }}</li></ul>
-    <div class="ts-actions">
-      <button type="button" class="ts-btn" (click)="download()">Download</button>
-      <button type="button" class="ts-btn primary" (click)="codesSaved()">I saved them</button>
-    </div>
-  </div>
+  <div class="ts-grid">
+    <!-- Left / Main Action Card -->
+    <div class="ts-main-col">
+      <!-- Backup codes, once -->
+      <div *ngIf="backupCodes() as codes; else main" class="ts-card">
+        <div class="ts-card-head">
+          <div class="ts-card-icon success">
+            <lucide-icon [name]="CheckIcon" class="w-5 h-5"></lucide-icon>
+          </div>
+          <div>
+            <h2>Save your backup codes</h2>
+            <p>Each code works once if you lose access to your authenticator app. They are not shown again.</p>
+          </div>
+        </div>
 
-  <ng-template #main>
-    <!-- Scan the QR code -->
-    <form *ngIf="setup() as s; else state" class="ts-card" (ngSubmit)="enable()">
-      <h2>Scan this with your authenticator app</h2>
-      <p>Any authenticator app works, such as Google Authenticator or Microsoft Authenticator.</p>
-      <img class="ts-qr" [src]="'data:image/png;base64,' + s.qr" alt="QR code for your authenticator app" />
-      <p>Cannot scan it? Type this key into the app: <code>{{ s.secret }}</code></p>
-      <label for="ts-code">Code from the app</label>
-      <input id="ts-code" name="code" [(ngModel)]="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required />
-      <div class="ts-actions">
-        <button type="button" class="ts-btn" (click)="cancel()">Cancel</button>
-        <button type="submit" class="ts-btn primary" [disabled]="busy() || !code">Turn on</button>
+        <ul class="ts-codes"><li *ngFor="let c of codes">{{ c }}</li></ul>
+
+        <div class="ts-actions">
+          <button type="button" class="ts-btn" (click)="download()">
+            <lucide-icon [name]="DownloadIcon" class="w-4 h-4"></lucide-icon>
+            Download .txt
+          </button>
+          <button type="button" class="ts-btn primary" (click)="codesSaved()">I saved them</button>
+        </div>
       </div>
-    </form>
 
-    <ng-template #state>
-      <ng-container *ngIf="status() as st">
-        <!-- Off -->
-        <form *ngIf="!st.enabled" class="ts-card" (ngSubmit)="start()">
-          <h2>Two-step sign-in is <span class="off">off</span></h2>
-          <p>Have your phone with an authenticator app ready.</p>
-          <label for="ts-password">Your password</label>
-          <input id="ts-password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
-          <div class="ts-actions"><button type="submit" class="ts-btn primary" [disabled]="busy() || !password">Set up</button></div>
+      <ng-template #main>
+        <!-- Scan the QR code -->
+        <form *ngIf="setup() as s; else state" class="ts-card" (ngSubmit)="enable()">
+          <div class="ts-card-head">
+            <div class="ts-card-icon">
+              <lucide-icon [name]="QrCodeIcon" class="w-5 h-5"></lucide-icon>
+            </div>
+            <div>
+              <h2>Scan with your authenticator app</h2>
+              <p>Open Google Authenticator, Microsoft Authenticator, or any TOTP app and scan this QR code.</p>
+            </div>
+          </div>
+
+          <div class="ts-qr-row">
+            <img class="ts-qr" [src]="'data:image/png;base64,' + s.qr" alt="QR code for your authenticator app" />
+            <div class="ts-secret-box">
+              <span class="ts-secret-label">Manual setup key</span>
+              <code>{{ s.secret }}</code>
+              <small>Use this key if your camera cannot scan the QR code.</small>
+            </div>
+          </div>
+
+          <div class="ts-field">
+            <label for="ts-code">6-digit code from the app</label>
+            <input id="ts-code" name="code" [(ngModel)]="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="e.g. 123456" required />
+          </div>
+
+          <div class="ts-actions">
+            <button type="button" class="ts-btn" (click)="cancel()">Cancel</button>
+            <button type="submit" class="ts-btn primary" [disabled]="busy() || !code">Turn on</button>
+          </div>
         </form>
 
-        <!-- On -->
-        <form *ngIf="st.enabled" class="ts-card" (ngSubmit)="disable()">
-          <h2>Two-step sign-in is <span class="on">on</span></h2>
-          <p>{{ st.backup_left }} backup {{ st.backup_left === 1 ? 'code' : 'codes' }} left. For new backup codes or a new phone, turn it off and set it up again.</p>
-          <label for="ts-password">Your password</label>
-          <input id="ts-password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
-          <label for="ts-code">Code from the app, or a backup code</label>
-          <input id="ts-code" name="code" [(ngModel)]="code" autocomplete="one-time-code" maxlength="12" required />
-          <div class="ts-actions"><button type="submit" class="ts-btn danger" [disabled]="busy() || !password || !code">Turn off</button></div>
-        </form>
-      </ng-container>
-    </ng-template>
-  </ng-template>
+        <ng-template #state>
+          <ng-container *ngIf="status() as st">
+            <!-- Off -->
+            <form *ngIf="!st.enabled" class="ts-card" (ngSubmit)="start()">
+              <div class="ts-card-head">
+                <div class="ts-card-icon warning">
+                  <lucide-icon [name]="ShieldAlertIcon" class="w-5 h-5"></lucide-icon>
+                </div>
+                <div>
+                  <h2>Two-step sign-in is <span class="off">off</span></h2>
+                  <p>Confirm your current password to generate a QR setup key.</p>
+                </div>
+              </div>
+
+              <div class="ts-field">
+                <label for="ts-password">Your password</label>
+                <input id="ts-password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" placeholder="Enter your password" required />
+              </div>
+
+              <div class="ts-actions">
+                <button type="submit" class="ts-btn primary" [disabled]="busy() || !password">Set up two-step sign-in</button>
+              </div>
+            </form>
+
+            <!-- On -->
+            <form *ngIf="st.enabled" class="ts-card" (ngSubmit)="disable()">
+              <div class="ts-card-head">
+                <div class="ts-card-icon success">
+                  <lucide-icon [name]="ShieldCheckIcon" class="w-5 h-5"></lucide-icon>
+                </div>
+                <div>
+                  <h2>Two-step sign-in is <span class="on">on</span></h2>
+                  <p>Your account requires a verification code on every sign-in. To switch phones or regenerate backup codes, turn it off and set it up again.</p>
+                </div>
+              </div>
+
+              <div class="ts-backup-banner">
+                <lucide-icon [name]="KeyRoundIcon" class="w-4 h-4"></lucide-icon>
+                <span><strong>{{ st.backup_left }}</strong> of 10 backup {{ st.backup_left === 1 ? 'code' : 'codes' }} remaining</span>
+              </div>
+
+              <div class="ts-form-fields">
+                <div class="ts-field">
+                  <label for="ts-password">Your password</label>
+                  <input id="ts-password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" placeholder="Enter your password" required />
+                </div>
+
+                <div class="ts-field">
+                  <label for="ts-code">Code from the app, or a backup code</label>
+                  <input id="ts-code" name="code" [(ngModel)]="code" autocomplete="one-time-code" maxlength="12" placeholder="6-digit TOTP or backup code" required />
+                </div>
+              </div>
+
+              <div class="ts-actions">
+                <button type="submit" class="ts-btn danger" [disabled]="busy() || !password || !code">Turn off</button>
+              </div>
+            </form>
+          </ng-container>
+        </ng-template>
+      </ng-template>
+    </div>
+
+    <!-- Right / Guidance Card -->
+    <aside class="ts-card ts-info-card">
+      <div class="ts-card-head">
+        <div class="ts-card-icon">
+          <lucide-icon [name]="LockIcon" class="w-5 h-5"></lucide-icon>
+        </div>
+        <div>
+          <h3>How it protects you</h3>
+          <p>Defense-in-depth for privileged accounts.</p>
+        </div>
+      </div>
+
+      <div class="ts-info-list">
+        <div class="ts-info-item">
+          <span class="ts-info-badge"><lucide-icon [name]="SmartphoneIcon" class="w-4 h-4"></lucide-icon></span>
+          <div>
+            <strong>Time-based 6-digit codes</strong>
+            <small>Codes rotate every 30 seconds on your device and never travel over SMS.</small>
+          </div>
+        </div>
+        <div class="ts-info-item">
+          <span class="ts-info-badge"><lucide-icon [name]="KeyRoundIcon" class="w-4 h-4"></lucide-icon></span>
+          <div>
+            <strong>Single-use backup codes</strong>
+            <small>Store your 10 recovery codes safely in case you replace or lose your phone.</small>
+          </div>
+        </div>
+        <div class="ts-info-item">
+          <span class="ts-info-badge"><lucide-icon [name]="ShieldCheckIcon" class="w-4 h-4"></lucide-icon></span>
+          <div>
+            <strong>Admin-grade enforcement</strong>
+            <small>Prevents unauthorized console access even if credentials are compromised.</small>
+          </div>
+        </div>
+      </div>
+
+      <div class="ts-apps">
+        <span>Compatible apps</span>
+        <div class="ts-app-pills">
+          <span>Google Authenticator</span>
+          <span>Microsoft Authenticator</span>
+          <span>1Password</span>
+          <span>Authy</span>
+        </div>
+      </div>
+    </aside>
+  </div>
 </section>

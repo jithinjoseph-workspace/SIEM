@@ -23,6 +23,19 @@ pub const ACTIVITY_DDL: &str = "CREATE TABLE IF NOT EXISTS activity_log (ts Date
 /// AGENT_KEYS_SECRET (provigil_common::secrets).
 const MFA_DDL: &str = "CREATE TABLE IF NOT EXISTS user_mfa (user_id String, secret String, backup String, updated_at DateTime64(3) DEFAULT now64(3)) ENGINE = ReplacingMergeTree(updated_at) ORDER BY user_id";
 
+/// Per-tenant organization logo (base64-encoded raster image). Empty data = removed.
+const TENANT_LOGOS_DDL: &str = "CREATE TABLE IF NOT EXISTS tenant_logos (tenant_id String, content_type LowCardinality(String), data String, updated_at DateTime64(3) DEFAULT now64(3)) ENGINE = ReplacingMergeTree(updated_at) ORDER BY tenant_id";
+
+/// Per-tenant workspace color theme preference.
+const TENANT_THEMES_DDL: &str = "CREATE TABLE IF NOT EXISTS tenant_themes (tenant_id String, theme LowCardinality(String), updated_at DateTime64(3) DEFAULT now64(3)) ENGINE = ReplacingMergeTree(updated_at) ORDER BY tenant_id";
+
+#[derive(Debug, Clone)]
+pub struct TenantLogo {
+    pub content_type: String,
+    pub data_b64:     String,
+    pub version:      i64,
+}
+
 /// A user's two-step sign-in: the authenticator app's secret and the unused backup codes.
 #[derive(Clone)]
 pub struct Mfa {
@@ -96,6 +109,8 @@ impl AuthDb {
         let _ = client.query(&provigil_common::ddl::on_cluster(USERNAME_RULE)).execute().await;
         let _ = client.query(ACTIVITY_DDL).execute().await;
         let _ = client.query(&provigil_common::ddl::on_cluster(MFA_DDL)).execute().await;
+        let _ = client.query(&provigil_common::ddl::on_cluster(TENANT_LOGOS_DDL)).execute().await;
+        let _ = client.query(&provigil_common::ddl::on_cluster(TENANT_THEMES_DDL)).execute().await;
         split_module(&client, "edr", &["siem"], &["siem"]).await; // 2026-12-10
         split_module(&client, "ueba", &["siem", "ndr"], &["siem", "siem-alerts", "alerts"]).await; // 2026-12-15
         fill_empty_lists(&client).await; // 2026-12-15
@@ -709,6 +724,100 @@ impl AuthDb {
     // ─────────────────────────────────────────────────────────────────────────
     // SMTP settings
     // ─────────────────────────────────────────────────────────────────────────
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Tenant logos
+    // ─────────────────────────────────────────────────────────────────────────
+
+    pub async fn upsert_tenant_logo(&self, tenant_id: &str, content_type: &str, data_b64: &str) -> Result<i64> {
+        self.client
+            .query("INSERT INTO tenant_logos (tenant_id, content_type, data, updated_at) VALUES (?, ?, ?, now64(3))")
+            .bind(tenant_id)
+            .bind(content_type)
+            .bind(data_b64)
+            .execute()
+            .await?;
+        Ok(self.get_tenant_logo_version(tenant_id).await)
+    }
+
+    pub async fn delete_tenant_logo(&self, tenant_id: &str) -> Result<()> {
+        self.client
+            .query("INSERT INTO tenant_logos (tenant_id, content_type, data, updated_at) VALUES (?, '', '', now64(3))")
+            .bind(tenant_id)
+            .execute()
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_tenant_logo(&self, tenant_id: &str) -> Result<Option<TenantLogo>> {
+        #[derive(Deserialize, clickhouse::Row)]
+        struct Row {
+            content_type: String,
+            data:         String,
+            version:      i64,
+        }
+        let mut cur = self.client
+            .query("SELECT content_type, data, toUnixTimestamp64Milli(updated_at) AS version FROM tenant_logos FINAL WHERE tenant_id = ? LIMIT 1")
+            .bind(tenant_id)
+            .fetch::<Row>()?;
+        if let Some(r) = cur.next().await? {
+            if !r.data.is_empty() && !r.content_type.is_empty() {
+                return Ok(Some(TenantLogo {
+                    content_type: r.content_type,
+                    data_b64:     r.data,
+                    version:      r.version,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
+    pub async fn get_tenant_logo_version(&self, tenant_id: &str) -> i64 {
+        #[derive(Deserialize, clickhouse::Row)]
+        struct Row {
+            has_data: u8,
+            version:  i64,
+        }
+        let Ok(mut cur) = self.client
+            .query("SELECT if(empty(data) OR empty(content_type), 0, 1) AS has_data, toUnixTimestamp64Milli(updated_at) AS version FROM tenant_logos FINAL WHERE tenant_id = ? LIMIT 1")
+            .bind(tenant_id)
+            .fetch::<Row>()
+        else {
+            return 0;
+        };
+        match cur.next().await {
+            Ok(Some(r)) if r.has_data == 1 => r.version,
+            _ => 0,
+        }
+    }
+
+    pub async fn set_tenant_theme(&self, tenant_id: &str, theme: &str) -> Result<()> {
+        self.client
+            .query("INSERT INTO tenant_themes (tenant_id, theme, updated_at) VALUES (?, ?, now64(3))")
+            .bind(tenant_id)
+            .bind(theme)
+            .execute()
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_tenant_theme(&self, tenant_id: &str) -> String {
+        #[derive(Deserialize, clickhouse::Row)]
+        struct Row {
+            theme: String,
+        }
+        let Ok(mut cur) = self.client
+            .query("SELECT theme FROM tenant_themes FINAL WHERE tenant_id = ? LIMIT 1")
+            .bind(tenant_id)
+            .fetch::<Row>()
+        else {
+            return "obsidian-orchid".to_string();
+        };
+        match cur.next().await {
+            Ok(Some(r)) if !r.theme.is_empty() => r.theme,
+            _ => "obsidian-orchid".to_string(),
+        }
+    }
 
     pub async fn get_smtp_settings(&self) -> Result<(String, String, String, String)> {
         #[derive(Deserialize, clickhouse::Row)]

@@ -1,5 +1,5 @@
 <div class="p-6 w-full max-w-[1200px] mx-auto space-y-6 text-slate-200">
-  <div class="border-b border-[#980abb]/35 pb-5">
+  <div class="border-b border-[var(--accent)]/35 pb-5">
     <h1 class="text-2xl font-bold text-white flex items-center gap-2">
       <lucide-angular [img]="BanIcon" class="w-6 h-6 text-fuchsia-400"></lucide-angular>
       Endpoint Policies
@@ -15,16 +15,16 @@
   <div *ngIf="message()" role="status" class="p-3 rounded-lg border border-emerald-800 bg-emerald-950/40 text-emerald-300 text-sm">{{ message() }}</div>
 
   <!-- ask AI: a sentence becomes draft rules -->
-  <div *ngIf="canEdit()" class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-4 space-y-3">
+  <div *ngIf="canEdit()" class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-4 space-y-3">
     <h3 class="text-base font-semibold text-white">Describe what to block</h3>
     <form (ngSubmit)="ask()" class="flex flex-wrap gap-2">
-      <input [(ngModel)]="askText" name="ask" maxlength="500" class="flex-1 min-w-[240px] bg-[#050507] border border-[#980abb]/45 rounded px-3 py-1.5 text-sm" placeholder="e.g. block ChatGPT and WhatsApp, or no torrent programs">
-      <button type="submit" [disabled]="asking() || askText.trim().length < 3" class="px-4 py-1.5 text-sm bg-cyan-700 hover:bg-[#980abb] disabled:opacity-50 text-white rounded">{{ asking() ? 'Drafting…' : 'Draft the rules' }}</button>
+      <input [(ngModel)]="askText" name="ask" maxlength="500" class="flex-1 min-w-[240px] bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-3 py-1.5 text-sm" placeholder="e.g. block ChatGPT and WhatsApp, or no torrent programs">
+      <button type="submit" [disabled]="asking() || askText.trim().length < 3" class="px-4 py-1.5 text-sm bg-cyan-700 hover:bg-[var(--accent)] disabled:opacity-50 text-white rounded">{{ asking() ? 'Drafting…' : 'Draft the rules' }}</button>
     </form>
     <p class="text-xs text-slate-500">Known services are filled in at once; with your organisation's AI switched on, the AI drafts the rest. Drafts start as alert only and are only saved when you save them.</p>
     <div *ngIf="suggestion() as s" class="space-y-2">
       <p *ngIf="s.message" class="text-sm text-amber-300">{{ s.message }}</p>
-      <div *ngFor="let d of s.drafts" class="p-3 rounded-lg border border-[#980abb]/35 flex flex-wrap items-start gap-3">
+      <div *ngFor="let d of s.drafts" class="p-3 rounded-lg border border-[var(--accent)]/35 flex flex-wrap items-start gap-3">
         <div class="flex-1 min-w-0">
           <div class="text-sm font-semibold text-white">{{ d.name }} <span class="text-xs font-normal text-slate-400">· {{ kinds[d.kind] }} · from {{ s.source }}</span></div>
           <div class="text-xs text-slate-300 mt-1 break-words font-mono">{{ d.targets.join(', ') }}</div>
@@ -37,20 +37,20 @@
   </div>
 
   <!-- the rules -->
-  <div class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-4 space-y-3">
+  <div class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-4 space-y-3">
     <div class="flex flex-wrap items-center gap-2">
       <h3 class="text-base font-semibold text-white">Rules ({{ rules().length }})</h3>
-      <button *ngIf="canEdit()" (click)="edit({})" class="ml-auto px-3 py-1.5 text-sm bg-cyan-700 hover:bg-[#980abb] text-white rounded">New rule</button>
+      <button *ngIf="canEdit()" (click)="edit({})" class="ml-auto px-3 py-1.5 text-sm bg-cyan-700 hover:bg-[var(--accent)] text-white rounded">New rule</button>
     </div>
     <p *ngIf="rules().length === 0" class="text-sm text-slate-500">No rules yet. Start from a ready-made one below, or create your own.</p>
-    <div *ngFor="let r of rules()" class="border-t border-[#980abb]/35 pt-3 flex flex-wrap items-start gap-3">
+    <div *ngFor="let r of rules()" class="border-t border-[var(--accent)]/35 pt-3 flex flex-wrap items-start gap-3">
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2 text-sm">
           <span class="font-semibold text-white">{{ r.name }}</span>
-          <span class="px-2 py-0.5 rounded text-xs bg-[#12121b] text-slate-300">{{ kinds[r.kind] }}</span>
+          <span class="px-2 py-0.5 rounded text-xs bg-[var(--s2)] text-slate-300">{{ kinds[r.kind] }}</span>
           <span class="px-2 py-0.5 rounded text-xs" [ngClass]="r.mode === 'enforce' ? 'bg-rose-900/60 text-rose-200' : 'bg-amber-900/50 text-amber-200'">{{ modeName(r.mode) }}</span>
           <span *ngIf="!r.enabled" class="px-2 py-0.5 rounded text-xs bg-slate-700 text-slate-300">Off</span>
-          <span *ngIf="r.strict" class="px-2 py-0.5 rounded text-xs bg-[#12121b] text-slate-300">Strict</span>
+          <span *ngIf="r.strict" class="px-2 py-0.5 rounded text-xs bg-[var(--s2)] text-slate-300">Strict</span>
         </div>
         <div class="text-sm text-slate-300 mt-1 break-words">{{ summary(r) }}</div>
         <div class="text-xs text-slate-500 mt-1">
@@ -59,23 +59,23 @@
         </div>
       </div>
       <div *ngIf="canEdit()" class="flex gap-2">
-        <button (click)="setEnabled(r, !r.enabled)" class="px-3 py-1 text-xs border border-[#980abb]/45 rounded hover:bg-[#12121b]">{{ r.enabled ? 'Turn off' : 'Turn on' }}</button>
-        <button (click)="edit(r)" class="px-3 py-1 text-xs border border-[#980abb]/45 rounded hover:bg-[#12121b]">Edit</button>
+        <button (click)="setEnabled(r, !r.enabled)" class="px-3 py-1 text-xs border border-[var(--accent)]/45 rounded hover:bg-[var(--s2)]">{{ r.enabled ? 'Turn off' : 'Turn on' }}</button>
+        <button (click)="edit(r)" class="px-3 py-1 text-xs border border-[var(--accent)]/45 rounded hover:bg-[var(--s2)]">Edit</button>
         <button (click)="remove(r)" class="px-3 py-1 text-xs bg-rose-900 hover:bg-rose-800 text-white rounded">Delete</button>
       </div>
     </div>
   </div>
 
   <!-- editor -->
-  <form *ngIf="draft() as d" (ngSubmit)="save()" class="bg-[#0a0a0f]/95 rounded-xl border border-cyan-900/60 p-4 space-y-4">
+  <form *ngIf="draft() as d" (ngSubmit)="save()" class="bg-[var(--s1)]/95 rounded-xl border border-cyan-900/60 p-4 space-y-4">
     <h3 class="text-base font-semibold text-white">{{ d.id === 'new' ? 'New rule' : 'Edit rule' }}</h3>
     <div *ngIf="d.note" class="text-xs text-amber-300">{{ d.note }}</div>
     <div class="grid md:grid-cols-2 gap-4">
       <label class="block text-sm">Name
-        <input [(ngModel)]="d.name" name="name" maxlength="80" required class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5" placeholder="e.g. No generative AI">
+        <input [(ngModel)]="d.name" name="name" maxlength="80" required class="mt-1 w-full bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-2 py-1.5" placeholder="e.g. No generative AI">
       </label>
       <label class="block text-sm">Type
-        <select [(ngModel)]="d.kind" name="kind" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5">
+        <select [(ngModel)]="d.kind" name="kind" class="mt-1 w-full bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-2 py-1.5">
           <option value="site">Websites</option>
           <option value="app">Applications</option>
           <option value="bad_sites">Known bad websites (threat intel)</option>
@@ -93,13 +93,13 @@
     </fieldset>
 
     <label *ngIf="d.kind === 'bad_sites'" class="block text-sm">Exceptions (one website per line, may be empty; each covers its sub-domains)
-      <textarea [(ngModel)]="d.text" name="exceptions" rows="3" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5 font-mono text-xs" placeholder="partner.com"></textarea>
+      <textarea [(ngModel)]="d.text" name="exceptions" rows="3" class="mt-1 w-full bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-2 py-1.5 font-mono text-xs" placeholder="partner.com"></textarea>
       <span class="block text-xs text-slate-500 mt-1">Covers every browser and program, also when a link redirects there. Linux computers are covered in block mode only: alert only does nothing there yet. The list comes from the threat intel feeds and is updated every hour; a site nobody has listed yet is not caught. A feed can list a good site that was hacked: start with alert only, and add your own sites and partners here if one is listed. Blocking covers each listed site and its www. address; a visit to another sub-domain raises an alert.</span>
     </label>
 
     <ng-container *ngIf="d.kind === 'new_sites'">
       <label class="block text-sm">Your own and trusted websites (one per line; each covers its sub-domains)
-        <textarea [(ngModel)]="d.text" name="own" rows="3" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5 font-mono text-xs" placeholder="yourcompany.com"></textarea>
+        <textarea [(ngModel)]="d.text" name="own" rows="3" class="mt-1 w-full bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-2 py-1.5 font-mono text-xs" placeholder="yourcompany.com"></textarea>
         <span class="block text-xs text-slate-500 mt-1">Alert only, on Windows computers, in every browser and program. Alerts when someone opens a site new to your organisation that imitates a known brand or a site in this list, and when a program, script or archive is downloaded from such a site or from any site first seen within a day (downloads need Sysmon). Sites in this list never alert. "New" counts after 3 days of learning.</span>
       </label>
       <label class="block text-sm">
@@ -110,7 +110,7 @@
 
     <div *ngIf="d.kind === 'site' || d.kind === 'app'">
       <label class="block text-sm">{{ d.kind === 'site' ? 'Websites (one per line; each covers its sub-domains)' : 'Programs (file name like chatgpt.exe, or a SHA-256; one per line)' }}
-        <textarea [(ngModel)]="d.text" name="text" rows="8" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5 font-mono text-xs" [placeholder]="d.kind === 'site' ? 'chatgpt.com\nclaude.ai' : 'chatgpt.exe'"></textarea>
+        <textarea [(ngModel)]="d.text" name="text" rows="8" class="mt-1 w-full bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-2 py-1.5 font-mono text-xs" [placeholder]="d.kind === 'site' ? 'chatgpt.com\nclaude.ai' : 'chatgpt.exe'"></textarea>
       </label>
       <label class="inline-block mt-1 text-xs text-fuchsia-300 cursor-pointer hover:underline">
         Add from a file (text or hosts list, max 2 MB)<input type="file" accept=".txt,.csv,.list,text/plain" class="hidden" (change)="upload($event)">
@@ -124,34 +124,34 @@
     </label>
 
     <label *ngIf="d.kind === 'site' || d.kind === 'app'" class="block text-sm">Message shown when blocked (plain text)
-      <input [(ngModel)]="d.message" name="message" maxlength="300" class="mt-1 w-full bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1.5" placeholder="This is not allowed by our policy. Contact IT for help.">
+      <input [(ngModel)]="d.message" name="message" maxlength="300" class="mt-1 w-full bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-2 py-1.5" placeholder="This is not allowed by our policy. Contact IT for help.">
     </label>
 
     <div class="text-sm">
       <div class="mb-1">Applies to</div>
       <p *ngIf="!d.groups.length" class="text-xs text-slate-400 mb-1">All computers (or pick groups):</p>
       <div class="flex flex-wrap gap-2">
-        <button type="button" *ngFor="let g of groups()" (click)="toggleGroup(g)" class="px-2 py-1 text-xs rounded border" [ngClass]="d.groups.includes(g) ? 'border-[#980abb] bg-cyan-900/40 text-cyan-200' : 'border-[#980abb]/45 text-slate-300'">{{ g }}</button>
+        <button type="button" *ngFor="let g of groups()" (click)="toggleGroup(g)" class="px-2 py-1 text-xs rounded border" [ngClass]="d.groups.includes(g) ? 'border-[var(--accent)] bg-cyan-900/40 text-cyan-200' : 'border-[var(--accent)]/45 text-slate-300'">{{ g }}</button>
       </div>
       <label *ngIf="d.kind !== 'new_sites'" class="block mt-2">Operating system
-        <select [(ngModel)]="d.os" name="os" class="ml-2 bg-[#050507] border border-[#980abb]/45 rounded px-2 py-1">
+        <select [(ngModel)]="d.os" name="os" class="ml-2 bg-[var(--s0)] border border-[var(--accent)]/45 rounded px-2 py-1">
           <option value="any">Any</option><option value="windows">Windows</option><option value="linux">Linux</option>
         </select>
       </label>
     </div>
 
     <div class="flex gap-2">
-      <button type="submit" [disabled]="saving()" class="px-4 py-1.5 text-sm bg-cyan-700 hover:bg-[#980abb] disabled:opacity-50 text-white rounded">{{ saving() ? 'Saving…' : 'Save' }}</button>
-      <button type="button" (click)="draft.set(null)" class="px-4 py-1.5 text-sm border border-[#980abb]/45 rounded hover:bg-[#12121b]">Cancel</button>
+      <button type="submit" [disabled]="saving()" class="px-4 py-1.5 text-sm bg-cyan-700 hover:bg-[var(--accent)] disabled:opacity-50 text-white rounded">{{ saving() ? 'Saving…' : 'Save' }}</button>
+      <button type="button" (click)="draft.set(null)" class="px-4 py-1.5 text-sm border border-[var(--accent)]/45 rounded hover:bg-[var(--s2)]">Cancel</button>
     </div>
   </form>
 
   <!-- presets -->
-  <div *ngIf="canEdit()" class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-4 space-y-2">
+  <div *ngIf="canEdit()" class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-4 space-y-2">
     <h3 class="text-base font-semibold text-white">Ready-made rules</h3>
     <p class="text-xs text-slate-500">Open one, change what you need, then save it.</p>
     <div class="grid md:grid-cols-2 gap-2">
-      <button *ngFor="let p of presets()" (click)="edit(p)" class="text-left p-3 rounded-lg border border-[#980abb]/35 hover:border-cyan-700 hover:bg-[#12121b]/95">
+      <button *ngFor="let p of presets()" (click)="edit(p)" class="text-left p-3 rounded-lg border border-[var(--accent)]/35 hover:border-cyan-700 hover:bg-[var(--s2)]/95">
         <div class="text-sm font-semibold text-white">{{ p.name }}</div>
         <div class="text-xs text-slate-400 mt-0.5">{{ kinds[p.kind] }} · {{ p.targets.length ? summary(p) : (p.note || summary(p)) }}</div>
       </button>
@@ -159,16 +159,16 @@
   </div>
 
   <!-- what the rules caught -->
-  <div class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-4 space-y-3">
+  <div class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-4 space-y-3">
     <div class="flex flex-wrap items-center gap-2">
       <h3 class="text-base font-semibold text-white">Activity</h3>
       <span *ngIf="activity() as a" class="text-sm text-slate-400">{{ a.total }} attempt{{ a.total === 1 ? '' : 's' }} in the last {{ a.days }} day{{ a.days === 1 ? '' : 's' }} · {{ a.devices_total }} computers</span>
       <div class="ml-auto flex gap-1">
-        <button *ngFor="let d of [1, 7, 30]" (click)="setDays(d)" class="px-2 py-1 text-xs rounded border" [ngClass]="days() === d ? 'border-[#980abb] bg-cyan-900/40 text-cyan-200' : 'border-[#980abb]/45 text-slate-300'">{{ d === 1 ? '24 h' : d + ' days' }}</button>
+        <button *ngFor="let d of [1, 7, 30]" (click)="setDays(d)" class="px-2 py-1 text-xs rounded border" [ngClass]="days() === d ? 'border-[var(--accent)] bg-cyan-900/40 text-cyan-200' : 'border-[var(--accent)]/45 text-slate-300'">{{ d === 1 ? '24 h' : d + ' days' }}</button>
       </div>
     </div>
     <p *ngIf="!activity()" class="text-sm text-slate-500">No activity data yet.</p>
-    <div *ngFor="let r of activity()?.rules" class="border-t border-[#980abb]/35 pt-3">
+    <div *ngFor="let r of activity()?.rules" class="border-t border-[var(--accent)]/35 pt-3">
       <button (click)="openRule.set(openRule() === r.rule_id ? null : r.rule_id)" class="w-full text-left flex flex-wrap items-center gap-3">
         <span class="font-semibold text-white text-sm">{{ r.name }}</span>
         <span class="text-xs px-2 py-0.5 rounded" [ngClass]="r.mode === 'enforce' ? 'bg-rose-900/60 text-rose-200' : 'bg-amber-900/50 text-amber-200'">{{ modeName(r.mode) }}</span>
@@ -182,7 +182,7 @@
           <p *ngIf="!r[b.key]?.length" class="text-xs text-slate-600">None</p>
           <div *ngFor="let x of r[b.key]" class="text-xs mb-1">
             <div class="flex justify-between gap-2"><span class="text-slate-200 truncate" [title]="x.key">{{ b.key === 'by_program' ? browser(x.key) : x.key }}</span><span class="text-slate-400">{{ x.count }}</span></div>
-            <div class="h-1.5 rounded bg-[#12121b]"><div class="h-1.5 rounded bg-[#980abb]" [style.width.%]="width(r[b.key], x.count)"></div></div>
+            <div class="h-1.5 rounded bg-[var(--s2)]"><div class="h-1.5 rounded bg-[var(--accent)]" [style.width.%]="width(r[b.key], x.count)"></div></div>
           </div>
         </div>
       </div>
@@ -192,7 +192,7 @@
       <table class="w-full text-xs">
         <thead class="text-slate-500 text-left"><tr><th class="py-1 pr-2">When</th><th class="pr-2">Rule</th><th class="pr-2">Site or program</th><th class="pr-2">Device</th><th class="pr-2">Network</th><th class="pr-2">Person</th><th class="pr-2">Browser</th><th>Result</th></tr></thead>
         <tbody>
-          <tr *ngFor="let h of activity().latest" class="border-t border-[#980abb]/35">
+          <tr *ngFor="let h of activity().latest" class="border-t border-[var(--accent)]/35">
             <td class="py-1 pr-2 whitespace-nowrap">{{ when(h.at) }}</td><td class="pr-2">{{ h.rule }}</td><td class="pr-2 font-mono">{{ h.target }}</td>
             <td class="pr-2">{{ h.device }}</td><td class="pr-2 font-mono">{{ h.network }}</td><td class="pr-2">{{ h.user }}</td><td class="pr-2">{{ browser(h.program) }}</td>
             <td [ngClass]="h.blocked ? 'text-rose-300' : 'text-amber-300'">{{ h.blocked ? 'Blocked' : 'Seen' }}</td>
@@ -204,11 +204,11 @@
   </div>
 
   <!-- agents -->
-  <div class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-4 space-y-2">
+  <div class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-4 space-y-2">
     <h3 class="text-base font-semibold text-white">On the computers</h3>
     <p *ngIf="agents().length === 0" class="text-sm text-slate-500">No computer has reported its rules yet (they report when they apply them).</p>
     <p *ngIf="agents().length" class="text-sm text-slate-300">{{ agents().length - failing().length }} of {{ agents().length }} computers have their rules applied.</p>
-    <div *ngFor="let a of failing()" class="text-sm border-t border-[#980abb]/35 pt-2">
+    <div *ngFor="let a of failing()" class="text-sm border-t border-[var(--accent)]/35 pt-2">
       <span class="font-semibold text-white">{{ a.agent_name || a.agent_id }}</span>
       <span class="text-rose-300"> · {{ a.state === 'tamper' ? 'rules changed on the computer (put back)' : 'could not apply' }}</span>
       <span class="text-slate-400"> · {{ a.error }} · {{ when(a.at) }}</span>

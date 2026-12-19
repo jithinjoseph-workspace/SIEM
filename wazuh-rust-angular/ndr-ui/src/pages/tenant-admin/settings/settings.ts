@@ -1,19 +1,25 @@
-import { Component, OnInit, ChangeDetectorRef, ViewEncapsulation } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ViewEncapsulation } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../../services/api/api';
+import { AuthService } from '../../../services/auth/auth';
 import { SiemService } from '../../../services/siem/siem.service';
 import { AgentDeployService } from '../../../services/siem/agent-deploy';
+import { TENANT_THEMES, TenantThemeId, TenantThemeOption, normalizeTenantTheme } from '../tenant-themes';
 import {
     LucideAngularModule,
     TriangleAlert,
     Bell,
+    Building2,
     CircleCheck,
     Database,
+    ImagePlus,
     LoaderCircle,
+    Palette,
     Save,
     ShieldAlert,
     SlidersHorizontal,
+    Trash2,
     Workflow,
 } from 'lucide-angular';
 
@@ -25,7 +31,7 @@ import {
     templateUrl: './settings.html',
     styleUrl: './settings.css'
 })
-export class TenantSettings implements OnInit {
+export class TenantSettings implements OnInit, OnDestroy {
     loading = true;
     saving  = false;
     message = '';
@@ -49,6 +55,25 @@ export class TenantSettings implements OnInit {
     CriticalIcon = ShieldAlert;
     WorkflowIcon = Workflow;
     LoadingIcon  = LoaderCircle;
+    BuildingIcon = Building2;
+    ImagePlusIcon = ImagePlus;
+    TrashIcon    = Trash2;
+    PaletteIcon  = Palette;
+
+    /** Workspace color theme (tenant_admin only). */
+    themes: TenantThemeOption[] = TENANT_THEMES;
+    selectedTheme: TenantThemeId = 'obsidian-orchid';
+    themeBusy = false;
+    themeMessage = '';
+    themeError = '';
+
+    /** Organization logo (tenant_admin only). */
+    logoBusy = false;
+    logoMessage = '';
+    logoError = '';
+    logoPreview = '';
+    pendingLogoData = '';
+    logoLoadFailed = false;
 
     /** The key new agents of this tenant enroll with (X-Tenant-Key). */
     agentKey = '';
@@ -70,7 +95,157 @@ export class TenantSettings implements OnInit {
     reportError = '';
     reportBusy = false;
 
-    constructor(private api: Api, private cdr: ChangeDetectorRef, private siem: SiemService, private deploy: AgentDeployService) {}
+    constructor(private api: Api, private auth: AuthService, private cdr: ChangeDetectorRef, private siem: SiemService, private deploy: AgentDeployService) {
+        this.selectedTheme = this.savedTheme;
+    }
+
+    ngOnDestroy() {
+        this.auth.previewTenantTheme.set(null);
+    }
+
+    get savedTheme(): TenantThemeId {
+        return normalizeTenantTheme(this.auth.tenantTheme());
+    }
+
+    get hasUnsavedTheme(): boolean {
+        return this.selectedTheme !== this.savedTheme;
+    }
+
+    selectTheme(id: TenantThemeId) {
+        this.selectedTheme = id;
+        this.auth.previewTenantTheme.set(id);
+        this.themeError = '';
+        this.themeMessage = '';
+        this.cdr.detectChanges();
+    }
+
+    resetThemePreview() {
+        this.selectedTheme = this.savedTheme;
+        this.auth.previewTenantTheme.set(null);
+        this.themeError = '';
+        this.themeMessage = '';
+        this.cdr.detectChanges();
+    }
+
+    saveTheme() {
+        const tid = this.tenantId;
+        if (!tid) return;
+        this.themeBusy = true;
+        this.themeError = '';
+        this.themeMessage = '';
+        this.auth.updateTenantTheme(tid, this.selectedTheme).subscribe({
+            next: () => {
+                this.themeBusy = false;
+                this.flash(m => this.themeMessage = m, 'Workspace color theme saved');
+            },
+            error: (e: any) => {
+                this.themeBusy = false;
+                this.themeError = e?.error?.message || this.apiError(e);
+                this.cdr.detectChanges();
+            },
+        });
+    }
+
+    get isTenantAdmin(): boolean {
+        return this.auth.isTenantAdmin();
+    }
+
+    get tenantId(): string {
+        return this.auth.getUser()?.tenant_id || '';
+    }
+
+    get currentLogoUrl(): string {
+        const v = this.auth.tenantLogoVersion();
+        const tid = this.tenantId;
+        if (!v || !tid) return '';
+        return `/api/auth/tenants/${encodeURIComponent(tid)}/logo?v=${v}`;
+    }
+
+    onLogoSelected(event: Event) {
+        this.logoError = '';
+        this.logoMessage = '';
+        const input = event.target as HTMLInputElement;
+        const file = input.files?.[0];
+        if (!file) return;
+
+        const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!allowed.includes(file.type)) {
+            this.logoError = 'Please select a PNG, JPEG, or WebP image.';
+            input.value = '';
+            this.cdr.detectChanges();
+            return;
+        }
+        if (file.size > 512 * 1024) {
+            this.logoError = 'Logo image must be 512 KB or smaller.';
+            input.value = '';
+            this.cdr.detectChanges();
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = () => {
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            if (!result) return;
+            this.logoPreview = result;
+            this.pendingLogoData = result;
+            this.logoLoadFailed = false;
+            this.cdr.detectChanges();
+        };
+        reader.readAsDataURL(file);
+        input.value = '';
+    }
+
+    saveLogo() {
+        const tid = this.tenantId;
+        if (!tid || !this.pendingLogoData) return;
+        this.logoBusy = true;
+        this.logoError = '';
+        this.logoMessage = '';
+        this.auth.uploadTenantLogo(tid, this.pendingLogoData).subscribe({
+            next: () => {
+                this.logoBusy = false;
+                this.pendingLogoData = '';
+                this.logoPreview = '';
+                this.logoLoadFailed = false;
+                this.flash(m => this.logoMessage = m, 'Organization logo saved');
+            },
+            error: (e: any) => {
+                this.logoBusy = false;
+                this.logoError = e?.error?.message || this.apiError(e);
+                this.cdr.detectChanges();
+            },
+        });
+    }
+
+    clearPendingLogo() {
+        this.logoPreview = '';
+        this.pendingLogoData = '';
+        this.logoError = '';
+        this.cdr.detectChanges();
+    }
+
+    removeLogo() {
+        const tid = this.tenantId;
+        if (!tid) return;
+        if (!confirm('Remove the organization logo? The workspace banner will return to the default icon.')) return;
+        this.logoBusy = true;
+        this.logoError = '';
+        this.logoMessage = '';
+        this.auth.deleteTenantLogo(tid).subscribe({
+            next: () => {
+                this.logoBusy = false;
+                this.logoPreview = '';
+                this.pendingLogoData = '';
+                this.logoLoadFailed = false;
+                this.flash(m => this.logoMessage = m, 'Organization logo removed');
+            },
+            error: (e: any) => {
+                this.logoBusy = false;
+                this.logoError = e?.error?.message || this.apiError(e);
+                this.cdr.detectChanges();
+            },
+        });
+    }
 
     ngOnInit() {
         this.loadSettings();

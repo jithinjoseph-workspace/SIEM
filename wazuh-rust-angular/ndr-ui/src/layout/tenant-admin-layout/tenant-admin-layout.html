@@ -1,4 +1,4 @@
-<div class="flex w-full h-full overflow-hidden crm-shell-container">
+<div class="flex w-full h-full overflow-hidden crm-shell-container" [attr.data-tenant-theme]="activeTheme()">
 
   <!-- ── REFERENCE DASHBOARD SIDEBAR ── -->
   <aside class="crm-sidebar">
@@ -43,8 +43,14 @@
       <!-- ── TENANT IDENTITY COCKPIT CARD ── -->
       <div class="crm-hero-banner">
         <div class="crm-hero-left">
-          <div class="crm-hero-avatar">
-            <lucide-icon [name]="BuildingIcon" class="w-5 h-5"></lucide-icon>
+          <div class="crm-hero-avatar" [class.has-logo]="!!tenantLogoUrl() && !logoLoadFailed()">
+            <img *ngIf="tenantLogoUrl() && !logoLoadFailed()"
+                 [src]="tenantLogoUrl()"
+                 [alt]="tenantName() + ' logo'"
+                 class="crm-hero-logo-img"
+                 (error)="logoLoadFailed.set(true)"
+                 (load)="logoLoadFailed.set(false)" />
+            <lucide-icon *ngIf="!tenantLogoUrl() || logoLoadFailed()" [name]="BuildingIcon" class="w-5 h-5"></lucide-icon>
           </div>
           <div class="crm-hero-text">
             <span class="crm-hero-eyebrow">ORGANIZATION WORKSPACE</span>

@@ -7,7 +7,7 @@
       collector kit's COLLECTOR.md has the full checklist.
     </div>
   }
-  <div class="border-b border-[#980abb]/35 pb-5">
+  <div class="border-b border-[var(--accent)]/35 pb-5">
     <h1 class="text-2xl font-bold text-white flex items-center gap-2">
       <lucide-angular [img]="ServerIcon" class="w-6 h-6 text-fuchsia-400"></lucide-angular>
       {{ title }}
@@ -34,7 +34,7 @@
   <app-deploy-agreement class="block" (covered)="canAdd.set($event)"></app-deploy-agreement>
 
   @if (hasSiem && canAdd()) {
-  <section class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5 space-y-4" aria-labelledby="collectors-h">
+  <section class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-5 space-y-4" aria-labelledby="collectors-h">
     <div>
       <h3 id="collectors-h" class="text-base font-semibold text-white">Collectors: logs without installing on every computer</h3>
       <p class="text-sm text-slate-400 mt-1 max-w-3xl">
@@ -43,7 +43,7 @@
       </p>
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <div class="p-4 rounded-lg border border-[#980abb]/35 bg-[#050507]/95 space-y-2 text-sm">
+      <div class="p-4 rounded-lg border border-[var(--accent)]/35 bg-[var(--s0)]/95 space-y-2 text-sm">
         <div class="font-semibold text-white">Windows collector</div>
         <div class="text-xs text-slate-400">For Windows PCs and servers (Windows Event Forwarding, built into Windows). Runs on your Windows Server (or Windows 10/11 Pro for a small site).</div>
         <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
@@ -52,9 +52,9 @@
           <li>Point the computers at it: on a domain controller run <code class="text-slate-100">collector\new-collector-gpo.ps1 -Collector &lt;server&gt; -LinkTo "&lt;OU&gt;"</code> (one Group Policy; computers start sending after their next restart).</li>
         </ol>
         <div class="text-xs text-slate-500">We cannot ship a Windows image (Microsoft licensing). To make a ready-made collector VM from your own Windows Server ISO, use the template in the kit: <code class="text-slate-300">collector/windows-template</code> (Packer, Hyper-V).</div>
-        <button type="button" (click)="prepareCollectorToken('Windows')" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-[#980abb] text-white">Create a Windows collector token and kit</button>
+        <button type="button" (click)="prepareCollectorToken('Windows')" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-[var(--accent)] text-white">Create a Windows collector token and kit</button>
       </div>
-      <div class="p-4 rounded-lg border border-[#980abb]/35 bg-[#050507]/95 space-y-2 text-sm">
+      <div class="p-4 rounded-lg border border-[var(--accent)]/35 bg-[var(--s0)]/95 space-y-2 text-sm">
         <div class="font-semibold text-white">Linux collector</div>
         <div class="text-xs text-slate-400">For Linux servers, firewalls, switches and anything that sends syslog. The ProVigil collector appliance (OVA, VHDX, QCOW2) for any hypervisor.</div>
         <ol class="list-decimal list-inside text-xs text-slate-300 space-y-1">
@@ -66,7 +66,7 @@
           <ul class="text-xs space-y-1.5">
             @for (i of images(); track i.name) {
               <li class="flex flex-wrap items-center gap-2">
-                <a [href]="i.url" [attr.download]="i.name" class="px-2.5 py-1 rounded bg-[#12121b] border border-[#980abb]/45 hover:bg-slate-700 text-cyan-200 font-semibold">Download {{ i.format }}</a>
+                <a [href]="i.url" [attr.download]="i.name" class="px-2.5 py-1 rounded bg-[var(--s2)] border border-[var(--accent)]/45 hover:bg-slate-700 text-cyan-200 font-semibold">Download {{ i.format }}</a>
                 <span class="text-slate-400">{{ i.for }} · {{ size(i.bytes) }}</span>
                 @if (i.sha256) { <span class="basis-full text-[10px] text-slate-500 break-all">SHA-256 {{ i.sha256 }}</span> }
               </li>
@@ -79,7 +79,7 @@
         @if (caSha256()) {
           <div class="text-xs text-slate-400">The setup screen shows the ProVigil CA; it must be: <code class="block mt-1 text-slate-200 break-all select-all">{{ caSha256() }}</code></div>
         }
-        <button type="button" (click)="prepareCollectorToken('Linux')" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-[#980abb] text-white">Create a Linux collector token</button>
+        <button type="button" (click)="prepareCollectorToken('Linux')" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-[var(--accent)] text-white">Create a Linux collector token</button>
       </div>
     </div>
     <p class="text-xs text-slate-500">Connected collectors and the computers behind them: <a routerLink="/analyst/siem-collectors" class="text-fuchsia-300 hover:underline">Collectors</a>.</p>
@@ -88,13 +88,13 @@
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     @if (hasEdr && canAdd()) {
-    <div class="lg:col-span-2 bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5">
+    <div class="lg:col-span-2 bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-5">
       <h3 class="text-base font-semibold text-white mb-4">Enroll a new agent</h3>
       <app-agent-deploy></app-agent-deploy>
     </div>
     }
 
-    <div class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5 space-y-3 self-start" [ngClass]="{ 'lg:col-span-3': !hasEdr || !canAdd() }">
+    <div class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-5 space-y-3 self-start" [ngClass]="{ 'lg:col-span-3': !hasEdr || !canAdd() }">
       <div class="flex items-center gap-2">
         <h3 class="text-base font-semibold text-white">{{ hasEdr ? 'Your agents' : 'Your collectors' }}</h3>
         <button type="button" (click)="load()" class="ml-auto text-xs text-fuchsia-300 hover:underline">Refresh</button>
@@ -119,7 +119,7 @@
             <span class="font-mono" [class.text-amber-300]="outdated(a)" [class.text-slate-400]="!outdated(a)">{{ a.version || '—' }}{{ outdated(a) ? ' (outdated)' : '' }}</span>
             <button *ngIf="(a.version || '').startsWith('ProVigil')" type="button" (click)="upgrade(a)" [disabled]="a.status !== 'active'"
               [title]="a.status !== 'active' ? 'The agent must be connected' : 'Install the published version on this agent'"
-              class="ml-auto px-2.5 py-1 rounded-md bg-cyan-700 hover:bg-[#980abb] disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold">Upgrade</button>
+              class="ml-auto px-2.5 py-1 rounded-md bg-cyan-700 hover:bg-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold">Upgrade</button>
           </div>
           <div *ngIf="upgradeNote()[a.id] as n" class="pl-4 text-[11px] text-fuchsia-300 break-words">{{ n }}</div>
         </li>
@@ -127,7 +127,7 @@
     </div>
   </div>
 
-  <section id="deploy-tokens" class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5 space-y-4">
+  <section id="deploy-tokens" class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-5 space-y-4">
     <div>
       @if (hasEdr) {
       <h3 class="text-base font-semibold text-white">Deployment tokens (many PCs at once)</h3>
@@ -149,9 +149,9 @@
     <div *ngIf="newToken() as t" role="status" class="p-3 rounded-lg border border-amber-700 bg-amber-950/30 text-sm space-y-2">
       <div class="text-amber-200">Copy this token now: it is shown only once.</div>
       <div class="flex gap-2 items-center">
-        <code class="flex-1 break-all text-xs text-slate-100 bg-[#050507] p-2 rounded">{{ t }}</code>
-        <button type="button" (click)="copyToken()" class="px-3 py-1.5 text-xs rounded border border-[#980abb]/45 hover:bg-[#12121b]">Copy</button>
-        <button type="button" (click)="newToken.set(null)" class="px-3 py-1.5 text-xs rounded border border-[#980abb]/45 hover:bg-[#12121b]">Done</button>
+        <code class="flex-1 break-all text-xs text-slate-100 bg-[var(--s0)] p-2 rounded">{{ t }}</code>
+        <button type="button" (click)="copyToken()" class="px-3 py-1.5 text-xs rounded border border-[var(--accent)]/45 hover:bg-[var(--s2)]">Copy</button>
+        <button type="button" (click)="newToken.set(null)" class="px-3 py-1.5 text-xs rounded border border-[var(--accent)]/45 hover:bg-[var(--s2)]">Done</button>
       </div>
       <div class="pt-2 border-t border-amber-800/60 space-y-2">
         <div class="text-slate-200">{{ hasEdr ? 'Deployment kit with this token: one script for all PCs (see GUIDE.md in the zip).' : 'Collector kit with this token (see COLLECTOR.md in the zip).' }}</div>
@@ -160,39 +160,39 @@
           <label class="flex items-center gap-1.5"><input type="checkbox" [(ngModel)]="kitOptions.ps_logging" name="k_ps"> PowerShell logging</label>
           <label class="flex items-center gap-1.5"><input type="checkbox" [(ngModel)]="kitOptions.sysmon" name="k_sysmon"> Sysmon (downloaded from Microsoft on each PC)</label>
         </div>
-        <button type="button" (click)="downloadKit()" [disabled]="kitBusy()" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-[#980abb] text-white disabled:opacity-50">
+        <button type="button" (click)="downloadKit()" [disabled]="kitBusy()" class="px-3 py-1.5 text-xs rounded bg-cyan-700 hover:bg-[var(--accent)] text-white disabled:opacity-50">
           {{ kitBusy() ? 'Building the kit…' : (hasEdr ? 'Download deployment kit (.zip)' : 'Download collector kit (.zip)') }}</button>
       </div>
     </div>
     <form (ngSubmit)="createToken()" class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-sm">
       <label class="sm:col-span-2">Name of the deployment
         <input [(ngModel)]="tokenForm.label" name="label" required maxlength="80" placeholder="Head office, November"
-          class="mt-1 w-full px-3 py-2 rounded-lg bg-[#050507] border border-[#980abb]/45"></label>
+          class="mt-1 w-full px-3 py-2 rounded-lg bg-[var(--s0)] border border-[var(--accent)]/45"></label>
       <label>Valid for (days)
-        <input type="number" [(ngModel)]="tokenForm.days" name="days" min="1" max="90" class="mt-1 w-full px-3 py-2 rounded-lg bg-[#050507] border border-[#980abb]/45"></label>
+        <input type="number" [(ngModel)]="tokenForm.days" name="days" min="1" max="90" class="mt-1 w-full px-3 py-2 rounded-lg bg-[var(--s0)] border border-[var(--accent)]/45"></label>
       <label>{{ hasEdr ? 'Maximum PCs' : 'Maximum collectors' }}
-        <input type="number" [(ngModel)]="tokenForm.max" name="max" min="1" max="100000" class="mt-1 w-full px-3 py-2 rounded-lg bg-[#050507] border border-[#980abb]/45"></label>
+        <input type="number" [(ngModel)]="tokenForm.max" name="max" min="1" max="100000" class="mt-1 w-full px-3 py-2 rounded-lg bg-[var(--s0)] border border-[var(--accent)]/45"></label>
       <label>Agent group
-        <select [(ngModel)]="tokenForm.groups" name="groups" class="mt-1 w-full px-3 py-2 rounded-lg bg-[#050507] border border-[#980abb]/45">
+        <select [(ngModel)]="tokenForm.groups" name="groups" class="mt-1 w-full px-3 py-2 rounded-lg bg-[var(--s0)] border border-[var(--accent)]/45">
           <option value="">default</option>
           <option *ngFor="let g of groupNames()" [value]="g">{{ g }}</option>
         </select></label>
       <div class="sm:col-span-5 flex flex-wrap items-end gap-2">
-        <button class="px-4 py-2 rounded-lg bg-cyan-700 hover:bg-[#980abb] text-white">Create token</button>
+        <button class="px-4 py-2 rounded-lg bg-cyan-700 hover:bg-[var(--accent)] text-white">Create token</button>
         <label class="ml-auto text-xs text-slate-400">New agent group
           <input [(ngModel)]="newGroup" name="newGroup" placeholder="vlan" maxlength="64" (keydown.enter)="$event.preventDefault(); createGroup()"
-            class="mt-1 block w-40 px-3 py-2 rounded-lg bg-[#050507] border border-[#980abb]/45 text-sm text-slate-100"></label>
-        <button type="button" (click)="createGroup()" [disabled]="!newGroup.trim()" class="px-3 py-2 rounded-lg border border-[#980abb]/45 text-slate-200 hover:bg-[#12121b] disabled:opacity-40">Create group</button>
+            class="mt-1 block w-40 px-3 py-2 rounded-lg bg-[var(--s0)] border border-[var(--accent)]/45 text-sm text-slate-100"></label>
+        <button type="button" (click)="createGroup()" [disabled]="!newGroup.trim()" class="px-3 py-2 rounded-lg border border-[var(--accent)]/45 text-slate-200 hover:bg-[var(--s2)] disabled:opacity-40">Create group</button>
       </div>
     </form>
     <div class="overflow-x-auto">
       <table class="w-full text-sm">
-        <thead class="text-xs text-slate-400 text-left border-b border-[#980abb]/35">
+        <thead class="text-xs text-slate-400 text-left border-b border-[var(--accent)]/35">
           <tr><th class="py-2 pr-3">Deployment</th><th class="pr-3">State</th><th class="pr-3">Enrolled</th><th class="pr-3">Expires</th><th class="pr-3">Created by</th><th></th></tr>
         </thead>
         <tbody>
           <tr *ngIf="tokens().length === 0"><td colspan="6" class="py-3 text-slate-500">No deployment token yet.</td></tr>
-          <tr *ngFor="let t of tokens()" class="border-b border-[#980abb]/35">
+          <tr *ngFor="let t of tokens()" class="border-b border-[var(--accent)]/35">
             <td class="py-2 pr-3">{{ t.label }}<span *ngIf="t.groups" class="text-xs text-slate-500"> · group {{ t.groups }}</span></td>
             <td class="pr-3" [class.text-emerald-300]="t.state === 'active'" [class.text-slate-500]="t.state !== 'active'">{{ t.state }}</td>
             <td class="pr-3">{{ t.enrolled }} / {{ t.max_enrollments }}</td>
@@ -205,28 +205,28 @@
         </tbody>
       </table>
     </div>
-    <div *ngIf="results() as r" class="p-3 rounded-lg border border-[#980abb]/45 bg-[#050507]/95 space-y-3">
+    <div *ngIf="results() as r" class="p-3 rounded-lg border border-[var(--accent)]/45 bg-[var(--s0)]/95 space-y-3">
       <div class="flex flex-wrap items-center gap-2">
         <h4 class="text-sm font-semibold text-white mr-2">Results: {{ r.token.label }}</h4>
         <span class="text-xs text-slate-400">{{ r.targets.length }} PCs reported · {{ r.enrolled.length }} enrolled with this token</span>
         <span class="flex-1"></span>
-        <button type="button" (click)="exportResults()" [disabled]="!r.targets.length" class="px-2 py-1 text-xs rounded border border-[#980abb]/45 hover:bg-[#12121b] disabled:opacity-50">Export CSV</button>
-        <button type="button" (click)="showResults(r.token)" class="px-2 py-1 text-xs rounded border border-[#980abb]/45 hover:bg-[#12121b]">Refresh</button>
-        <button type="button" (click)="results.set(null)" class="px-2 py-1 text-xs rounded border border-[#980abb]/45 hover:bg-[#12121b]">Close</button>
+        <button type="button" (click)="exportResults()" [disabled]="!r.targets.length" class="px-2 py-1 text-xs rounded border border-[var(--accent)]/45 hover:bg-[var(--s2)] disabled:opacity-50">Export CSV</button>
+        <button type="button" (click)="showResults(r.token)" class="px-2 py-1 text-xs rounded border border-[var(--accent)]/45 hover:bg-[var(--s2)]">Refresh</button>
+        <button type="button" (click)="results.set(null)" class="px-2 py-1 text-xs rounded border border-[var(--accent)]/45 hover:bg-[var(--s2)]">Close</button>
       </div>
       <div class="flex flex-wrap gap-2 text-xs" role="group" aria-label="Filter by outcome">
-        <button type="button" (click)="resultFilter.set('')" class="px-2 py-1 rounded border" [class.border-[#980abb]]="!resultFilter()" [class.border-[#980abb]/45]="!!resultFilter()">All</button>
+        <button type="button" (click)="resultFilter.set('')" class="px-2 py-1 rounded border" [class.border-[var(--accent)]]="!resultFilter()" [class.border-[var(--accent)]/45]="!!resultFilter()">All</button>
         <button *ngFor="let o of outcomes()" type="button" (click)="resultFilter.set(o[0])" class="px-2 py-1 rounded border"
-          [class.border-[#980abb]]="resultFilter() === o[0]" [class.border-[#980abb]/45]="resultFilter() !== o[0]">{{ o[0] }} ({{ o[1] }})</button>
+          [class.border-[var(--accent)]]="resultFilter() === o[0]" [class.border-[var(--accent)]/45]="resultFilter() !== o[0]">{{ o[0] }} ({{ o[1] }})</button>
       </div>
       <div class="overflow-x-auto max-h-[28rem]">
         <table class="w-full text-xs">
-          <thead class="text-slate-400 text-left border-b border-[#980abb]/35 sticky top-0 bg-[#050507]">
+          <thead class="text-slate-400 text-left border-b border-[var(--accent)]/35 sticky top-0 bg-[var(--s0)]">
             <tr><th class="py-1.5 pr-3">Computer</th><th class="pr-3">Address</th><th class="pr-3">OS</th><th class="pr-3">Method</th><th class="pr-3">Outcome</th><th class="pr-3">Reason</th><th class="pr-3">Agent</th><th>Reported</th></tr>
           </thead>
           <tbody>
             <tr *ngIf="!shownTargets().length"><td colspan="8" class="py-3 text-slate-500">No PCs reported yet. The kit's script sends its results at the end of its run.</td></tr>
-            <tr *ngFor="let t of shownTargets()" class="border-b border-[#980abb]/35 align-top">
+            <tr *ngFor="let t of shownTargets()" class="border-b border-[var(--accent)]/35 align-top">
               <td class="py-1.5 pr-3">{{ t.computer || '—' }}</td>
               <td class="pr-3">{{ t.address || '—' }}</td>
               <td class="pr-3">{{ t.os || '—' }}</td>
@@ -244,7 +244,7 @@
   </section>
 
   @if (tamper(); as t) {
-  <section class="bg-[#0a0a0f]/95 rounded-xl border border-[#980abb]/35 p-5 space-y-3" aria-labelledby="tamper-h">
+  <section class="bg-[var(--s1)]/95 rounded-xl border border-[var(--accent)]/35 p-5 space-y-3" aria-labelledby="tamper-h">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 id="tamper-h" class="text-sm font-semibold text-white">Tamper protection</h2>
       <span class="text-xs" [class.text-emerald-300]="t.settings.enabled" [class.text-slate-400]="!t.settings.enabled">{{ t.settings.enabled ? 'On for all Windows agents' : 'Off' }}</span>
@@ -253,20 +253,20 @@
     @if (!t.agents.length) { <p class="text-xs text-slate-500">No Windows agents.</p> }
     <div class="space-y-2">
       @for (a of t.agents; track a.agent_id) {
-        <div class="flex flex-wrap items-center gap-2 text-sm border-t border-[#980abb]/35 pt-2">
+        <div class="flex flex-wrap items-center gap-2 text-sm border-t border-[var(--accent)]/35 pt-2">
           <span class="text-slate-200 min-w-[12rem]">{{ a.name }} <span class="text-xs text-slate-500 font-mono">{{ a.agent_id }}</span></span>
           <span class="text-[11px] font-semibold px-2 py-0.5 rounded border"
-            [ngClass]="a.state === 'locked' ? 'text-emerald-300 border-emerald-700' : a.state === 'maintenance' ? 'text-amber-300 border-amber-700' : a.state === 'failed' ? 'text-rose-300 border-rose-700' : 'text-slate-300 border-[#980abb]/45'">
+            [ngClass]="a.state === 'locked' ? 'text-emerald-300 border-emerald-700' : a.state === 'maintenance' ? 'text-amber-300 border-amber-700' : a.state === 'failed' ? 'text-rose-300 border-rose-700' : 'text-slate-300 border-[var(--accent)]/45'">
             {{ a.state === 'locked' ? 'Locked' : a.state === 'maintenance' ? 'Maintenance until ' + (a.window_until | date:'MMM d, HH:mm') : a.state === 'off' ? 'Off' : a.state === 'failed' ? 'Lock failed' : a.state === 'sent' ? 'Sent, waiting for the agent' : 'Unknown' }}
           </span>
           @if (t.editable) {
             <label class="sr-only" [for]="'tw-' + a.agent_id">Maintenance window length for {{ a.name }}</label>
-            <select [id]="'tw-' + a.agent_id" [ngModel]="tamperMinutes[a.agent_id] ?? 60" (ngModelChange)="tamperMinutes[a.agent_id] = +$event" class="bg-[#050507] border border-[#980abb]/35 rounded-lg px-2 py-1.5 text-slate-100 text-xs">
+            <select [id]="'tw-' + a.agent_id" [ngModel]="tamperMinutes[a.agent_id] ?? 60" (ngModelChange)="tamperMinutes[a.agent_id] = +$event" class="bg-[var(--s0)] border border-[var(--accent)]/35 rounded-lg px-2 py-1.5 text-slate-100 text-xs">
               <option [ngValue]="10">10 minutes</option><option [ngValue]="60">1 hour</option><option [ngValue]="1440">24 hours</option>
             </select>
             <label class="sr-only" [for]="'tr-' + a.agent_id">Reason for {{ a.name }}</label>
             <input [id]="'tr-' + a.agent_id" [(ngModel)]="tamperReason[a.agent_id]" maxlength="200" placeholder="Reason (reinstall, removal…)"
-              class="flex-1 min-w-[10rem] bg-[#050507] border border-[#980abb]/35 rounded-lg px-3 py-1.5 text-slate-100 text-xs" />
+              class="flex-1 min-w-[10rem] bg-[var(--s0)] border border-[var(--accent)]/35 rounded-lg px-3 py-1.5 text-slate-100 text-xs" />
             <button type="button" (click)="tamperAction(a.agent_id, a.name, 'maintenance')" class="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold">Open maintenance window</button>
             <button type="button" (click)="tamperAction(a.agent_id, a.name, 'lock')" class="px-3 py-1.5 rounded-lg border border-emerald-700 text-emerald-200 hover:bg-emerald-950 text-xs">Lock now</button>
           }

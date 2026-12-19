@@ -109,6 +109,8 @@ pub async fn handle(
     } else {
         state.db.get_sensor_ids(&user.id).await.unwrap_or_default()
     };
+    let tenant_logo_version = state.tenant_logo_version(&user.tenant_id).await;
+    let tenant_theme = state.tenant_theme(&user.tenant_id).await;
 
     (
         StatusCode::OK,
@@ -124,6 +126,8 @@ pub async fn handle(
                 "ai_enabled":  ai_enabled,
                 "gmail":       user.gmail,
                 "sensor_ids":  sensor_ids,
+                "tenant_logo_version": tenant_logo_version,
+                "tenant_theme": tenant_theme,
             }
         })),
     ).into_response()

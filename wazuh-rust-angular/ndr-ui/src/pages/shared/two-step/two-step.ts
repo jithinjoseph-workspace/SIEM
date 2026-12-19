@@ -2,17 +2,37 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import {
+  LucideAngularModule,
+  ShieldCheck,
+  ShieldAlert,
+  Smartphone,
+  KeyRound,
+  Lock,
+  Download,
+  CheckCircle2,
+  QrCode,
+} from 'lucide-angular';
 
 /** The signed-in user's own two-step sign-in (auth-service routes/mfa.rs, specs/provigil-mfa.md). */
 @Component({
   selector: 'app-two-step',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './two-step.html',
   styleUrl: './two-step.css',
 })
 export class TwoStep implements OnInit {
   private http = inject(HttpClient);
+
+  ShieldCheckIcon = ShieldCheck;
+  ShieldAlertIcon = ShieldAlert;
+  SmartphoneIcon  = Smartphone;
+  KeyRoundIcon    = KeyRound;
+  LockIcon        = Lock;
+  DownloadIcon    = Download;
+  CheckIcon       = CheckCircle2;
+  QrCodeIcon      = QrCode;
 
   status = signal<{ enabled: boolean; backup_left: number } | null>(null);
   /** the QR code step: shown until the first code is accepted */

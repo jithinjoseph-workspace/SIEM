@@ -43,6 +43,36 @@ impl AppState {
             vec![]
         })
     }
+
+    /// Cached version (epoch ms) of the tenant's uploaded logo; 0 when none is set.
+    pub async fn tenant_logo_version(&self, tenant_id: &str) -> i64 {
+        use redis::AsyncCommands;
+        let mut conn = self.valkey.clone();
+        let cache_key = format!("tenant:logo_ver:{}", tenant_id);
+        if let Ok(Some(v)) = conn.get::<_, Option<String>>(&cache_key).await {
+            if let Ok(parsed) = v.parse::<i64>() {
+                return parsed;
+            }
+        }
+        let ver = self.db.get_tenant_logo_version(tenant_id).await;
+        let _: redis::RedisResult<()> = conn.set_ex(&cache_key, ver.to_string(), 300usize).await;
+        ver
+    }
+
+    /// Cached color theme ID for the tenant (default: "obsidian-orchid").
+    pub async fn tenant_theme(&self, tenant_id: &str) -> String {
+        use redis::AsyncCommands;
+        let mut conn = self.valkey.clone();
+        let cache_key = format!("tenant:theme:{}", tenant_id);
+        if let Ok(Some(t)) = conn.get::<_, Option<String>>(&cache_key).await {
+            if !t.is_empty() {
+                return t;
+            }
+        }
+        let theme = self.db.get_tenant_theme(tenant_id).await;
+        let _: redis::RedisResult<()> = conn.set_ex(&cache_key, &theme, 300usize).await;
+        theme
+    }
 }
 
 /// Turns an unhandled handler panic into a logged, structured 500 instead of
@@ -177,6 +207,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/tenants/:id/status",           post(routes::tenants::set_status))
         .route("/api/auth/tenants/:id/ai-enabled",       post(routes::tenants::set_ai_enabled))
         .route("/api/auth/tenants/:id/features",         post(routes::tenants::set_features))
+        .route("/api/auth/tenants/:id/logo",             get(routes::tenants::get_logo).put(routes::tenants::upload_logo).delete(routes::tenants::delete_logo))
+        .route("/api/auth/tenants/:id/theme",            put(routes::tenants::set_theme))
         // Announcements — common to all product modes
         .route("/api/announcements",                     get(routes::announcements::list))
         .route("/api/announcements/active",              get(routes::announcements::list_active))

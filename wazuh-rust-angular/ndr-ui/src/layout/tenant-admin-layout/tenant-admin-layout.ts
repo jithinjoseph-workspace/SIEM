@@ -1,5 +1,5 @@
 import {
-  Component, OnInit, ChangeDetectionStrategy,
+  Component, OnInit, OnDestroy, ChangeDetectionStrategy, computed, effect,
   signal, ViewEncapsulation, WritableSignal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -12,6 +12,7 @@ import { Api } from '../../services/api/api';
 import { AuthService } from '../../services/auth/auth';
 import { menuGroups, PAGES } from '../../app/pages';
 import { TenantStatusService } from '../../services/tenant-status/tenant-status';
+import { normalizeTenantTheme } from '../../pages/tenant-admin/tenant-themes';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 
@@ -28,7 +29,7 @@ import { reportRxjsError } from '../../services/error-reporter/error-reporter';
     '../../pages/tenant-admin/tenant-admin.css',
   ],
 })
-export class TenantAdminLayout implements OnInit {
+export class TenantAdminLayout implements OnInit, OnDestroy {
   BuildingIcon      = Building2;
 
   groups: ReturnType<typeof menuGroups> = [];
@@ -44,6 +45,15 @@ export class TenantAdminLayout implements OnInit {
 
   readonly tenantId   = signal('');
   readonly tenantName = signal('Organization');
+  readonly logoLoadFailed = signal(false);
+  readonly tenantLogoUrl = computed(() => {
+    const v = this.auth.tenantLogoVersion();
+    const id = this.tenantId();
+    return v > 0 && id ? `/api/auth/tenants/${encodeURIComponent(id)}/logo?v=${v}` : '';
+  });
+  readonly activeTheme = computed(() =>
+    normalizeTenantTheme(this.auth.previewTenantTheme() || this.auth.tenantTheme())
+  );
 
   // Shared poll (also used by the navbar) — see TenantStatusService.
   // Assigned in the constructor body, not as a field initializer: field
@@ -66,6 +76,22 @@ export class TenantAdminLayout implements OnInit {
     private tenantStatusService: TenantStatusService,
   ) {
     this.tenantSystemStatus = this.tenantStatusService.status;
+    effect(() => {
+      this.auth.tenantLogoVersion();
+      this.logoLoadFailed.set(false);
+    });
+    effect(() => {
+      const theme = this.activeTheme();
+      if (typeof document !== 'undefined') {
+        document.body.setAttribute('data-tenant-theme', theme);
+      }
+    });
+  }
+
+  ngOnDestroy() {
+    if (typeof document !== 'undefined') {
+      document.body.removeAttribute('data-tenant-theme');
+    }
   }
 
   ngOnInit() {

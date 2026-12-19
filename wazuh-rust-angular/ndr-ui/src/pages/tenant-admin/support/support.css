@@ -2,15 +2,15 @@
 
 /* Tenant Admin Theme: Obsidian Black + #980abb Neon Orchid */
 :host {
-  --sup-bg: #000000;
-  --sup-card: #0a0a0f;
-  --sup-inset: #050508;
-  --sup-row: #111119;
-  --sup-border: rgba(152, 10, 187, 0.36);
-  --sup-border-hover: rgba(232, 121, 249, 0.68);
-  --sup-shadow: 0 12px 34px rgba(0, 0, 0, 0.88), 0 0 24px rgba(152, 10, 187, 0.14);
-  --sup-accent: #980abb;
-  --sup-accent-hover: #b010d8;
-  --sup-accent-bright: #e879f9;
-  --sup-accent-soft: rgba(152, 10, 187, 0.22);
+  --sup-bg: var(--s0, #000000);
+  --sup-card: var(--s1, #0a0a0f);
+  --sup-inset: var(--inset, #050508);
+  --sup-row: var(--s2, #111119);
+  --sup-border: var(--b2, rgba(152, 10, 187, 0.36));
+  --sup-border-hover: var(--b3, rgba(232, 121, 249, 0.68));
+  --sup-shadow: var(--shadow-card, 0 12px 34px rgba(0, 0, 0, 0.88));
+  --sup-accent: var(--accent, #980abb);
+  --sup-accent-hover: var(--accent-l, #b010d8);
+  --sup-accent-bright: var(--accent-l, #e879f9);
+  --sup-accent-soft: var(--accent-bg, rgba(152, 10, 187, 0.22));
 }

@@ -210,6 +210,108 @@
       </div>
     </div>
 
+    <!-- Organization Logo (tenant_admin only) -->
+    <section *ngIf="isTenantAdmin" class="panel key-banner-panel logo-banner-panel">
+      <div class="key-banner-row">
+        <div class="panel-heading compact" style="margin-bottom:0">
+          <div class="logo-preview-box" [class.has-img]="(logoPreview || (currentLogoUrl && !logoLoadFailed))">
+            <img *ngIf="logoPreview || (currentLogoUrl && !logoLoadFailed)"
+                 [src]="logoPreview || currentLogoUrl"
+                 alt="Organization logo preview"
+                 (error)="logoLoadFailed = true"
+                 (load)="logoLoadFailed = false" />
+            <lucide-icon *ngIf="!logoPreview && (!currentLogoUrl || logoLoadFailed)" [name]="BuildingIcon" class="w-6 h-6"></lucide-icon>
+          </div>
+          <div>
+            <h3>Organization Logo</h3>
+            <p>Upload your organization's logo (PNG, JPEG, or WebP, max 512 KB). Displayed in the Tenant Admin workspace banner across all sessions.</p>
+          </div>
+        </div>
+        <div class="key-banner-controls logo-controls">
+          <input #logoFileInput type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file-input" (change)="onLogoSelected($event)" />
+          <button type="button" class="save-action secondary-btn" (click)="logoFileInput.click()" [disabled]="logoBusy">
+            <lucide-icon [name]="ImagePlusIcon" class="w-4 h-4"></lucide-icon>
+            {{ currentLogoUrl || logoPreview ? 'Choose Image' : 'Upload Logo' }}
+          </button>
+          <button *ngIf="pendingLogoData" type="button" class="save-action" (click)="saveLogo()" [disabled]="logoBusy">
+            {{ logoBusy ? 'Saving…' : 'Save Logo' }}
+          </button>
+          <button *ngIf="pendingLogoData" type="button" class="save-action secondary-btn" (click)="clearPendingLogo()" [disabled]="logoBusy">
+            Cancel
+          </button>
+          <button *ngIf="currentLogoUrl && !pendingLogoData" type="button" class="save-action danger-btn" (click)="removeLogo()" [disabled]="logoBusy">
+            <lucide-icon [name]="TrashIcon" class="w-4 h-4"></lucide-icon>
+            Remove
+          </button>
+        </div>
+      </div>
+      <div *ngIf="logoMessage" class="feedback success"><span>{{ logoMessage }}</span></div>
+      <div *ngIf="logoError" class="feedback error"><span>{{ logoError }}</span></div>
+    </section>
+
+    <!-- Workspace Color Theme (tenant_admin only) -->
+    <section *ngIf="isTenantAdmin" class="panel key-banner-panel theme-panel">
+      <div class="key-banner-row theme-header-row">
+        <div class="panel-heading compact" style="margin-bottom:0">
+          <div class="panel-icon">
+            <lucide-icon [name]="PaletteIcon" class="w-5 h-5"></lucide-icon>
+          </div>
+          <div>
+            <h3>Workspace Color Theme</h3>
+            <p>Choose a color theme for all Tenant Admin pages. Click any theme to preview live, then save to apply across your organization.</p>
+          </div>
+        </div>
+        <div class="logo-controls" *ngIf="hasUnsavedTheme">
+          <button type="button" class="save-action secondary-btn" (click)="resetThemePreview()" [disabled]="themeBusy">
+            Reset
+          </button>
+          <button type="button" class="save-action" (click)="saveTheme()" [disabled]="themeBusy">
+            {{ themeBusy ? 'Saving…' : 'Save Theme' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="theme-grid">
+        <button
+          *ngFor="let t of themes"
+          type="button"
+          class="theme-card"
+          [class.selected]="selectedTheme === t.id"
+          [class.saved]="savedTheme === t.id"
+          (click)="selectTheme(t.id)">
+          <div class="theme-swatch-preview"
+               [style.background]="t.swatches.bg"
+               [style.border-color]="t.swatches.border">
+            <div class="swatch-sidebar" [style.background]="t.swatches.card" [style.border-right-color]="t.swatches.border">
+              <span class="swatch-dot" [style.background]="t.swatches.accent"></span>
+              <span class="swatch-line" [style.background]="t.swatches.text"></span>
+              <span class="swatch-line short" [style.background]="t.swatches.text"></span>
+            </div>
+            <div class="swatch-main">
+              <div class="swatch-card" [style.background]="t.swatches.card" [style.border-color]="t.swatches.border">
+                <span class="swatch-title" [style.background]="t.swatches.text"></span>
+                <span class="swatch-accent-bar" [style.background]="t.swatches.accent"></span>
+              </div>
+            </div>
+          </div>
+          <div class="theme-card-meta">
+            <div class="theme-card-top">
+              <strong>{{ t.name }}</strong>
+              <span class="theme-mode-pill">{{ t.mode === 'light' ? 'Light' : 'Dark' }}</span>
+            </div>
+            <small>{{ t.description }}</small>
+            <div class="theme-card-status">
+              <span *ngIf="savedTheme === t.id && selectedTheme === t.id" class="theme-badge active">Active</span>
+              <span *ngIf="selectedTheme === t.id && savedTheme !== t.id" class="theme-badge preview">Previewing</span>
+            </div>
+          </div>
+        </button>
+      </div>
+
+      <div *ngIf="themeMessage" class="feedback success"><span>{{ themeMessage }}</span></div>
+      <div *ngIf="themeError" class="feedback error"><span>{{ themeError }}</span></div>
+    </section>
+
     <!-- Agent enrollment key (sleek full-width bar card) -->
     <section class="panel key-banner-panel">
       <div class="key-banner-row">

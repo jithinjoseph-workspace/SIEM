@@ -403,6 +403,20 @@ mod hit_window_tests {
     }
 }
 
+/// The key in a client's own `settings` that says which schema its database has.
+const SCHEMA_KEY: &str = "ndr_schema";
+
+/// Changes with anything the per-client migration runs: init.sql, the column list below, and the
+/// engine's version (how it rewrites init.sql for a client).
+fn tenant_schema_mark(init_sql: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for part in [env!("CARGO_PKG_VERSION"), init_sql].into_iter().chain(TENANT_COLUMN_MIGRATIONS.iter().copied()) {
+        h.update(part);
+    }
+    format!("{:x}", h.finalize())
+}
+
 /// Columns added to tenant tables after their first release. The startup migration replays
 /// init.sql per tenant, but `CREATE TABLE IF NOT EXISTS` skips tables that already exist, so an
 /// existing tenant database never got them (creating a SOAR case failed with "No such column
@@ -1562,10 +1576,21 @@ pub async fn delete_announcement(
             self.migrate_soar_cases_sort_key("ndr").await;
             // --- AUTO-MIGRATE EXISTING TENANTS ---
             if let Ok(sql) = std::fs::read_to_string(sql_path) {
+                // once per client and schema: about 7 s each, which on every start is 11 minutes for 100
+                // clients. The mark is in the client's own database, so a restored old one is migrated again.
+                let schema = tenant_schema_mark(&sql);
                 if let Ok(tenant_ids) = self.get_all_tenants().await {
                     for tenant_id in tenant_ids {
                         if tenant_id == "default" { continue; }
                         let db_name = format!("ndr_{}", tenant_id.replace("-", "_"));
+                        let done = self.client
+                            .query(&format!("SELECT value FROM {db_name}.settings FINAL WHERE key = '{SCHEMA_KEY}'"))
+                            .fetch_optional::<String>().await.ok().flatten();
+                        if done.as_deref() == Some(schema.as_str()) {
+                            self.migrate_soar_cases_sort_key(&db_name).await; // one quick look; retries a copy that failed
+                            continue;
+                        }
+                        let mut failed = 0;
                         tracing::info!("Auto-migrating tenant DB: {}", db_name);
 
                         for stmt in sql.split(';') {
@@ -1594,13 +1619,23 @@ pub async fn delete_announcement(
                             let tenant_stmt = provigil_common::ddl::for_tenant(&stmt, &db_name, &tenant_id);
 
                             if let Err(e) = crate::storage::clickhouse::run_ddl_retry(&self.client, &tenant_stmt).await {
+                                failed += 1;
                                 tracing::debug!("Auto-migrate statement skipped for {}: {}", db_name, e);
                             }
                         }
                         // CREATE TABLE IF NOT EXISTS above does nothing for tables that already exist,
                         // so columns added to init.sql later never reached existing tenants.
-                        self.migrate_tenant_columns(&db_name).await;
+                        failed += self.migrate_tenant_columns(&db_name).await;
                         self.migrate_soar_cases_sort_key(&db_name).await;
+                        if failed > 0 {
+                            tracing::warn!("{db_name}: {failed} schema statement(s) failed: tried again at the next start");
+                            continue;
+                        }
+                        if let Err(e) = self.client
+                            .query(&format!("INSERT INTO {db_name}.settings (key, value) VALUES ('{SCHEMA_KEY}', '{schema}')"))
+                            .execute().await {
+                            tracing::warn!("{db_name}: schema mark not saved: {e}");
+                        }
                     }
                 }
             }
@@ -1617,13 +1652,17 @@ pub async fn delete_announcement(
 
 
     /// Adds the columns in TENANT_COLUMN_MIGRATIONS to one tenant database (idempotent).
-    pub async fn migrate_tenant_columns(&self, db_name: &str) {
+    /// Returns how many failed.
+    pub async fn migrate_tenant_columns(&self, db_name: &str) -> usize {
+        let mut failed = 0;
         for template in TENANT_COLUMN_MIGRATIONS {
             let stmt = template.replace("{db}", db_name);
             if let Err(e) = self.client.query(&stmt).execute().await {
+                failed += 1;
                 tracing::warn!("Tenant column migration failed for {}: {} ({})", db_name, stmt, e);
             }
         }
+        failed
     }
 
     /// Moves `{db}.soar_cases` from the creation-second sort key to the case id (see init.sql).
@@ -8575,6 +8614,12 @@ mod soar_case_key_tests {
 
 #[cfg(test)]
 mod tenant_column_migration_tests {
+    #[test]
+    fn a_changed_init_sql_migrates_the_clients_again() {
+        assert_eq!(super::tenant_schema_mark("a"), super::tenant_schema_mark("a"));
+        assert_ne!(super::tenant_schema_mark("a"), super::tenant_schema_mark("b"));
+    }
+
     use super::*;
 
     // Against a real ClickHouse (a throwaway database that is dropped at the end):

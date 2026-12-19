@@ -376,7 +376,7 @@ SELECT 'admin', '$2b$12$qB5uFqakHidExby4EbdH6.tFvW34sj7CAQFZdUCzk5YSi/kV3S09.', 
 WHERE (SELECT count() FROM ndr.users FINAL WHERE username = 'admin') = 0;
 
 -- No built-in tenant admin: the installer creates the client's own (TENANT_ADMIN_USER / _PASS).
--- On a licensed install the sign-in service replaces the password above (SUPER_ADMIN_PASS, or a
+-- On a licensed install, or one with SUPER_ADMIN_PASS set, the sign-in service replaces the password above (SUPER_ADMIN_PASS, or a
 -- random one written to INITIAL_ADMIN_FILE) and removes a 'tenant-admin' still on its old default.
 
 CREATE TABLE IF NOT EXISTS ndr.tenants ON CLUSTER ndr_cluster

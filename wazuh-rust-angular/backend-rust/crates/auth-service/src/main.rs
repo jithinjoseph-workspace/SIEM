@@ -126,7 +126,10 @@ async fn main() -> anyhow::Result<()> {
     if let Some(lic) = state.verified_license.clone() {
         let db = state.db.clone();
         tokio::spawn(async move { provision_licence_admin(&db, &lic).await });
-        // a client's install keeps none of the built-in logins (they are the same everywhere). Checked
+    }
+    // SUPER_ADMIN_PASS without a licence: our own hosted server (host-docker.sh), open to the internet
+    if state.verified_license.is_some() || std::env::var("SUPER_ADMIN_PASS").is_ok_and(|p| !p.trim().is_empty()) {
+        // such an install keeps none of the built-in logins (they are the same everywhere). Checked
         // again and again: the schema (with them) is often made a few seconds after this service
         // starts (seen in the 1.0.36 install test), and a re-run schema could bring one back.
         let db = state.db.clone();
@@ -213,11 +216,12 @@ fn require_env(key: &str) -> String {
 }
 
 /// The built-in logins every fresh database has (init.sql): `admin` with `ndr@admin123` (super admin)
-/// and `tenant-admin` with `ndr@tenant123`. On a licensed install (a client's) neither may keep its
+/// and `tenant-admin` with `ndr@tenant123`. On a licensed install (a client's), and
+/// on any install given a SUPER_ADMIN_PASS, neither may keep its
 /// known password: `admin` gets SUPER_ADMIN_PASS (the installer's), or a random password written to
 /// INITIAL_ADMIN_FILE (default `initial-admin-password.txt`, readable by its owner only), and a
 /// `tenant-admin` still on its default is removed (the installer creates the client's own tenant
-/// admin). Development installs have no licence and keep them.
+/// admin). Development installs have neither and keep them.
 async fn secure_default_logins(db: &db::AuthDb) {
     const DEFAULTS: [(&str, &str); 3] = [("admin", "ndr@admin123"), ("tenant-admin", "ndr@tenant123"), ("analyst", "ndr@tenant123")];
     for (name, default) in DEFAULTS {

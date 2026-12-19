@@ -247,6 +247,8 @@ services:
       - "JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env}" # the same value as auth-service
       - "AGENT_KEYS_SECRET=${AGENT_KEYS_SECRET:?set AGENT_KEYS_SECRET in .env}" # opens the AI and integration keys siem-api stores
       - LICENSE_PUBLIC_KEY=${LICENSE_PUBLIC_KEY:-}
+      - LICENSE_TOKEN=${LICENSE_TOKEN:-}
+      - CORS_ORIGIN=${SITE_DOMAIN:+https://${SITE_DOMAIN}} # other web sites may not call the API; empty: any may
       - NDR_AGENT_URL=http://host.docker.internal:3001
       - NDR_AGENT_SECRET=${NDR_AGENT_SECRET:-}
       - SENSOR_MODE=agent

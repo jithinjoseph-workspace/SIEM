@@ -90,6 +90,20 @@ openssl s_client -connect soc.example.com:8443 </dev/null 2>/dev/null | openssl 
 
 The first prints the name and the address; the second lists both among the certificate's names.
 
+### Or: everything on port 443, with Caddy
+
+Caddy gets the public certificate by itself (skip step 5), and the firewall opens only 80 and 443.
+
+```
+curl -fsSL https://get.docker.com | sudo sh
+git clone -b merge-test-working https://github.com/jithinjoseph-workspace/SIEM.git provigil && cd provigil
+sudo ./host-docker.sh --domain soc.example.com --one-port
+```
+
+It downloads the images and the Linux collector's OVA. The first super admin password is
+`SUPER_ADMIN_PASS` in `wazuh-rust-angular/.env`; keep that file safe. To update: `git pull`, then
+`sudo ./host-docker.sh`.
+
 ## 5. The console's certificate
 
 The installer makes a self-signed one, which browsers warn about. Replace it with one from

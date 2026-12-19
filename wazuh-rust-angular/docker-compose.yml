@@ -130,6 +130,7 @@ services:
     volumes:
       - siem_tls:/app/data/tls         # the agents' CA: a new one would cut off every agent
       - siem_manager:/app/data/manager # agent database, rules, queues
+      - ./backend-rust/data/collector-images:/app/data/collector-images:ro # the Linux collector's OVA, for download
       - ../ndr/config/clickhouse/init.sql:/app/config/clickhouse/init.sql:ro
     environment:
       - PROVIGIL_MANAGER=1

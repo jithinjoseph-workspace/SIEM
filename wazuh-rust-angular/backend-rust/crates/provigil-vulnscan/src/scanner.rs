@@ -253,6 +253,7 @@ impl Scanner {
             let _ = std::fs::remove_dir_all(p(UPDATER_DIR));
             vs!(log, Error, "Error opening the database: {e}.");
         }
+        feed.mark_ready();
         // The updater starts before the rest is opened (2.5 order); its callback waits for the core.
         let slot = Arc::new(CoreSlot::default());
         let stop = Arc::new(StopSignal::default());
@@ -361,6 +362,7 @@ impl Scanner {
                 vs!(log, Error, "Error updating feed: {e}.");
                 return (0, String::new(), false);
             }
+            c.feed.mark_ready();
             if c.feed.take_changes() == 0 {
                 vs!(log, Info, "Feed update changed no vulnerability data; no re-scan.");
             } else {
@@ -381,7 +383,7 @@ impl Scanner {
         });
         std::thread::spawn(move || {
             while !s2.stop.is_set() {
-                if !s2.delayed_step() {
+                if !s2.ready() || !s2.delayed_step() {
                     s2.stop.wait(Duration::from_secs(1));
                 }
             }
@@ -481,9 +483,31 @@ impl Scanner {
     }
 
 
+    fn ready(&self) -> bool {
+        self.core.lock().unwrap().feed.ready()
+    }
+
+    /// One step of the event thread before the vulnerability data is there (the first hour of a new
+    /// server): removals are done, scans are dropped, as every agent is scanned once it is loaded.
+    fn step_without_feed(&self, wait: Duration) -> bool {
+        let Some((seq, _, item)) = self.events.wait_front(wait) else { return false };
+        if let Some(ev) = Event::decode(&item) {
+            if matches!(s(&ev.body, "action"), "deleteAgent" | "cleanup") {
+                self.process_event(&ev);
+            } else {
+                vs!(self.log, Debug, "The vulnerability data is not loaded yet: agents are scanned when it is.");
+            }
+        }
+        self.events.remove(seq);
+        true
+    }
+
     /// One step of the event thread: real-time events first; when none is waiting, one agent
     /// of the background re-scan job; otherwise wait up to `wait` for an event.
     pub fn work_step(&self, wait: Duration) -> bool {
+        if !self.ready() {
+            return self.step_without_feed(wait);
+        }
         if !self.events.is_empty() {
             return self.event_step(Duration::ZERO);
         }

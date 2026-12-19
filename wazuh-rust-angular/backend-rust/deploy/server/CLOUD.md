@@ -57,8 +57,15 @@ watch it in the first weeks (`/admin/telemetry`).
 Keep everything else closed. The server also listens on 514, 601, 6514, 9201, 3000 and 3080; clients'
 devices send their logs to the collector at their site, never straight to the cloud over plain syslog.
 
-Nothing may end TLS in front of 8443 and 8089 (no Cloudflare proxy, no HTTPS load balancer): agents
-trust only ProVigil's own certificate. A load balancer that passes TCP through is fine.
+Nothing may end TLS in front of 8443 and 8089 (no Cloudflare proxy, no HTTPS load balancer): there
+agents expect ProVigil's own certificate. A load balancer that passes TCP through is fine.
+
+**Agents on 443 (only where Caddy is in front: docker-compose.yml).** In `.env` set
+`AGENT_PUBLIC_PORT=443`, `GATEWAY_PROXY_KEY` (a long random value) and, as above, `SITE_DOMAIN` and
+`GATEWAY_PUBLIC_HOSTS`. Agents and collectors installed from then on use `soc.example.com:443` for
+HTTPS and gRPC. Those installed earlier keep 8443 and 8089 until they are installed again; then close
+both. An isolated PC cannot look names up: it uses the address the name had last, so keep the server's
+public address fixed.
 
 ## 4. Install
 

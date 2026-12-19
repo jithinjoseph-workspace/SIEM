@@ -8,3 +8,12 @@ description = "The gRPC service between the ProVigil agent and the manager API"
 # MIT: gRPC over HTTP/2 and its message encoding (derive macros, no .proto build step)
 tonic = { version = "0.12", default-features = false, features = ["transport", "codegen", "prost"] }
 prost = "0.13"
+# the agents' connection to the manager (dial.rs)
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
+tower = { version = "0.4", features = ["util"] }
+tokio = { version = "1.40", features = ["net", "time", "rt", "macros"] }
+serde_json = "1.0"

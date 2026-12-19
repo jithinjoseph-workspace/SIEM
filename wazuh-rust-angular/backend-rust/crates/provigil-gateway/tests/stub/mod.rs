@@ -45,12 +45,15 @@ pub const TABLES: [&str; 5] = [
     "CREATE TABLE IF NOT EXISTS ndr.agent_keys (agent_id String, key_enc String, deleted UInt8, updated_at UInt64) ENGINE = ReplacingMergeTree(updated_at) ORDER BY agent_id",
     "CREATE TABLE IF NOT EXISTS ndr.agent_registry (agent_id String, name String, tenant_id LowCardinality(String), groups String, os_type LowCardinality(String), deleted UInt8, enrolled_at UInt64, updated_at UInt64, disabled UInt8 DEFAULT 0) ENGINE = ReplacingMergeTree(updated_at) ORDER BY agent_id",
     "CREATE TABLE IF NOT EXISTS ndr.tenant_agent_keys (tenant_id LowCardinality(String), agent_key String, created_at UInt64) ENGINE = ReplacingMergeTree() ORDER BY tenant_id",
-    "CREATE TABLE IF NOT EXISTS ndr.tenants (id String, name String, active UInt8) ENGINE = ReplacingMergeTree() ORDER BY id",
+    "CREATE TABLE IF NOT EXISTS ndr.tenants (id String, name String, active UInt8, features Nullable(String)) ENGINE = ReplacingMergeTree() ORDER BY id",
 ];
+
+/// Of the user `default` of the throwaway ClickHouse (CLICKHOUSE_PASSWORD of its container).
+pub const TEST_PASSWORD: &str = "test";
 
 /// A client of ClickHouse with the tables, for the stub and the tests.
 pub async fn prepare(url: &str) -> Client {
-    let root = Client::default().with_url(url);
+    let root = Client::default().with_url(url).with_user("default").with_password(TEST_PASSWORD);
     for t in TABLES {
         root.query(t).execute().await.expect("ClickHouse");
     }
@@ -58,7 +61,7 @@ pub async fn prepare(url: &str) -> Client {
 }
 
 pub async fn add_tenant(db: &Client, tenant: &str, key: &str, active: u8) {
-    db.query("INSERT INTO ndr.tenants (id, name, active) VALUES (?, ?, ?)").bind(tenant).bind(tenant).bind(active).execute().await.unwrap();
+    db.query("INSERT INTO ndr.tenants (id, name, active, features) VALUES (?, ?, ?, 'siem,edr')").bind(tenant).bind(tenant).bind(active).execute().await.unwrap();
     db.query("INSERT INTO ndr.tenant_agent_keys (tenant_id, agent_key, created_at) VALUES (?, ?, 1)").bind(tenant).bind(key).execute().await.unwrap();
 }
 
@@ -77,6 +80,8 @@ pub struct Stub {
     pub queries: AtomicU64,
     pub keep_queries: AtomicBool,
     pub statements: Mutex<Vec<String>>,
+    /// Who enrolled, from which address.
+    pub peers: Mutex<Vec<(String, String)>>,
     /// Forwarded to siem-api: ar_log lines and other events.
     pub ar_lines: AtomicU64,
     pub other_events: AtomicU64,
@@ -180,6 +185,7 @@ impl Stub {
                     }
                     let tenant = tenants.get(v["tenant_key"].as_str().unwrap_or_default()).cloned().ok_or(StatusCode::UNAUTHORIZED)?;
                     let name = v["request"]["name"].as_str().unwrap_or_default().to_string();
+                    me.peers.lock().unwrap().push((name.clone(), v["peer"].as_str().unwrap_or_default().to_string()));
                     let id = format!("{:03}", 1000 + me.next_id.fetch_add(1, Relaxed));
                     let key = uuid::Uuid::new_v4().simple().to_string();
                     let now = chrono::Utc::now().timestamp_millis() as u64;

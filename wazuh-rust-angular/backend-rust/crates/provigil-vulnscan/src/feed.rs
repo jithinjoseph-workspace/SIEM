@@ -2,7 +2,7 @@
 //! CVEs, the global maps, the translation cache and the lookups the scans use.
 
 use crate::json::{compact, type_name};
-use crate::kvstore::KvStore;
+use crate::kvstore::{KvStore, DEFAULT_COLUMN};
 use crate::log::Log;
 use crate::schema::{self, CVE_ENTRY, TRANSLATION};
 use flate2::read::ZlibDecoder;
@@ -107,6 +107,12 @@ pub struct Maps {
     translations: BTreeMap<String, Translation>,
 }
 
+/// More bad changes than this in one update: the stored feed itself is wrong and is rebuilt.
+const MAX_SKIPPED: usize = 100;
+/// The offset of the last change in this store. The updater saves its own only after a whole update, so
+/// one cut short is sent again from its start, and a change does not apply twice.
+const KEY_APPLIED: &[u8] = b"applied_offset";
+
 pub struct FeedDb {
     pub store: KvStore,
     pub maps: Maps,
@@ -127,6 +133,18 @@ enum Kind {
 impl FeedDb {
     pub fn open(home: &Path, dir: &Path) -> R<FeedDb> {
         Ok(FeedDb { store: KvStore::open(dir)?, maps: Maps::default(), home: home.to_path_buf(), dir: dir.to_path_buf(), changed: AtomicUsize::new(0) })
+    }
+
+    /// Whether the vulnerability data is loaded. Without it a scan finds nothing, which would delete
+    /// every stored result.
+    pub fn ready(&self) -> bool {
+        self.maps.vendor.get("adp_descriptions").is_some()
+    }
+
+    /// Tells the console whether the data is there: the file `queue/vd/feed-ready`.
+    pub fn mark_ready(&self) {
+        let f = self.home.join("queue/vd/feed-ready");
+        let _ = if self.ready() { std::fs::write(f, "") } else { std::fs::remove_file(f) };
     }
 
     /// (home, folder) of this feed: what [`build_full`] needs.
@@ -204,19 +222,34 @@ impl FeedDb {
         }
     }
 
+    /// A change that cannot be applied is skipped, up to [`MAX_SKIPPED`]: failing the message for one bad
+    /// record downloaded and rebuilt the whole feed (18 GB written), met the same record and began again.
     fn apply_pages(&self, paths: &[String], stop: &AtomicBool, log: &Log) -> R<(i64, String, bool)> {
+        let applied = self.store.get(DEFAULT_COLUMN, KEY_APPLIED)?.and_then(|v| String::from_utf8_lossy(&v).parse::<i64>().ok());
         let mut last = 0i64;
+        let mut skipped = 0;
         'files: for p in paths {
             vs!(log, Debug2, "Processing file: {p}");
             let text = std::fs::read_to_string(self.path(p)).map_err(|e| format!("Unable to open file: {p} ({e})"))?;
             let page = parse_json(&text)?;
             let Some(items) = page.get("data").and_then(Value::as_array) else { continue };
             for item in items {
-                self.apply_resource(item, log)?;
                 last = match item.get("offset") {
                     Some(Value::Number(n)) if n.as_i64().is_some() => n.as_i64().unwrap_or(0),
                     _ => return Err(crate::json::key_missing_text("offset")),
                 };
+                if applied.is_some_and(|a| last <= a) {
+                    continue;
+                }
+                if let Err(e) = self.apply_resource(item, log) {
+                    skipped += 1;
+                    if skipped > MAX_SKIPPED {
+                        return Err(e);
+                    }
+                    let name = item.get("resource").and_then(Value::as_str).unwrap_or("?");
+                    vs!(log, Warning, "Feed change of {name} skipped: {e}.");
+                }
+                self.store.put(DEFAULT_COLUMN, KEY_APPLIED, last.to_string().as_bytes())?;
                 if stop.load(Ordering::Relaxed) {
                     break 'files;
                 }

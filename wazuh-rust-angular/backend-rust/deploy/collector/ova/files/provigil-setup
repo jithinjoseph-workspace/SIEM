@@ -86,6 +86,19 @@ check_answers() {
 }
 
 # ---------------------------------------------------------------- the master's CA (pinned here)
+# a cloud server takes agents on the console's port, behind a public certificate: it says so there,
+# and gives its CA (compared with the fingerprint like any other)
+HTTPS_PORT=8443 GRPC_PORT=8089
+public_server() {
+  [ -z "${CA_PEM_FILE:-}" ] || return 1
+  curl -fsS -m 10 "https://$MASTER_HOST/api/server-info" 2>/dev/null | python3 -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except ValueError: sys.exit(1)
+if d.get("public_certificate") is not True: sys.exit(1)
+port = lambda k: int(d[k].rsplit(":", 1)[1])
+print(port("https_url"), port("grpc_url")); print(d["ca_pem"].strip())'
+}
 fetch_ca() {
   if [ -n "${CA_PEM_FILE:-}" ]; then cat "$CA_PEM_FILE"; return; fi
   # three tries: just after the address is set the switch port or ARP may need a moment
@@ -189,14 +202,14 @@ write_tls() {
 }
 
 write_agent() {
-  MASTER_HOST=$MASTER_HOST DEPLOY_TOKEN=$DEPLOY_TOKEN COLLECTOR_NAME=$COLLECTOR_NAME SYSLOG_ALLOW=$SYSLOG_ALLOW \
+  HTTPS_PORT=$HTTPS_PORT GRPC_PORT=$GRPC_PORT MASTER_HOST=$MASTER_HOST DEPLOY_TOKEN=$DEPLOY_TOKEN COLLECTOR_NAME=$COLLECTOR_NAME SYSLOG_ALLOW=$SYSLOG_ALLOW \
   SYSLOG_TLS=$SYSLOG_TLS ETC_REAL=/etc/provigil-agent python3 - "$ETC/provigil-agent.json" <<'PY'
 import json, os, sys
 e = os.environ
 tls = e["SYSLOG_TLS"] == "yes"
 cfg = {
-    "manager_url": f"https://{e['MASTER_HOST']}:8443",
-    "grpc_url": f"grpcs://{e['MASTER_HOST']}:8089",
+    "manager_url": f"https://{e['MASTER_HOST']}:{e['HTTPS_PORT']}",
+    "grpc_url": f"grpcs://{e['MASTER_HOST']}:{e['GRPC_PORT']}",
     "ca_file": f"{e['ETC_REAL']}/ca.pem",
     "agent_name": e["COLLECTOR_NAME"],
     "tenant_key": e["DEPLOY_TOKEN"],
@@ -281,7 +294,7 @@ apply() {
   local why; why=$(agent_reason < /opt/provigil-agent/logs/provigil-agent.log 2>/dev/null || true)
   case $why in
     *"(401)"*|*"(403)"*) die "ProVigil refused the deployment token (mistyped, expired or already used). Make a new one in Console > Agent Deployment. Its answer: $why" ;;
-    *) die "the collector did not enroll with $MASTER_HOST within 90 s (outbound 8443 and 8089 open?). ${why:+Last error: $why}" ;;
+    *) die "the collector did not enroll with $MASTER_HOST within 90 s (outbound $HTTPS_PORT and $GRPC_PORT open?). ${why:+Last error: $why}" ;;
   esac
 }
 
@@ -306,7 +319,11 @@ check_answers
 mkdir -p "$ETC" "$(dirname "$DONE")"
 write_network
 start_network
-ca=$(fetch_ca)
+if info=$(public_server); then
+  read -r HTTPS_PORT GRPC_PORT <<<"$info"; ca=$(tail -n +2 <<<"$info")
+else
+  ca=$(fetch_ca)
+fi
 fp=$(fingerprint <<<"$ca")
 want=$(tr -d ': ' <<<"$CA_SHA256" | tr 'a-f' 'A-F')
 if [ "$UNATTENDED" = 1 ]; then

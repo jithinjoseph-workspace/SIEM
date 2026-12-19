@@ -22,6 +22,8 @@ export interface ServerInfo {
   server_name?: string;
   https_url: string;
   grpc_url: string;
+  /** Agents come in through a proxy with a public certificate (AGENT_PUBLIC_PORT), gRPC too. */
+  public_certificate?: boolean;
   ca_pem: string;
   /** `{name: sha256}` of the published Windows agent files. */
   agent_files: Record<string, string>;
@@ -284,7 +286,7 @@ function windowsTrustCa(caPem: string): string[] {
 export function windowsInstallScript(p: DeployParams): string {
   const c = clean(p);
   const s = p.server!;
-  const proxy = proxyUrl(p.managerUrl);
+  const proxy = s.public_certificate ? '' : proxyUrl(p.managerUrl);
   const files = [...WINDOWS_AGENT_FILES, ...WINDOWS_AR_FILES].filter(f => s.agent_files[f]);
   // a double-quoted string on one line: the script may be pasted
   const caPem = pq(s.ca_pem).replace(/\r?\n/g, '`n');
@@ -296,7 +298,7 @@ export function windowsInstallScript(p: DeployParams): string {
     `$m = ${pq(proxy || onConsoleHost(s.https_url, c.url, s.server_name))}`,
     `$u = $m`,
     // a proxy has a public certificate: Windows' own trust
-    ...(proxy ? [] : windowsTrustCa(s.ca_pem)),
+    ...(proxy || s.public_certificate ? [] : windowsTrustCa(s.ca_pem)),
     `$hash = @{ ${files.map(f => `'${f}' = '${s.agent_files[f]}'`).join('; ')} }`,
     `$t = Join-Path $env:TEMP ('provigil-' + [guid]::NewGuid()); New-Item -ItemType Directory -Path $t | Out-Null`,
     // all checked before the service stops: a bad file leaves the installed agent as it was
@@ -351,11 +353,16 @@ function encodePs(script: string): string {
   return btoa(bin);
 }
 
+function linuxUrl(p: DeployParams): string {
+  const s = p.server!;
+  return onConsoleHost(s.https_url, clean(p).url, s.server_name);
+}
+
 /** The Linux agent's settings for install.sh: its CA in `$t/ca.pem`. */
 function linuxEnv(p: DeployParams): string[] {
   const c = clean(p);
   return [
-    `SIEM_MANAGER_URL=${sq(onConsoleHost(p.server!.https_url, c.url, p.server!.server_name))}`,
+    `SIEM_MANAGER_URL=${sq(linuxUrl(p))}`,
     `SIEM_CA_FILE="$t/ca.pem"`,
     `SIEM_AGENT_NAME=${sq(c.name)}`,
     `SIEM_AGENT_GROUP=${sq(c.group)}`,
@@ -365,8 +372,8 @@ function linuxEnv(p: DeployParams): string[] {
 
 /** Writes the CA to a new `$t`, then fetches install.sh from the manager over TLS with it. */
 function linuxFetch(p: DeployParams): string {
-  const url = onConsoleHost(p.server!.https_url, clean(p).url, p.server!.server_name);
-  return `t=$(mktemp -d) && printf %s ${sq(btoa(p.server!.ca_pem))} | base64 -d > "$t/ca.pem" && curl -fsSL --cacert "$t/ca.pem" ${sq(url + '/downloads/install.sh')} -o "$t/install.sh"`;
+  const url = linuxUrl(p);
+  return `t=$(mktemp -d) && printf %s ${sq(btoa(p.server!.ca_pem))} | base64 -d > "$t/ca.pem" && curl -fsSL${p.server!.public_certificate ? '' : ' --cacert "$t/ca.pem"'} ${sq(url + '/downloads/install.sh')} -o "$t/install.sh"`;
 }
 
 /** The command to paste on the endpoint ('' until the manager's TLS details are known). */
@@ -387,7 +394,7 @@ export function installCommand(p: DeployParams): string {
 /** The manager's TLS details are there, and for Windows the agent program is published. Through a
  *  proxy only the Windows agent is supported. */
 export function canDeploy(p: DeployParams): boolean {
-  return !!p.server && (p.os === 'windows' || !proxyUrl(p.managerUrl)) && (p.os !== 'windows' || !!p.server.agent_files['provigil-agent.exe']);
+  return !!p.server && (p.os === 'windows' || !!p.server.public_certificate || !proxyUrl(p.managerUrl)) && (p.os !== 'windows' || !!p.server.agent_files['provigil-agent.exe']);
 }
 
 /** The command that (re)starts the agent service and shows its state. */

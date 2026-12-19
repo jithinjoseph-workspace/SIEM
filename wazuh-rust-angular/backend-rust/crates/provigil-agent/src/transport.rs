@@ -17,12 +17,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use chrono::Utc;
+use provigil_proto::dial::{self, certs, channel as grpc_channel};
 use provigil_proto::{
     AgentServiceClient, Chunk, ConfigRequest, EnrollRequest, EventsRequest, KeepaliveRequest, ResultRequest,
     UpgradeChunkRequest, YaraRequest,
 };
 use serde_json::{json, Value};
-use tonic::transport::{Channel, Endpoint};
 use tracing::{debug, error, info, warn};
 
 use crate::buffer::EventBuffer;
@@ -328,110 +328,26 @@ impl Link for GrpcLink {
     }
 }
 
-/// The channel to a `grpc://` (plain) or `grpcs://` (TLS) address.
-fn grpc_channel(url: &str, insecure: bool, ca: &[Cert]) -> Result<Channel, String> {
-    let (tls, rest) = match url.split_once("://") {
-        Some(("grpc", r)) => (false, r),
-        Some(("grpcs", r)) => (true, r),
-        _ => return Err(format!("not a gRPC address: {url}")),
-    };
-    // pings find a connection that went dead without closing (a stale NAT or balancer flow)
-    let endpoint = Endpoint::from_shared(format!("http://{rest}"))
-        .map_err(|e| format!("{url}: {e}"))?
-        .http2_keep_alive_interval(Duration::from_secs(30))
-        .keep_alive_timeout(Duration::from_secs(10))
-        .keep_alive_while_idle(true)
-        .connect_timeout(Duration::from_secs(5));
-    if !tls {
-        return Ok(endpoint.connect_lazy());
-    }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?;
-    let mut cfg = if insecure {
-        builder.dangerous().with_custom_certificate_verifier(Arc::new(AnyCert(provider))).with_no_client_auth()
-    } else {
-        let mut roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-        roots.add_parsable_certificates(ca.iter().cloned());
-        builder.with_root_certificates(roots).with_no_client_auth()
-    };
-    cfg.alpn_protocols = vec![b"h2".to_vec()];
-    let tls = tokio_rustls::TlsConnector::from(Arc::new(cfg));
-    Ok(endpoint.connect_with_connector_lazy(tower::service_fn(move |uri: tonic::transport::Uri| {
-        let tls = tls.clone();
-        async move {
-            let host = uri.host().unwrap_or_default().trim_matches(['[', ']']).to_string();
-            let tcp = tokio::net::TcpStream::connect((host.as_str(), uri.port_u16().unwrap_or(443))).await?;
-            let name = rustls::pki_types::ServerName::try_from(host).map_err(std::io::Error::other)?;
-            Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(tls.connect(name, tcp).await?))
-        }
-    })))
-}
-
-/// `tls_insecure`: any certificate is accepted (the handshake signatures are still checked).
-#[derive(Debug)]
-struct AnyCert(Arc<rustls::crypto::CryptoProvider>);
-
-impl rustls::client::danger::ServerCertVerifier for AnyCert {
-    fn verify_server_cert(
-        &self,
-        _: &rustls::pki_types::CertificateDer<'_>,
-        _: &[rustls::pki_types::CertificateDer<'_>],
-        _: &rustls::pki_types::ServerName<'_>,
-        _: &[u8],
-        _: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
-}
-
 /// The HTTPS client: the certificate is verified unless `tls_insecure`; `ca` trusted besides
 /// the built-in roots.
 pub fn http_client(insecure: bool, ca: &[Cert]) -> reqwest::Client {
     // rustls also when a build with siem-api turns reqwest's native TLS on
-    let mut b = reqwest::Client::builder().use_rustls_tls().danger_accept_invalid_certs(insecure).timeout(REQUEST_LIMIT);
+    let mut b = reqwest::Client::builder().use_rustls_tls().danger_accept_invalid_certs(insecure).dns_resolver(Arc::new(dial::Names)).timeout(REQUEST_LIMIT);
     for c in ca.iter().filter_map(|c| reqwest::Certificate::from_der(c).ok()) {
         b = b.add_root_certificate(c);
     }
     b.build().expect("HTTP Client")
 }
 
-pub type Cert = rustls::pki_types::CertificateDer<'static>;
+pub use provigil_proto::dial::Cert;
 
 /// The certificates of `ca_file` (PEM); none, with an error logged, when it cannot be read.
 pub fn ca_certs(path: Option<&std::path::Path>) -> Vec<Cert> {
-    use rustls::pki_types::pem::PemObject;
     let Some(path) = path else { return Vec::new() };
-    let certs: Result<Vec<Cert>, String> = std::fs::read(path)
-        .map_err(|e| e.to_string())
-        .and_then(|pem| Cert::pem_slice_iter(&pem).collect::<Result<_, _>>().map_err(|e| e.to_string()));
-    match certs {
-        Ok(c) if !c.is_empty() => c,
-        r => {
-            error!(file = %path.display(), error = ?r.err(), "ca_file has no usable certificate");
+    match certs(path) {
+        Ok(c) => c,
+        Err(e) => {
+            error!(file = %path.display(), error = %e, "ca_file has no usable certificate");
             Vec::new()
         }
     }
@@ -513,7 +429,8 @@ fn is_grpc(url: &str) -> bool {
 }
 
 /// The managers in failover order: gRPC for a `grpc(s)://` entry and, with `grpc_url`, for
-/// `manager_url`'s; HTTPS for an `http(s)://` entry.
+/// the others too, on their HTTPS port (the gateway takes gRPC there as well), else an agent that
+/// moved to another address would stay on HTTPS; HTTPS for an `http(s)://` entry.
 pub fn managers(config: &AgentConfig, creds: &Creds) -> Vec<Manager> {
     let ca = ca_certs(config.ca_file.as_deref());
     let client = http_client(config.tls_insecure, &ca);
@@ -523,8 +440,16 @@ pub fn managers(config: &AgentConfig, creds: &Creds) -> Vec<Manager> {
         .manager_list()
         .into_iter()
         .map(|url| {
-            let g = if is_grpc(&url) { Some(url.as_str()) } else { (url == primary && !grpc_url.is_empty()).then_some(grpc_url) };
-            let grpc = g.and_then(|g| match GrpcLink::new(g, creds.clone(), config.tls_insecure, &ca) {
+            let g = if is_grpc(&url) {
+                Some(url.clone())
+            } else if grpc_url.is_empty() {
+                None
+            } else if url == primary {
+                Some(grpc_url.to_string())
+            } else {
+                url.strip_prefix("https://").map(|rest| format!("grpcs://{rest}"))
+            };
+            let grpc = g.and_then(|g| match GrpcLink::new(&g, creds.clone(), config.tls_insecure, &ca) {
                 Ok(l) => Some(Arc::new(l) as Arc<dyn Link>),
                 Err(e) => {
                     error!("gRPC address not usable: {e}");
@@ -556,8 +481,7 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(3);
 async fn answers(url: &str) -> bool {
     let Ok(u) = reqwest::Url::parse(url) else { return false };
     let (Some(host), Some(port)) = (u.host_str(), u.port_or_known_default()) else { return false };
-    let host = host.trim_matches(['[', ']']);
-    matches!(tokio::time::timeout(ANSWER_LIMIT, tokio::net::TcpStream::connect((host, port))).await, Ok(Ok(_)))
+    matches!(tokio::time::timeout(ANSWER_LIMIT, dial::connect(host, port)).await, Ok(Ok(_)))
 }
 
 impl Failover {
@@ -650,7 +574,7 @@ pub async fn local_ipv4(base: &str) -> Option<String> {
     let url = reqwest::Url::parse(base).ok()?;
     let (host, port) = (url.host_str()?.to_string(), url.port_or_known_default()?);
     let s = tokio::net::UdpSocket::bind("0.0.0.0:0").await.ok()?;
-    s.connect((host.as_str(), port)).await.ok()?;
+    s.connect((*dial::lookup(host.trim_matches(['[', ']'])).await.ok()?.iter().find(|a| a.is_ipv4())?, port)).await.ok()?;
     match s.local_addr().ok()?.ip() {
         IpAddr::V4(ip) if !ip.is_unspecified() => Some(ip.to_string()),
         _ => None,
@@ -1181,6 +1105,7 @@ mod tests {
             manager_url: "http://10.0.0.5:8088/".into(),
             grpc_url: "grpc://10.0.0.5:8089".into(),
             manager_urls: vec!["http://10.0.0.5:8088".into(), "grpcs://backup:8089".into(), "http://other".into()],
+            manager_fallbacks: vec!["https://pc.local:8443".into()],
             ..AgentConfig::default()
         };
         let m = managers(&config, &Creds::default());
@@ -1190,6 +1115,7 @@ mod tests {
             (Some("grpc://10.0.0.5:8089"), Some("http://10.0.0.5:8088")),
             (Some("grpcs://backup:8089"), None),
             (None, Some("http://other")),
+            (Some("grpcs://pc.local:8443"), Some("https://pc.local:8443")),
         ]);
         assert!(grpc_channel("http://x", false, &[]).is_err());
     }

@@ -56,10 +56,15 @@ export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: R
       // Only logout on explicit auth failures — network errors / 5xx should not wipe the session.
       if (err?.status === 401 || err?.status === 403) {
         auth.logout();
-      } else {
-        router.navigate(['/login'], { replaceUrl: true });
+        return of(false);
       }
-      return of(false);
+      // the server did not answer (restarting, busy): stay on the page. Sign-in would send a signed-in
+      // user on to the Overview; every request is still checked by the servers.
+      if (!allowed(auth, route, state.url)) {
+        router.navigate([auth.getDefaultRoute()]);
+        return of(false);
+      }
+      return of(true);
     })
   );
 };

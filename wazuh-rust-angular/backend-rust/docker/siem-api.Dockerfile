@@ -33,10 +33,10 @@ ENV CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
     CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc \
     CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++ \
     AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
-RUN cargo build --release -j ${JOBS} --target x86_64-pc-windows-gnu -p provigil-agent -p siem-active-response \
+RUN cargo build --release -j ${JOBS} --target x86_64-pc-windows-gnu -p provigil-agent -p siem-active-response -p provigil-deploy \
     && mkdir /out && cd target/x86_64-pc-windows-gnu/release \
     && cp provigil-agent.exe netsh.exe restart-agent.exe route-null.exe kill-process.exe quarantine-file.exe \
-          isolate-host.exe yara-scan.exe live-response.exe tamper-protect.exe /out/
+          isolate-host.exe yara-scan.exe live-response.exe tamper-protect.exe disable-account.exe provigil-deploy.exe /out/
 
 FROM debian:bookworm-slim
 # expect: the agentless monitoring scripts
@@ -64,9 +64,12 @@ COPY ${B}/data/sigma /app/data/sigma
 COPY ndr/rust/ndr-engine/data/GeoLite2-City.mmdb ndr/rust/ndr-engine/data/GeoLite2-ASN.mmdb /app/data/
 COPY ${B}/data/agent-dist /app/data/agent-dist
 COPY --from=winagent /out/ /app/data/agent-dist/windows/
+# what the console's Linux command downloads beside the agent (the gateway's /downloads)
+COPY ${B}/crates/siem-agent-linux/install.sh /app/data/agent-dist/linux/install.sh
+COPY ${B}/ruleset/sca /app/ruleset/sca
 COPY ${B}/docker/siem-api-start.sh /usr/local/bin/siem-api-start
 # Unix line ends whatever the checkout did
-RUN sed -i 's/\r$//' /usr/local/bin/siem-api-start && chmod 755 /usr/local/bin/siem-api-start
+RUN sed -i 's/\r$//' /usr/local/bin/siem-api-start /app/data/agent-dist/linux/install.sh && chmod 755 /usr/local/bin/siem-api-start
 # PROVIGIL_MANAGER=0: the platform role only (cases, settings, admin, the console's API); the
 # installer sets 1 when the licence has SIEM, which also starts the gateway.
 ENV SIEM_PORT=8088 PROVIGIL_MANAGER=0 PROVIGIL_SOURCE_DIR=/app/ruleset-src PROVIGIL_MANAGER_HOME=/app/data/manager

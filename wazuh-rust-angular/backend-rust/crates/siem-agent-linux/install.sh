@@ -177,6 +177,19 @@ elif [ -s "${INSTALL_DIR}/etc/ca.pem" ]; then
     WGET_CA=(--ca-certificate="${CA_FILE}")
 fi
 
+# A server with a public certificate (one port, 443): the system's certificates are trusted for it, as
+# the agent itself does. curl 60 / wget 5: the certificate is not signed by ProVigil's CA.
+if [ -n "${CA_FILE}" ]; then
+    RC=0
+    if command -v curl > /dev/null 2>&1; then
+        curl -s -m 20 -o /dev/null "${CURL_CA[@]}" "${MANAGER_URL}/" || RC=$?
+        if [ "${RC}" = 60 ]; then CURL_CA=(); fi
+    else
+        wget -q -T 20 -t 1 -O /dev/null "${WGET_CA[@]}" "${MANAGER_URL}/" || RC=$?
+        if [ "${RC}" = 5 ]; then WGET_CA=(); fi
+    fi
+fi
+
 case "${DIST_NAME}" in
     ubuntu)
         case "${DIST_VER}" in
@@ -370,9 +383,13 @@ CA_JSON="null"
 if [ -n "${CA_FILE:-}" ] && [ -s "${CA_FILE}" ]; then
     CA_JSON="\"${CA_FILE}\""
 fi
+# gRPC on the same port, over TLS; without it there (a Cloudflare tunnel) the agent uses HTTPS
+GRPC_URL=""
+case "${MANAGER_URL}" in https://*) GRPC_URL="grpcs://${MANAGER_URL#https://}" ;; esac
 cat <<EOF > "${INSTALL_DIR}/etc/provigil-agent.json"
 {
   "manager_url": "${MANAGER_URL}",
+  "grpc_url": "${GRPC_URL}",
   "manager_urls": [${MANAGER_URLS_JSON}],
   "tenant_key": "${TENANT_KEY}",
   "agent_name": "${AGENT_NAME}",

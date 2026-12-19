@@ -37,6 +37,9 @@
     </div>
   </div>
 
+  <div *ngIf="preparing()" role="status" class="text-sm text-amber-300 border border-amber-700 rounded-xl p-4">
+    Preparing the vulnerability database. This can take an hour or more on a new server. Every PC is scanned when it is ready; open this page again later.
+  </div>
   <div *ngIf="scanMessage()" class="text-sm text-slate-300">{{ scanMessage() }}</div>
 
   <!-- KPI Cards -->

@@ -419,9 +419,10 @@ export class SiemService {
     return this.http.post(`${this.apiUrl}/api/v1/vulnerabilities`, agentIds ? { agent_ids: agentIds } : {});
   }
 
-  /** Each agent's re-scan state: queued, scanning, done, failed or waiting (unix seconds `at`). */
-  getVulnScanStatus(): Observable<{ agents: Record<string, { state: string; at: number }> }> {
-    return this.http.get<{ agents: Record<string, { state: string; at: number }> }>(`${this.apiUrl}/api/v1/vulnerabilities/scan-status`).pipe(
+  /** Each agent's re-scan state: queued, scanning, done, failed or waiting (unix seconds `at`);
+   *  `database_ready` is false while a new server still loads its vulnerability data. */
+  getVulnScanStatus(): Observable<{ agents: Record<string, { state: string; at: number }>; database_ready?: boolean }> {
+    return this.http.get<{ agents: Record<string, { state: string; at: number }>; database_ready?: boolean }>(`${this.apiUrl}/api/v1/vulnerabilities/scan-status`).pipe(
       catchError(() => of({ agents: {} }))
     );
   }

@@ -6,8 +6,9 @@ import { SiemService } from '../../../services/siem/siem.service';
 describe('Vulnerabilities: which PCs the scan button scans', () => {
   it('all, the ticked ones, or the open one', () => {
     const asked: unknown[] = [];
+    let ready = true;
     const siem = {
-      getVulnScanStatus: () => of({ agents: {} }), getGroups: () => of([]), getSegments: () => of({ agents: {}, names: [], editable: false }),
+      getVulnScanStatus: () => of({ agents: {}, database_ready: ready }), getGroups: () => of([]), getSegments: () => of({ agents: {}, names: [], editable: false }),
       getAgents: () => of([{ id: '1', name: 'A', os: '' }, { id: '2', name: 'B', os: '' }, { id: '3', name: 'C', os: '' }]),
       getSoftwareLists: () => of({ agents: {} }),
       getVulnerabilities: () => of({ vulnerabilities: [], total: 0, critical_count: 0, high_count: 0, medium_count: 0, low_count: 0 }),
@@ -32,6 +33,10 @@ describe('Vulnerabilities: which PCs the scan button scans', () => {
     expect([...p.ticked()].sort()).toEqual(['1', '2', '3']);
     p.tickAll();
     expect(p.ticked().size).toBe(0);
+    expect(button()).not.toContain('Preparing the vulnerability database');
+    ready = false;
+    p.ngOnInit();
+    expect(button()).toContain('Preparing the vulnerability database');
     f.destroy();
   });
 });

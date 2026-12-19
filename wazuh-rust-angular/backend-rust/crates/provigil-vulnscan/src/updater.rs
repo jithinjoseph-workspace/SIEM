@@ -416,6 +416,8 @@ impl Inner {
         if (current == 0 && source == "cti-offset") || reset {
             cu!(self.log, Debug2, "Triggering full content download");
             cu!(self.log, Debug, "Performing full-content download");
+            // gigabytes of changes that were not applied
+            self.clean();
             let mut cfg = self.cfg.lock().unwrap().clone();
             let chain = Updater::chain(&mut cfg, Some("cti-snapshot"), Some("zip"), &self.log).map_err(other)?;
             if let Err(e) = self.run_chain(&chain, &cfg, &mut st) {

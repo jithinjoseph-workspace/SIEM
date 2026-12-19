@@ -260,16 +260,26 @@ async fn capture_evidence_and_analyze(
     }
 }
 
+/// With no event for this long, the engine asks Kafka whether it is still a reader.
+const READER_CHECK: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Whether Kafka answers and no longer has this engine among the group's readers.
+fn dropped_out(engines: rdkafka::error::KafkaResult<Vec<(String, Vec<i32>)>>, client_id: &str) -> bool {
+    engines.is_ok_and(|e| !e.iter().any(|(id, _)| id == client_id))
+}
+
 pub async fn start_consumer(state: Arc<AppState>) {
     let kafka_cfg = provigil_common::kafka::KafkaConfig::from_env();
     let instance_id = std::env::var("INSTANCE_ID")
         .unwrap_or_else(|_| "1".to_string());
-    let consumer: StreamConsumer = kafka_cfg
-        .build_consumer("ndr-engine-group", &format!("ndr-engine-{}", instance_id));
-
-    consumer
-        .subscribe(&[provigil_common::kafka::TOPIC_NDR_EVENTS])
-        .expect("Topic subscription failed");
+    let client_id = format!("ndr-engine-{}", instance_id);
+    let connect = || {
+        let c: StreamConsumer = kafka_cfg.build_consumer("ndr-engine-group", &client_id);
+        c.subscribe(&[provigil_common::kafka::TOPIC_NDR_EVENTS])
+            .expect("Topic subscription failed");
+        c
+    };
+    let mut consumer = connect();
 
     // Channel: consumer sends events here; batch_writer flushes to ClickHouse every 100 ms.
     // Bounded at 50 K entries — when CH is slow the channel fills and try_send fails, which
@@ -377,7 +387,22 @@ pub async fn start_consumer(state: Arc<AppState>) {
     }
 
     loop {
-        match consumer.recv().await {
+        // Kafka removes a reader that missed its heartbeats (an overloaded PC), and the library has
+        // been seen not to join again and to report nothing: the events then waited unread.
+        let next = tokio::time::timeout(READER_CHECK, consumer.recv()).await;
+        if next.is_err() {
+            drop(next);
+            let engines = tokio::task::spawn_blocking(crate::monitor::kafka::engines).await;
+            if engines.is_ok_and(|e| dropped_out(e, &client_id)) {
+                warn!("Kafka no longer has this engine as a reader: connecting again");
+                let old = std::mem::replace(&mut consumer, connect());
+                // closing a broken reader can block
+                std::thread::spawn(move || drop(old));
+            }
+            continue;
+        }
+        let Ok(next) = next else { continue };
+        match next {
             Ok(msg) => {
                 let payload = match msg.payload() {
                     Some(p) => p,
@@ -1709,5 +1734,19 @@ mod dedup_tests {
         // server is gone: the very same (already-seen) events must be KEPT, not dropped
         let kept = dedup_events(&mut conn, "default", vec![ev(1, "{\"k\":1}"), ev(2, "{\"k\":2}"), ev(3, "{\"k\":3}")], 60).await;
         assert_eq!(kept.len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::dropped_out;
+
+    #[test]
+    fn connects_again_only_when_kafka_says_the_reader_is_gone() {
+        let group = |ids: &[&str]| Ok(ids.iter().map(|i| (i.to_string(), vec![0])).collect());
+        assert!(dropped_out(group(&[]), "ndr-engine-1"));
+        assert!(dropped_out(group(&["ndr-engine-2"]), "ndr-engine-1"));
+        assert!(!dropped_out(group(&["ndr-engine-1", "ndr-engine-2"]), "ndr-engine-1"));
+        assert!(!dropped_out(Err(rdkafka::error::KafkaError::Canceled), "ndr-engine-1"), "Kafka does not answer: wait");
     }
 }

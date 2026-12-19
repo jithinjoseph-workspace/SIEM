@@ -456,6 +456,8 @@ async fn wait_unless_stopped(d: Duration) -> bool {
 /// Runs the complete agent background collection and telemetry streaming pipeline; again with
 /// a new enrollment when the manager no longer accepts the agent.
 pub async fn run_agent_pipeline() -> anyhow::Result<()> {
+    // an isolated PC cannot look the manager's name up
+    provigil_proto::dial::remember_in("data/manager-addresses.json".into());
     // one for every enrollment: its pending undos are armed once
     let edr = Arc::new(EdrExecutor::new());
     edr.restore();

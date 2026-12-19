@@ -5,6 +5,8 @@
 // tonic::Status is the service's error type, as in tonic's own generated code
 #![allow(clippy::result_large_err)]
 
+pub mod dial;
+
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;

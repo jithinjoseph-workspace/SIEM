@@ -43,6 +43,8 @@ const COLUMNS_KEY = 'provigil.vulnReport.columns';
 export class Vulnerabilities implements OnInit, OnDestroy {
   private siem = inject(SiemService);
   scanMessage = signal<string | null>(null);
+  /** A new server still loads its vulnerability data: no PC can be scanned yet. */
+  preparing = signal<boolean>(false);
 
   // Icons
   AlertIcon = AlertTriangle;
@@ -253,6 +255,7 @@ export class Vulnerabilities implements OnInit, OnDestroy {
     // a re-scan still running (page opened again): follow it
     this.siem.getVulnScanStatus().subscribe(r => {
       this.scanState.set(r.agents);
+      this.preparing.set(r.database_ready === false);
       if (Object.values(r.agents).some(s => s.state === 'queued' || s.state === 'scanning')) {
         this.isScanning.set(true);
         this.followScans();

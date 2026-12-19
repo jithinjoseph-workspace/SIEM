@@ -124,6 +124,7 @@
     handle /provigil.agent.v1.AgentService/* {
         reverse_proxy https://{$AGENT_GRPC_UPSTREAM:siem-api:8089} {
             flush_interval -1
+            import agent_address
             transport http {
                 versions 2
                 tls_insecure_skip_verify
@@ -156,8 +157,16 @@
     }
 }
 
+# The agent's own address for the gateway, which believes it only with the key. Both replace what
+# the agent may have sent.
+(agent_address) {
+    header_up X-Real-IP {client_ip}
+    header_up X-Proxy-Key "{$GATEWAY_PROXY_KEY}"
+}
+
 (agent_https) {
     reverse_proxy https://{$AGENT_HTTPS_UPSTREAM:siem-api:8443} {
+        import agent_address
         transport http {
             tls_insecure_skip_verify
         }

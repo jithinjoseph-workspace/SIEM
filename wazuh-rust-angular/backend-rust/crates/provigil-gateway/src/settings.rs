@@ -15,6 +15,11 @@ pub struct Settings {
     /// This gateway's number on the engine (its datagrams are counted apart): unique per gateway.
     pub sender: u8,
     pub public_hosts: Vec<String>,
+    /// The one port agents are given when a reverse proxy with a public certificate is in front
+    /// (`AGENT_PUBLIC_PORT`, 443); `None`: this gateway's own ports.
+    pub public_port: Option<u16>,
+    /// What the reverse proxy proves itself with: its `X-Real-IP` is then the agent's address.
+    pub proxy_key: String,
     pub stats_addr: SocketAddr,
     pub internal_token: String,
     pub api_url: String,
@@ -80,6 +85,11 @@ impl Settings {
         if !stats_addr.ip().is_loopback() && internal_token.is_empty() {
             return Err("GATEWAY_STATS_ADDR is not loopback: GATEWAY_INTERNAL_TOKEN is required".into());
         }
+        let public_port = get("AGENT_PUBLIC_PORT").map(|_| range(get, "AGENT_PUBLIC_PORT", 443u16, 1, 65535)).transpose()?;
+        let proxy_key = get("GATEWAY_PROXY_KEY").unwrap_or_default();
+        if public_port.is_some() && (proxy_key.is_empty() || get("GATEWAY_PUBLIC_HOSTS").is_none()) {
+            return Err("AGENT_PUBLIC_PORT needs GATEWAY_PROXY_KEY (the same in the proxy) and GATEWAY_PUBLIC_HOSTS".into());
+        }
         let keys_secret = get("AGENT_KEYS_SECRET").ok_or("AGENT_KEYS_SECRET is required: agent keys are stored encrypted with it")?;
         let tls_files = match (get("SIEM_GRPC_TLS_CERT"), get("SIEM_GRPC_TLS_KEY")) {
             (Some(c), Some(k)) => Some((c, k)),
@@ -96,6 +106,8 @@ impl Settings {
             count: range(get, "GATEWAY_COUNT", 1usize, 1, 64)?,
             sender: range(get, "GATEWAY_SENDER", 1u8, 1, 255)?,
             public_hosts: get("GATEWAY_PUBLIC_HOSTS").map(|h| h.split(',').map(|x| x.trim().to_string()).collect()).unwrap_or_default(),
+            public_port,
+            proxy_key,
             stats_addr,
             internal_token,
             api_url: get("SIEM_API_INTERNAL_URL").unwrap_or_else(|| "http://127.0.0.1:9102".into()).trim_end_matches('/').to_string(),
@@ -131,7 +143,7 @@ impl Settings {
     pub fn public(&self) -> serde_json::Value {
         serde_json::json!({
             "id": self.id, "sender": self.sender, "grpc_port": self.grpc_port, "tls_port": self.tls_port, "bind": self.bind.map(|b| b.to_string()),
-            "count": self.count, "public_hosts": self.public_hosts, "stats_addr": self.stats_addr.to_string(),
+            "count": self.count, "public_hosts": self.public_hosts, "public_port": self.public_port, "stats_addr": self.stats_addr.to_string(),
             "api_url": self.api_url, "max_connections": self.max_connections, "agent_max_eps": self.agent_max_eps, "collector_max_eps": self.collector_max_eps,
             "plain_loopback": self.plain_loopback, "home": self.home, "dist": self.dist, "tls_dir": self.tls_dir,
             "clickhouse_url": self.clickhouse_url, "disconnection_secs": self.disconnection_secs,
@@ -164,6 +176,11 @@ mod tests {
         assert!(read(&[secret, ("GATEWAY_GRPC_PORT", "8443")]).is_err());
         assert!(read(&[secret, ("GATEWAY_STATS_ADDR", "0.0.0.0:9101")]).is_err(), "not loopback needs a token");
         assert!(read(&[secret, ("SIEM_GRPC_TLS_CERT", "c")]).is_err());
+        assert_eq!(ok.public_port, None);
+        let one = [secret, ("AGENT_PUBLIC_PORT", "443"), ("GATEWAY_PUBLIC_HOSTS", "soc.example.com"), ("GATEWAY_PROXY_KEY", "pk-1")];
+        assert_eq!(read(&one).unwrap().public_port, Some(443));
+        assert!(!read(&one).unwrap().public().to_string().contains("pk-1"));
+        assert!(read(&one[..3]).is_err(), "without the key every agent would have the proxy's address");
         assert!(!read(&[secret, ("GATEWAY_INTERNAL_TOKEN", "t")]).unwrap().public().to_string().contains("\"t\""));
     }
 }

@@ -18,7 +18,9 @@ RUN apt-get update && apt-get install -y \
     libsasl2-dev build-essential libcurl4-openssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN cargo build --release
+# JOBS: fewer compilers at once for a PC with little memory (host-docker.bat)
+ARG JOBS
+RUN cargo build --release ${JOBS:+-j $JOBS}
 
 # ── Runtime stage ──────────────────────────────────────────────────
 # no Docker CLI or socket: what needs Docker is done by the host (scripts/scale-engines.sh)

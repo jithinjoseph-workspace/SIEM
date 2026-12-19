@@ -670,6 +670,75 @@ fn c2_no_change_no_rescan() {
     assert_eq!(queued(&s), vec![json!({"action":"reboot","no-index":false})]);
 }
 
+/// One record the feed could not apply made the whole feed download and rebuild, every hour again.
+#[test]
+fn a_bad_feed_change_is_skipped() {
+    let e = Env::new();
+    let s = e.start();
+    load_feed(&s);
+    let bad = |n: i64| json!({"resource":"CVE-2024-0001","type":"update","offset":n,"operations":[{"op":"remove","path":"/containers/cna/nothere"}]});
+    let mut good = cve("CVE-2024-0099", "wget", json!([{"status":"affected","version":"0","lessThan":"9"}]), json!({}));
+    good["offset"] = 8.into();
+    let apply = |items: Vec<Value>| {
+        std::fs::write(e.home.path().join("page.json"), json!({"data":items}).to_string()).unwrap();
+        let c = s.core.lock().unwrap();
+        c.feed.apply_message(&json!({"type":"offsets","paths":["page.json"],"offset":9}), &std::sync::atomic::AtomicBool::new(false), &Log::new(e.log.clone()))
+    };
+    assert_eq!(apply(vec![bad(7), good]).unwrap(), (8, String::new(), true));
+    assert!(e.has(Level::Warning, "Feed change of CVE-2024-0001 skipped: JSON key 'nothere' not found."));
+    assert!(!s.core.lock().unwrap().feed.candidate_lists("nvd", "wget").unwrap().is_empty(), "the next change is applied");
+    assert!(apply((9..110).map(bad).collect()).is_err(), "a feed that fits nothing is rebuilt");
+}
+
+/// An update cut short was sent again from its start: its changes did not fit a second time, and the
+/// whole feed was rebuilt.
+#[test]
+fn an_update_sent_again_goes_on_where_it_stopped() {
+    let e = Env::new();
+    let s = e.start();
+    load_feed(&s);
+    let c = s.core.lock().unwrap();
+    let mut new = cve("CVE-2024-0099", "wget", json!([{"status":"affected","version":"0","lessThan":"9"}]), json!({}));
+    new["offset"] = 8.into();
+    let remove = json!({"resource":"CVE-2024-0099","type":"update","offset":9,"operations":[{"op":"remove","path":"/containers/cna/affected"}]});
+    let mut later = cve("CVE-2024-0100", "curl", json!([{"status":"affected","version":"0","lessThan":"9"}]), json!({}));
+    later["offset"] = 10.into();
+    let apply = |items: Value| {
+        std::fs::write(e.home.path().join("page.json"), json!({"data":items}).to_string()).unwrap();
+        c.feed.apply_message(&json!({"type":"offsets","paths":["page.json"],"offset":10}), &std::sync::atomic::AtomicBool::new(false), &Log::new(e.log.clone()))
+    };
+    assert_eq!(apply(json!([new, remove])).unwrap().0, 9);
+    c.feed.take_changes();
+    assert_eq!(apply(json!([new, remove, later])).unwrap().0, 10);
+    assert_eq!(c.feed.take_changes(), 1, "only the change not applied before");
+    assert!(!e.has(Level::Warning, "Feed change of CVE-2024-0099 skipped: JSON key 'affected' not found."));
+}
+
+/// A scan before the vulnerability data is loaded (a new server) deleted every stored result.
+#[test]
+fn nothing_is_scanned_before_the_feed_is_loaded() {
+    let e = Env::new();
+    let s = e.start();
+    let _ = queued(&s);
+    e.db.set("global get-all-agents context ", Ok(vec![json!({"id":1,"name":"h1","ip":"1"})]));
+    let reboot = || s.push_event(&Event::json(json!({"action":"reboot"})));
+    let mark = e.home.path().join("queue/vd/feed-ready");
+    reboot();
+    assert!(s.work_step(std::time::Duration::ZERO));
+    assert!(s.core.lock().unwrap().job.is_empty() && s.queued() == 0);
+    s.push_event(&Event::json(json!({"action":"deleteAgent","agent_info":{"agent_id":"001"}})));
+    assert!(s.work_step(std::time::Duration::ZERO));
+    assert!(e.has(Level::Debug2, "Processing 'CleanupSingleAgentData' event for agent '001'"), "a removed agent's results go");
+    assert!(!mark.exists());
+
+    load_feed(&s);
+    s.core.lock().unwrap().feed.mark_ready();
+    assert!(mark.exists());
+    reboot();
+    assert!(s.work_step(std::time::Duration::ZERO));
+    assert_eq!(s.core.lock().unwrap().job.len(), 1);
+}
+
 #[test]
 fn c2_background_job_yields_and_restarts() {
     let e = Env::new();

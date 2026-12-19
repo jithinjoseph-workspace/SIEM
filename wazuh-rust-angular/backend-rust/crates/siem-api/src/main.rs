@@ -4566,6 +4566,7 @@ async fn get_server_info_handler() -> impl IntoResponse {
         "manager_url": format!("http://{}:{}", lan_ip, port),
         "https_url": agent_tls::https_url(&lan_ip),
         "grpc_url": agent_tls::url(&lan_ip),
+        "public_certificate": agent_tls::public_port().is_some(),
         "ca_pem": agent_tls::ca_pem(),
         "agent_files": agent_files,
         // the published ProVigil agent's version: agents on it are current
@@ -5125,7 +5126,9 @@ async fn get_software_lists(State(state): State<AppState>, Extension(ctx): Exten
 /// `GET /api/v1/vulnerabilities/scan-status`: each in-scope agent's re-scan state.
 async fn get_scan_status(State(state): State<AppState>, Extension(ctx): Extension<AuthCtx>) -> axum::response::Response {
     let agents: Vec<String> = state.agent_tenants.read().unwrap().keys().filter(|a| agent_in_scope(&state, &ctx, a)).cloned().collect();
-    Json(serde_json::json!({ "agents": vulnerability::scan_status(agents.into_iter()) })).into_response()
+    // written by the scanner; missing for the first hour of a new server, while it loads the data
+    let database_ready = provigil_manager::home().join("queue/vd/feed-ready").exists();
+    Json(serde_json::json!({ "agents": vulnerability::scan_status(agents.into_iter()), "database_ready": database_ready })).into_response()
 }
 
 async fn get_agent_os_handler(
@@ -5734,8 +5737,8 @@ async fn get_fim_summary_handler(
             .await as usize;
     }
 
-    // only the FIM alerts come from ClickHouse (they carry data.syscheck)
-    for a in history::alerts_containing(&state, &ctx, history::DEFAULT_HOURS, "\"syscheck\"")
+    // the newest changes; a week has tens of thousands, so ClickHouse counts them (below)
+    for a in history::alerts_containing(&state, &ctx, history::DEFAULT_HOURS, "\"syscheck\"", MAX_ROWS)
         .await
         .iter()
         .rev()
@@ -5791,6 +5794,10 @@ async fn get_fim_summary_handler(
             user: text("/audit/user/name"),
             process: text("/audit/process/name"),
         });
+    }
+    if let Some(counts) = history::fim_counts(&state, &ctx, history::DEFAULT_HOURS).await {
+        let of = |kind: &str| counts.iter().find(|(k, _)| k == kind).map_or(0, |(_, n)| *n);
+        (added, modified, deleted) = (of("added"), of("modified"), of("deleted"));
     }
 
     Json(serde_json::json!({

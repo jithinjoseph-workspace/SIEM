@@ -448,6 +448,13 @@ fn own_urls(hosts: &[String], port: u16) -> Vec<String> {
     h.into_iter().map(|h| format!("https://{h}:{port}")).collect()
 }
 
+/// The reverse proxy's addresses: names only, its public certificate has no IP address (an isolated PC,
+/// which cannot look names up, remembers the address: provigil-proto dial.rs).
+fn proxy_urls(hosts: &[String], port: u16) -> Vec<String> {
+    let names: Vec<String> = hosts.iter().filter(|h| !h.is_empty() && h.parse::<std::net::IpAddr>().is_err()).cloned().collect();
+    own_urls(&names, port)
+}
+
 /// An agent's group settings: its groups' agent.conf, and its tenant's endpoint policy rules.
 fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> Value {
     let mut v = agent_config::for_agent(&gw.s.home, tenant, name, groups);
@@ -464,7 +471,10 @@ fn settings(gw: &Gw, tenant: &str, name: &str, groups: &str, os_type: &str) -> V
     // follow the server when its address changes (the agent keeps the last answer on disk)
     // (provigil-agent only: siem-agent-linux would use a `manager_urls` list instead of its own
     // address, dropping a name the gateway does not know, such as an alias or a load balancer)
-    v["config"]["manager_fallbacks"] = json!(own_urls(&fallback_hosts(&gw.s.public_hosts, reachable_hosts), gw.s.tls_port));
+    v["config"]["manager_fallbacks"] = json!(match gw.s.public_port {
+        Some(p) => proxy_urls(&gw.s.public_hosts, p),
+        None => own_urls(&fallback_hosts(&gw.s.public_hosts, reachable_hosts), gw.s.tls_port),
+    });
     v["version"] = Value::String(agent_config::version_of(&v["config"]));
     // after the version: a new list is not a change of the group's settings
     if os_type.eq_ignore_ascii_case("linux") {
@@ -558,7 +568,7 @@ mod ruleset_text_tests {
 
 #[cfg(test)]
 mod licence_tests {
-    use super::{fallback_hosts, licensed_event, own_urls};
+    use super::{fallback_hosts, licensed_event, own_urls, proxy_urls};
     use serde_json::json;
 
     #[test]
@@ -566,6 +576,11 @@ mod licence_tests {
         let all = |_: &[String]| vec!["10.0.0.5".to_string(), "ip-10-0-0-5".to_string()];
         assert_eq!(fallback_hosts(&["pv.example.com".into(), " ".into()], all), ["pv.example.com"]);
         assert_eq!(fallback_hosts(&[], all), ["10.0.0.5", "ip-10-0-0-5"]);
+    }
+
+    #[test]
+    fn proxy_urls_are_names_only() {
+        assert_eq!(proxy_urls(&["203.0.113.9".into(), "soc.example.com".into(), "".into()], 443), ["https://soc.example.com:443"]);
     }
 
     #[test]

@@ -32,6 +32,9 @@ use crate::core::Gw;
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
 const HEADER_LIMIT: u32 = 16 * 1024;
 const CALLS_PER_CONNECTION: u32 = 8;
+/// One connection of the reverse proxy carries many agents. Not under 100: Go's client (Caddy) starts
+/// that many calls before it reads our limit, and those over it fail.
+const CALLS_PER_PROXY_CONNECTION: u32 = 250;
 const KEEPALIVE: Duration = Duration::from_secs(60);
 /// A certificate is renewed this long before it ends.
 const RENEW_BEFORE_SECS: i64 = 30 * 86_400;
@@ -222,7 +225,8 @@ pub async fn serve(l: TcpListener, app: Router, tls: Option<tokio_rustls::TlsAcc
             *seen = (second, 0);
         }
         seen.1 += 1;
-        if seen.1 > gw.s.handshakes_per_addr {
+        // behind the reverse proxy every agent has the proxy's address
+        if gw.s.public_port.is_none() && seen.1 > gw.s.handshakes_per_addr {
             gw.stats.c.handshakes_limited.fetch_add(1, Relaxed);
             continue;
         }
@@ -230,6 +234,7 @@ pub async fn serve(l: TcpListener, app: Router, tls: Option<tokio_rustls::TlsAcc
         OPEN.by_listener[slot].fetch_add(1, Relaxed);
         gw.stats.c.connections_opened.fetch_add(1, Relaxed);
         let (app, tls, gw, stop) = (app.clone(), tls.clone(), gw.clone(), stop.clone());
+        let calls = if gw.s.public_port.is_some() { CALLS_PER_PROXY_CONNECTION } else { CALLS_PER_CONNECTION };
         tokio::spawn(async move {
             let _held = Held(slot);
             let _ = sock.set_nodelay(true);
@@ -237,11 +242,11 @@ pub async fn serve(l: TcpListener, app: Router, tls: Option<tokio_rustls::TlsAcc
             let conn = Conn { id: CONNECTION.fetch_add(1, Relaxed), peer, close: Arc::new(Notify::new()) };
             let io = Counted { io: sock, gw: gw.clone() };
             match tls {
-                None => connection(io, app, conn, stop).await,
+                None => connection(io, app, conn, calls, stop).await,
                 Some(acceptor) => match tokio::time::timeout(HANDSHAKE_LIMIT, acceptor.accept(io)).await {
                     Ok(Ok(s)) => {
                         gw.stats.c.tls_ok.fetch_add(1, Relaxed);
-                        connection(s, app, conn, stop).await;
+                        connection(s, app, conn, calls, stop).await;
                     }
                     Ok(Err(e)) => {
                         gw.stats.c.tls_failed.fetch_add(1, Relaxed);
@@ -258,7 +263,7 @@ pub async fn serve(l: TcpListener, app: Router, tls: Option<tokio_rustls::TlsAcc
 }
 
 /// One connection until it ends, told to end (`stop`, or a key's newest connection took over).
-async fn connection<I>(io: I, app: Router, conn: Conn, mut stop: watch::Receiver<bool>) where I: AsyncRead + AsyncWrite + Unpin + Send + 'static {
+async fn connection<I>(io: I, app: Router, conn: Conn, calls: u32, mut stop: watch::Receiver<bool>) where I: AsyncRead + AsyncWrite + Unpin + Send + 'static {
     let close = conn.close.clone();
     let svc = hyper::service::service_fn(move |mut req: hyper::Request<hyper::body::Incoming>| {
         req.extensions_mut().insert(conn.clone());
@@ -266,7 +271,7 @@ async fn connection<I>(io: I, app: Router, conn: Conn, mut stop: watch::Receiver
     });
     let mut b = auto::Builder::new(TokioExecutor::new());
     b.http1().timer(TokioTimer::new()).header_read_timeout(HANDSHAKE_LIMIT).max_buf_size(HEADER_LIMIT as usize);
-    b.http2().timer(TokioTimer::new()).max_concurrent_streams(CALLS_PER_CONNECTION).max_header_list_size(HEADER_LIMIT).keep_alive_interval(KEEPALIVE).keep_alive_timeout(Duration::from_secs(20));
+    b.http2().timer(TokioTimer::new()).max_concurrent_streams(calls).max_header_list_size(HEADER_LIMIT).keep_alive_interval(KEEPALIVE).keep_alive_timeout(Duration::from_secs(20));
     let c = b.serve_connection(TokioIo::new(io), svc);
     tokio::pin!(c);
     let mut told = false;

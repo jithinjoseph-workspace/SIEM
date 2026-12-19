@@ -22,7 +22,12 @@ use crate::AppState;
 /// (what it started then).
 const BEFORE_MS: u64 = 24 * 3600 * 1000;
 const AFTER_MS: u64 = 3600 * 1000;
-/// How much further back the alert's own process start is looked for (one process only).
+/// Around the start time in a process's GUID: how far its start event may be (the endpoint's clock, a late event).
+const EARLIER_MS: u64 = 10 * 60 * 1000;
+const LATER_MS: u64 = 3600 * 1000;
+/// `multiSearchAny` takes no more.
+const MAX_NEEDLES: usize = 255;
+/// How far back a kill looks for what the process started, before the window above.
 const OLDER_START_MS: u64 = 6 * 24 * 3600 * 1000;
 /// Bounds of one tree, so a busy host cannot make it slow or big. The newest links are kept: they
 /// hold the alert's process (a developer's PC starts 90,000 processes a day).
@@ -33,18 +38,26 @@ const MAX_ACTIVITY: u64 = 5_000;
 const SAMPLES_PER_NODE: usize = 25;
 const MAX_ALERTS: u64 = 100;
 
-/// The agent's Sysmon events in the window, with their event data (`d`). The text search is
-/// only a cheap first filter: other events can contain the channel's name (a logged script).
+/// The agent's Sysmon events in the window, with their event data (`d`). Add a text search for what
+/// is looked for (a GUID, `parentProcessGuid`): it saves reading the JSON of a day's events. Not for
+/// the channel's name: nearly every event has it, and the search alone took 8 s on 450,000 events.
 // shortcut: siem_events is ordered by (timestamp, agent_id), so this reads the tenant's whole
 // 25 h window; when trees get slow on big tenants, keep Sysmon events in their own table
 // ordered by (agent_id, timestamp).
 const SYSMON: &str = "SELECT timestamp, JSONExtractString(raw_metadata, 'data_json') AS d FROM siem_events \
      WHERE timestamp >= ? AND timestamp <= ? AND agent_id = ? AND location = 'EventChannel' \
-     AND position(raw_metadata, 'Microsoft-Windows-Sysmon/Operational') > 0 \
      AND JSONExtractString(JSONExtractString(raw_metadata, 'data_json'), 'win', 'system', 'channel') = 'Microsoft-Windows-Sysmon/Operational'";
 
 fn ed(k: &str) -> String {
     format!("JSONExtractString(d, 'win', 'eventdata', '{k}')")
+}
+
+/// Process starts only, after [`SYSMON`].
+const A_START: &str = "AND position(raw_metadata, 'parentProcessGuid') > 0";
+
+/// Events naming one of the GUIDs bound next, after [`SYSMON`].
+fn naming(guids: &[String]) -> &'static str {
+    if guids.len() <= MAX_NEEDLES { "AND multiSearchAny(raw_metadata, ?)" } else { "AND notEmpty(?)" }
 }
 
 const EVENT_ID: &str = "trim(BOTH '\"' FROM JSONExtractRaw(d, 'win', 'system', 'eventID'))";
@@ -276,8 +289,8 @@ fn kill_args(guid: &str, starts: &[Started]) -> Vec<String> {
 pub async fn started_by(state: &AppState, ctx: &AuthCtx, agent_id: &str, guid: &str) -> Result<Vec<String>, clickhouse::error::Error> {
     let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
     // from its start (the endpoint's clock may be off by some minutes), as far back as the tree looks
-    let from = guid_start(guid).map_or(now.saturating_sub(BEFORE_MS), |s| (s * 1000).saturating_sub(10 * 60 * 1000)).max(now.saturating_sub(BEFORE_MS + OLDER_START_MS));
-    let sql = format!("SELECT {} AS guid, {} AS parent_guid, {} AS pid, {} AS image FROM ({SYSMON}) WHERE {EVENT_ID} = '1' ORDER BY timestamp DESC LIMIT ?", ed("processGuid"), ed("parentProcessGuid"), ed("processId"), ed("image"));
+    let from = guid_start(guid).map_or(now.saturating_sub(BEFORE_MS), |s| (s * 1000).saturating_sub(EARLIER_MS)).max(now.saturating_sub(BEFORE_MS + OLDER_START_MS));
+    let sql = format!("SELECT {} AS guid, {} AS parent_guid, {} AS pid, {} AS image FROM ({SYSMON} {A_START}) WHERE {EVENT_ID} = '1' ORDER BY timestamp DESC LIMIT ?", ed("processGuid"), ed("parentProcessGuid"), ed("processId"), ed("image"));
     let starts = state.db.tenant_client(&ctx.scope()).query(&sql).bind(from).bind(now).bind(agent_id).bind(MAX_LINKS).fetch_all::<Started>().await?;
     Ok(kill_args(guid, &starts))
 }
@@ -307,27 +320,44 @@ pub async fn get(State(state): State<AppState>, Extension(ctx): Extension<AuthCt
         tracing::warn!("process tree of agent {agent_id}: {e}");
         err(StatusCode::SERVICE_UNAVAILABLE, "The agent's events cannot be read right now")
     };
-    // first only who started whom, then the whole start and end of this tree's processes
-    let links_sql = format!("SELECT timestamp AS ts, {} AS guid, {} AS parent_guid FROM ({SYSMON}) WHERE {EVENT_ID} = '1' ORDER BY ts DESC LIMIT ?", ed("processGuid"), ed("parentProcessGuid"));
-    let links = match client.query(&links_sql).bind(from).bind(to).bind(&agent_id).bind(MAX_LINKS).fetch_all::<Link>().await {
+    // the process and the ones that started it, each read at the time its GUID tells
+    let one = format!("SELECT {} FROM ({SYSMON} AND position(raw_metadata, ?) > 0) WHERE event_id = '1' AND guid = ? LIMIT 1", start_columns());
+    let mut chain: Vec<Start> = Vec::new();
+    let mut next = guid.clone();
+    while let Some(s) = guid_start(&next).filter(|_| chain.len() <= MAX_ANCESTORS && !chain.iter().any(|c| c.guid == next)) {
+        let (a, b) = ((s * 1000).saturating_sub(EARLIER_MS), s * 1000 + LATER_MS);
+        match client.query(&one).bind(a).bind(b).bind(&agent_id).bind(&next).bind(&next).fetch_optional::<Start>().await {
+            Ok(Some(p)) => {
+                next = p.parent_guid.clone();
+                chain.push(p);
+            }
+            Ok(None) => break,
+            Err(e) => return unreadable(e),
+        }
+    }
+    // then who started whom since, and the whole start and end of this tree's processes
+    let since = guid_start(&guid).map_or(from, |s| (s * 1000).saturating_sub(EARLIER_MS).clamp(from, to));
+    let links_sql = format!("SELECT timestamp AS ts, {} AS guid, {} AS parent_guid FROM ({SYSMON} {A_START}) WHERE {EVENT_ID} = '1' ORDER BY ts DESC LIMIT ?", ed("processGuid"), ed("parentProcessGuid"));
+    let links = match client.query(&links_sql).bind(since).bind(to).bind(&agent_id).bind(MAX_LINKS).fetch_all::<Link>().await {
         Ok(r) => r,
         Err(e) => return unreadable(e),
     };
-    let starts_sql = format!("SELECT {} FROM ({SYSMON}) WHERE event_id IN ('1', '5') AND has(?, guid) ORDER BY ts", start_columns());
-    let rows = match client.query(&starts_sql).bind(from).bind(to).bind(&agent_id).bind(family(&guid, &links)).fetch_all::<Start>().await {
+    let mut tree = family(&guid, &links);
+    for c in chain.iter().flat_map(|c| [&c.guid, &c.parent_guid]).filter(|g| !g.is_empty()) {
+        if !tree.contains(c) {
+            tree.push(c.clone());
+        }
+    }
+    let starts_sql = format!("SELECT {} FROM ({SYSMON} {}) WHERE event_id IN ('1', '5') AND has(?, guid) ORDER BY ts", start_columns(), naming(&tree));
+    let rows = match client.query(&starts_sql).bind(from).bind(to).bind(&agent_id).bind(&tree).bind(&tree).fetch_all::<Start>().await {
         Ok(r) => r,
         Err(e) => return unreadable(e),
     };
     let (mut starts, ends): (Vec<Start>, Vec<Start>) = rows.into_iter().partition(|r| r.event_id == "1");
     let ends: HashMap<String, u64> = ends.into_iter().map(|e| (e.guid, e.ts)).collect();
-    // a long-running process (a service since boot, an open browser): its own start further back
-    if !starts.iter().any(|s| s.guid == guid) {
-        let one = format!("SELECT {} FROM ({SYSMON} AND position(raw_metadata, ?) > 0) WHERE event_id = '1' AND guid = ? LIMIT 1", start_columns());
-        match client.query(&one).bind(from.saturating_sub(OLDER_START_MS)).bind(from).bind(&agent_id).bind(&guid).bind(&guid).fetch_all::<Start>().await {
-            Ok(mut r) => starts.append(&mut r),
-            Err(e) => tracing::warn!("process tree of agent {agent_id}: older start not read: {e}"),
-        }
-    }
+    // the ones that run since before the window (a service since boot, an open browser)
+    chain.retain(|c| !starts.iter().any(|s| s.guid == c.guid));
+    starts.append(&mut chain);
     let mut nodes = assemble(&guid, &starts, &ends);
     // still unknown: its name and PID from any of its own events in the window
     if let Some(f) = nodes.iter_mut().find(|n| n["role"] == "focal" && n["known"] == false) {
@@ -345,12 +375,13 @@ pub async fn get(State(state): State<AppState>, Extension(ctx): Extension<AuthCt
                  event_id IN ('12', '13', '14'), concat({to}, if({det} != '', concat(' = ', {det}), '')), \
                  event_id = '22', concat({qn}, if({qr} != '', concat(' -> ', {qr}), '')), \
                  event_id = '7', {il}, event_id IN ('8', '10'), {ti}, event_id IN ('17', '18'), {pn}, '') AS detail \
-         FROM ({SYSMON}) WHERE event_id NOT IN ('1', '5') AND has(?, guid) ORDER BY ts LIMIT ?",
+         FROM ({SYSMON} {}) WHERE event_id NOT IN ('1', '5') AND has(?, guid) ORDER BY ts LIMIT ?",
+        naming(&guids),
         p = ed("processGuid"), sp = ed("sourceProcessGuid"), dip = ed("destinationIp"), dport = ed("destinationPort"), dhost = ed("destinationHostname"),
         tf = ed("targetFilename"), to = ed("targetObject"), det = ed("details"), qn = ed("queryName"), qr = ed("queryResults"),
         il = ed("imageLoaded"), ti = ed("targetImage"), pn = ed("pipeName"),
     );
-    let activity = client.query(&activity_sql).bind(from).bind(to).bind(&agent_id).bind(&guids).bind(MAX_ACTIVITY).fetch_all::<Activity>().await.unwrap_or_else(|e| {
+    let activity = client.query(&activity_sql).bind(from).bind(to).bind(&agent_id).bind(&guids).bind(&guids).bind(MAX_ACTIVITY).fetch_all::<Activity>().await.unwrap_or_else(|e| {
         tracing::warn!("process activity of agent {agent_id}: {e}");
         Vec::new()
     });
@@ -358,11 +389,11 @@ pub async fn get(State(state): State<AppState>, Extension(ctx): Extension<AuthCt
     // the alerts raised on any process of the tree, the highest first
     let of = |k: &str| format!("JSONExtractString(alert_json, 'data', 'win', 'eventdata', '{k}')");
     let alerts_sql = format!(
-        "SELECT ?fields FROM siem_alerts WHERE timestamp >= ? AND timestamp <= ? AND agent_id = ? AND location = 'EventChannel' \
+        "SELECT ?fields FROM siem_alerts WHERE timestamp >= ? AND timestamp <= ? AND agent_id = ? AND location = 'EventChannel' {} \
          AND (has(?, {}) OR has(?, {})) ORDER BY rule_level DESC, timestamp DESC LIMIT ?",
-        of("processGuid"), of("sourceProcessGuid"),
+        if guids.len() <= MAX_NEEDLES { "AND multiSearchAny(alert_json, ?)" } else { "AND notEmpty(?)" }, of("processGuid"), of("sourceProcessGuid"),
     );
-    let rows = client.query(&alerts_sql).bind(from).bind(to).bind(&agent_id).bind(&guids).bind(&guids).bind(MAX_ALERTS).fetch_all::<crate::db::ClickHouseAlertRow>().await.unwrap_or_else(|e| {
+    let rows = client.query(&alerts_sql).bind(from).bind(to).bind(&agent_id).bind(&guids).bind(&guids).bind(&guids).bind(MAX_ALERTS).fetch_all::<crate::db::ClickHouseAlertRow>().await.unwrap_or_else(|e| {
         tracing::warn!("process alerts of agent {agent_id}: {e}");
         Vec::new()
     });

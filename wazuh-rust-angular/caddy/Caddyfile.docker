@@ -1,6 +1,14 @@
 # Everything in Docker (docker-compose.yml): the console, the APIs and the agents on one address.
 {
     admin off
+    # the live connection's address carries the sign-in token: not into the log
+    log default {
+        format filter {
+            request>uri query {
+                replace token -
+            }
+        }
+    }
     # a browser that opens https://<address> sends no name: it gets the address's certificate
     default_sni {$SIEM_LAN_IP:127.0.0.1}
     order rate_limit before basic_auth

@@ -25,7 +25,8 @@ impl KafkaConfig {
     pub fn build_producer(&self) -> FutureProducer {
         ClientConfig::new()
             .set("bootstrap.servers", &self.brokers)
-            .set("message.timeout.ms", "5000")
+            // a busy broker can take longer than a few seconds, and what times out here is lost
+            .set("message.timeout.ms", "60000")
             .set("queue.buffering.max.messages", "100000")
             .set("batch.num.messages", "1000")
             .set("linger.ms", "5")

@@ -16,14 +16,25 @@ fn tls_port() -> u16 {
     std::env::var("SIEM_TLS_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8443)
 }
 
+/// The one port for agents behind a reverse proxy with a public certificate (`AGENT_PUBLIC_PORT`,
+/// 443; the gateway reads it too). Only with a DNS name: an IP address gets no public certificate.
+pub fn public_port() -> Option<u16> {
+    let var = |k| std::env::var(k).unwrap_or_default();
+    public_port_of(&var("AGENT_PUBLIC_PORT"), &var("SITE_DOMAIN"))
+}
+
+fn public_port_of(port: &str, domain: &str) -> Option<u16> {
+    port.trim().parse().ok().filter(|p| *p > 0 && !domain.trim().is_empty())
+}
+
 /// The gRPC address agents use (`/api/server-info`).
 pub fn url(host: &str) -> String {
-    format!("grpcs://{host}:{}", port())
+    format!("grpcs://{host}:{}", public_port().unwrap_or_else(port))
 }
 
 /// The HTTPS address agents use (`/api/server-info`).
 pub fn https_url(host: &str) -> String {
-    format!("https://{host}:{}", tls_port())
+    format!("https://{host}:{}", public_port().unwrap_or_else(tls_port))
 }
 
 static CA_PEM: OnceLock<String> = OnceLock::new();
@@ -133,6 +144,14 @@ mod tests {
         // a damaged key is an error, never a new CA
         std::fs::write(&file, "damaged").unwrap();
         assert!(load_ca(dir.path()).is_err());
+    }
+
+    #[test]
+    fn one_public_port_needs_a_name() {
+        assert_eq!(public_port_of("443", "soc.example.com"), Some(443));
+        assert_eq!(public_port_of("443", ""), None);
+        assert_eq!(public_port_of("", "soc.example.com"), None);
+        assert_eq!(public_port_of("x", "soc.example.com"), None);
     }
 
     #[tokio::test]

@@ -758,16 +758,18 @@ async fn history_and_inventory_from_clickhouse() {
             "IP filter"
         );
         assert_eq!(
-            crate::history::alerts_containing(&st, &ca, 24, "\"syscheck\"")
+            crate::history::alerts_containing(&st, &ca, 24, "\"syscheck\"", 500)
                 .await
                 .len(),
             1
         );
         assert!(
-            crate::history::alerts_containing(&st, &ca, 24, "\"no-such-key\"")
+            crate::history::alerts_containing(&st, &ca, 24, "\"no-such-key\"", 500)
                 .await
                 .is_empty()
         );
+
+        assert_eq!(crate::history::fim_counts(&st, &ca, 24).await, Some(vec![("modified".to_string(), 1)]));
 
         // pages: compliance (PCI DSS 10.2.4 from rule 5710's tags) and MITRE (T1110)
         let body = |r: axum::response::Response| async move {

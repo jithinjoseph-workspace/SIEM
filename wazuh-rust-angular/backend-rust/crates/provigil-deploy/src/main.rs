@@ -234,7 +234,7 @@ async fn report(dir: &Path, file: Option<PathBuf>, from: String) -> Result<usize
     let deploy = kit(dir)?;
     let ca = std::fs::read(dir.join("ca.pem")).map_err(|e| format!("ca.pem: {e}"))?;
     let cert = reqwest::Certificate::from_pem(&ca).map_err(|e| format!("ca.pem: {e}"))?;
-    let http = reqwest::Client::builder().tls_built_in_root_certs(false).add_root_certificate(cert).timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    let http = reqwest::Client::builder().tls_built_in_root_certs(deploy["public_certificate"] == true).add_root_certificate(cert).timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
     let url = format!("{}/api/v1/deploy/report", deploy["manager_url"].as_str().unwrap_or_default().trim_end_matches('/'));
     let token = deploy["token"].as_str().unwrap_or_default();
     let rows: Vec<Value> = match file {

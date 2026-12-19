@@ -1,7 +1,7 @@
 //! High-Performance gRPC Streaming Transport (provigil.agent.v1.AgentService)
 //!
-//! Provides bidirectional HTTP/2 event streaming on port 8089 with automatic
-//! fallback to HTTPS REST (port 8443) on network failure or corporate proxy blockage.
+//! Provides bidirectional HTTP/2 event streaming on the manager's HTTPS port with automatic
+//! fallback to HTTPS REST on network failure or corporate proxy blockage.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -11,7 +11,6 @@ use provigil_proto::{
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
-use tonic::transport::{Channel, Endpoint};
 use tracing::{debug, info, warn};
 
 pub const DEFAULT_GRPC_PORT: u16 = 8089;
@@ -19,41 +18,26 @@ pub const MAX_MESSAGE_SIZE: usize = 16 * 1024 * 1024; // 16 MB
 pub const GRPC_MAX_CONSECUTIVE_FAILS: u32 = 3;
 pub const HTTPS_FALLBACK_DURATION: Duration = Duration::from_secs(600); // 10 minutes
 
-/// Converts an HTTP/HTTPS manager URL to a gRPC endpoint URL.
-/// E.g. "https://192.168.1.100:8443" -> "http://192.168.1.100:8089"
-/// E.g. "grpc://192.168.1.100:8089"  -> "http://192.168.1.100:8089"
+/// The manager's gRPC address. The gateway takes gRPC on its HTTPS port too, and behind a reverse
+/// proxy there is only that one: `https://` keeps its host and port, over TLS.
+/// E.g. "https://192.168.1.100:8443" -> "grpcs://192.168.1.100:8443"
+/// E.g. "https://soc.example.com"    -> "grpcs://soc.example.com" (443)
+/// E.g. "http://192.168.1.100:8088"  -> "grpc://192.168.1.100:8089"
 pub fn manager_url_to_grpc_endpoint(manager_url: &str) -> Result<String, String> {
-    let trimmed = manager_url.trim().trim_end_matches('/');
-    if trimmed.is_empty() {
+    let url = manager_url.trim().trim_end_matches('/');
+    if url.is_empty() {
         return Err("manager URL is empty".to_string());
     }
-
-    if let Some(rest) = trimmed.strip_prefix("grpc://") {
-        return Ok(format!("http://{rest}"));
+    if url.starts_with("grpc://") || url.starts_with("grpcs://") {
+        return Ok(url.to_string());
     }
-    if let Some(rest) = trimmed.strip_prefix("grpcs://") {
-        return Ok(format!("https://{rest}"));
+    let authority = |rest: &str| rest.split('/').next().unwrap_or_default().to_string();
+    if let Some(rest) = url.strip_prefix("https://") {
+        return Ok(format!("grpcs://{}", authority(rest)));
     }
-
-    // Parse host from http:// or https://
-    let host_part = if let Some(rest) = trimmed.strip_prefix("https://") {
-        rest
-    } else if let Some(rest) = trimmed.strip_prefix("http://") {
-        rest
-    } else {
-        trimmed
-    };
-
-    // Strip existing port or path
-    let host = match host_part.split_once(':') {
-        Some((h, _)) => h,
-        None => match host_part.split_once('/') {
-            Some((h, _)) => h,
-            None => host_part,
-        },
-    };
-
-    Ok(format!("http://{}:{}", host, DEFAULT_GRPC_PORT))
+    let rest = authority(url.strip_prefix("http://").unwrap_or(url));
+    let host = rest.split(':').next().unwrap_or_default();
+    Ok(format!("grpc://{host}:{DEFAULT_GRPC_PORT}"))
 }
 
 /// Compute a deterministic UUID batch ID from an array of JSON event strings
@@ -139,15 +123,7 @@ impl GrpcTransport {
         }
 
         debug!("GrpcTransport: Establishing channel to {}", self.endpoint_url);
-        let endpoint = Endpoint::from_shared(self.endpoint_url.clone())
-            .map_err(|e| format!("Invalid gRPC endpoint URI {}: {}", self.endpoint_url, e))?
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(15))
-            .http2_keep_alive_interval(Duration::from_secs(30))
-            .keep_alive_timeout(Duration::from_secs(10))
-            .keep_alive_while_idle(true);
-
-        let channel: Channel = endpoint.connect_lazy();
+        let channel = provigil_proto::dial::channel(&self.endpoint_url, false, &crate::enroll::manager_ca())?;
         let client = AgentServiceClient::new(channel)
             .max_decoding_message_size(MAX_MESSAGE_SIZE)
             .max_encoding_message_size(MAX_MESSAGE_SIZE);
@@ -371,23 +347,25 @@ mod tests {
     fn test_manager_url_conversion() {
         assert_eq!(
             manager_url_to_grpc_endpoint("https://192.168.1.100:8443").unwrap(),
-            "http://192.168.1.100:8089"
+            "grpcs://192.168.1.100:8443"
         );
+        assert_eq!(manager_url_to_grpc_endpoint("https://soc.example.com").unwrap(), "grpcs://soc.example.com");
+        assert_eq!(manager_url_to_grpc_endpoint("https://soc.example.com:443/").unwrap(), "grpcs://soc.example.com:443");
         assert_eq!(
             manager_url_to_grpc_endpoint("http://siem.corp.internal:8088/").unwrap(),
-            "http://siem.corp.internal:8089"
+            "grpc://siem.corp.internal:8089"
         );
         assert_eq!(
             manager_url_to_grpc_endpoint("grpc://10.0.0.5:9000").unwrap(),
-            "http://10.0.0.5:9000"
+            "grpc://10.0.0.5:9000"
         );
         assert_eq!(
             manager_url_to_grpc_endpoint("grpcs://secure.siem.io:8089").unwrap(),
-            "https://secure.siem.io:8089"
+            "grpcs://secure.siem.io:8089"
         );
         assert_eq!(
             manager_url_to_grpc_endpoint("192.168.220.35").unwrap(),
-            "http://192.168.220.35:8089"
+            "grpc://192.168.220.35:8089"
         );
     }
 

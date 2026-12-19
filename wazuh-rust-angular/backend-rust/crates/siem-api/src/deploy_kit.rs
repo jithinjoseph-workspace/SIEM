@@ -98,6 +98,7 @@ fn deploy_json(label: &str, host: &str, token: &str, groups: &str, options: &Val
         "label": label,
         "manager_url": agent_tls::https_url(host),
         "grpc_url": agent_tls::url(host),
+        "public_certificate": agent_tls::public_port().is_some(),
         "token": token,
         "groups": groups,
         "options": { "sysmon": options["sysmon"].as_bool().unwrap_or(false), "audit_policy": options["audit_policy"].as_bool().unwrap_or(false), "ps_logging": options["ps_logging"].as_bool().unwrap_or(false) },

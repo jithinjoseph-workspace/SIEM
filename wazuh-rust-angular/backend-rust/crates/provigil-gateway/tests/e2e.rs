@@ -1,5 +1,6 @@
 //! The real gateway process, real agent links, a real ClickHouse; the engine, provigil-db and
-//! siem-api are stand-ins (`tests/stub`). Needs a private ClickHouse, never the live one:
+//! siem-api are stand-ins (`tests/stub`). Needs a private ClickHouse, never the live one,
+//! with CLICKHOUSE_PASSWORD=test and clickhouse/ndr-compat-profile.xml in its users.d:
 //!   GATEWAY_TEST_CLICKHOUSE=http://127.0.0.1:PORT cargo test -p provigil-gateway --test e2e -- --ignored --nocapture
 
 mod stub;
@@ -66,9 +67,12 @@ impl World {
             .env("GATEWAY_AGENT_DIST", &self.dist)
             .env("GATEWAY_CA_DIR", &self.ca_dir)
             .env("CLICKHOUSE_URL", &self.ch)
+            // without one the gateway takes its default
+            .env("CLICKHOUSE_PASSWORD", stub::TEST_PASSWORD)
             .env("AGENT_KEYS_SECRET", SECRET)
             .env("RUST_LOG", "warn")
-            .stdout(Stdio::null());
+            // GATEWAY_TEST_LOG=1 shows why a gateway is not ready
+            .stdout(if std::env::var_os("GATEWAY_TEST_LOG").is_some() { Stdio::inherit() } else { Stdio::null() });
         for (k, v) in extra {
             c.env(k, v);
         }
@@ -585,11 +589,8 @@ async fn clickhouse_away(w: &World) {
     assert!(gw.metric("cache_poll_failures_total").await >= 1.0);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "needs a private ClickHouse: GATEWAY_TEST_CLICKHOUSE"]
-async fn gateway_end_to_end() {
+async fn world(dir: &tempfile::TempDir) -> World {
     let ch = std::env::var("GATEWAY_TEST_CLICKHOUSE").expect("GATEWAY_TEST_CLICKHOUSE");
-    let dir = tempfile::tempdir().unwrap();
     let (home, ca_dir, dist) = (dir.path().join("home"), dir.path().join("tls"), dir.path().join("dist"));
     for d in [home.join("etc/shared/default"), ca_dir.clone(), dist.join("windows")] {
         std::fs::create_dir_all(d).unwrap();
@@ -606,8 +607,66 @@ async fn gateway_end_to_end() {
     s.start_sockets(&home).await;
     let tenants: HashMap<String, String> = [(TENANT_KEY.to_string(), "acme".to_string()), ("tk_other".to_string(), "other".to_string())].into_iter().collect();
     let api = s.start_api(db.clone(), SECRET, tenants).await;
-    let w = World { home, ca_dir, dist, ch, api, db, stub: s, roots };
+    World { home, ca_dir, dist, ch, api, db, stub: s, roots }
+}
 
+/// Every call through Caddy on one port, HTTPS and gRPC. `GATEWAY_TEST_PROXY`: a folder where this
+/// test leaves the gateway's CA and waits for the proxy's (`caddy-ca.pem`); the proxy listens on 19443
+/// as `localhost` and passes agents to 28443 / 28089 with the key. With `hold` in the folder the server
+/// stays up for real agents until `stop` is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a private ClickHouse and Caddy: GATEWAY_TEST_CLICKHOUSE, GATEWAY_TEST_PROXY"]
+async fn behind_a_reverse_proxy() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = world(&dir).await;
+    let shared = PathBuf::from(std::env::var("GATEWAY_TEST_PROXY").expect("GATEWAY_TEST_PROXY"));
+    std::fs::create_dir_all(w.dist.join("linux")).unwrap();
+    for f in ["provigil-agent-linux", "install.sh"] {
+        let _ = std::fs::copy(shared.join(f), w.dist.join("linux").join(f));
+    }
+    let own = Ports { grpc: 28089, tls: 28443, stats: 29101 };
+    let gw = w.gateway(own, &[("GATEWAY_ENGINE_QUEUES", "0"), ("AGENT_PUBLIC_PORT", "443"), ("GATEWAY_PUBLIC_HOSTS", "soc.provigil.test,203.0.113.9"), ("GATEWAY_PROXY_KEY", "proxy-test")]);
+    gw.ready().await;
+    std::fs::copy(w.ca_dir.join("ca.crt.pem"), shared.join("provigil-ca.pem")).unwrap();
+    until("the proxy's CA", 120, async || shared.join("caddy-ca.pem").exists()).await;
+    w.roots = ca_certs(Some(&shared.join("caddy-ca.pem")));
+    let p = Ports { grpc: 19443, tls: 19443, stats: own.stats };
+    every_call(&w, p).await;
+    println!("every call through the proxy: ok");
+
+    // the proxy's few connections carry every agent: one agent's new connection closes nobody else's
+    let mut agents = Vec::new();
+    for i in 0..150 {
+        agents.push(w.enroll(p, &format!("shared-{i}")).await);
+    }
+    for round in 0..4 {
+        let calls = agents.iter().map(|c| {
+            let links = w.links(p, c.clone());
+            async move {
+                for l in &links {
+                    l.yara().await.unwrap_or_else(|e| panic!("round {round}, agent {} over {}: {e}", c.agent_id, l.url()));
+                    l.events(&[windows_event(&format!("{round}-{}-{}", c.agent_id, l.url()))]).await.unwrap_or_else(|e| panic!("round {round}: {e}"));
+                }
+            }
+        });
+        futures_util::future::join_all(calls).await;
+    }
+    println!("150 agents on the proxy's connections: ok");
+    let v = w.grpc(p, agents[0].clone()).config().await.unwrap();
+    assert!(v.to_string().contains(r#""manager_fallbacks":["https://soc.provigil.test:443"]"#), "{v}");
+    while shared.join("hold").exists() && !shared.join("stop").exists() {
+        let peers = w.stub.peers.lock().unwrap().iter().filter(|(n, _)| n.starts_with("linux-")).map(|(n, a)| format!("{n} from {a}")).collect::<Vec<_>>();
+        let linux = w.stub.messages.lock().unwrap().iter().filter(|(m, _)| m.contains("linux-")).map(|(m, _)| m.chars().take(160).collect::<String>()).collect::<Vec<_>>();
+        std::fs::write(shared.join("seen.txt"), format!("{peers:#?}\nreceived {}\n{linux:#?}", w.stub.received.load(Relaxed))).unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a private ClickHouse: GATEWAY_TEST_CLICKHOUSE"]
+async fn gateway_end_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = world(&dir).await;
     let p = ports();
     let mut gw = w.gateway(p, &[("GATEWAY_ENGINE_QUEUES", "0")]);
     gw.ready().await;

@@ -110,6 +110,18 @@ describe('agent install commands', () => {
     expect(canDeploy(params({ os: 'linux', managerUrl: 'https://abc.example.com:8443' }))).toBe(true);
   });
 
+  it('one public port: agents on 443 with gRPC and a public certificate', () => {
+    const server = { ...params().server!, https_url: 'https://1.2.3.4:443', grpc_url: 'grpcs://1.2.3.4:443', public_certificate: true };
+    const p = params({ server, managerUrl: agentUrl({ ...server, server_name: 'soc.example.com' }, 'http://1.2.3.4:8088') });
+    const s = windowsInstallScript(p);
+    expect(s).toContain('$m = "https://soc.example.com:443"');
+    expect(s).toContain('grpc_url = "grpcs://soc.example.com:443"');
+    expect(s).not.toContain('ServerCertificateValidationCallback = [Delegate]');
+    const l = installCommand({ ...p, os: 'linux' });
+    expect(l).toContain(`SIEM_MANAGER_URL='https://soc.example.com:443'`);
+    expect(l).toContain(`curl -fsSL 'https://soc.example.com:443/downloads/install.sh'`);
+  });
+
   it('a console opened by a Cloudflare link gives agents that link, a real name its own port', () => {
     const s = params().server!;
     expect(agentUrl(s, 'http://10.0.0.1:8088', 'https://abc.trycloudflare.com')).toBe('https://abc.trycloudflare.com');

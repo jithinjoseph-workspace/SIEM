@@ -35,6 +35,12 @@ if not defined GATEWAY_INTERNAL_TOKEN (
     for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b "GATEWAY_INTERNAL_TOKEN=" "%ENV_FILE%"`) do set "GATEWAY_INTERNAL_TOKEN=%%b"
 )
 
+rem No GATEWAY_PROXY_KEY yet: generate one (Caddy proves itself to provigil-gateway with it).
+if not defined GATEWAY_PROXY_KEY (
+    powershell -NoProfile -Command "$f='%ENV_FILE%'; $b=New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $s=-join ($b | ForEach-Object { $_.ToString('x2') }); $l=@(Get-Content $f | Where-Object { $_ -notmatch '^GATEWAY_PROXY_KEY=' }) + ('GATEWAY_PROXY_KEY=' + $s); [IO.File]::WriteAllLines($f, [string[]]$l)"
+    for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b "GATEWAY_PROXY_KEY=" "%ENV_FILE%"`) do set "GATEWAY_PROXY_KEY=%%b"
+)
+
 for %%v in (CLICKHOUSE_URL CLICKHOUSE_USER CLICKHOUSE_DB VALKEY_URL JWT_SECRET AGENT_KEYS_SECRET GATEWAY_INTERNAL_TOKEN) do if not defined %%v (
     echo [FAIL] %%v is not set in %ENV_FILE%
     exit /b 1

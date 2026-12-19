@@ -252,16 +252,21 @@ pub async fn recent_alerts(state: &AppState, ctx: &AuthCtx, hours: u32, limit: u
     v
 }
 
-/// The tenant's alerts of the last `hours` whose stored alert contains `needle`
+/// The tenant's newest `limit` alerts of the last `hours` whose stored alert contains `needle`
 /// (e.g. `"syscheck"`), oldest first: ClickHouse filters them.
-pub async fn alerts_containing(state: &AppState, ctx: &AuthCtx, hours: u32, needle: &str) -> Vec<Alert> {
-    match state.db.alerts_since_containing(&ctx.scope(), since_ms(hours), MAX_ROWS, needle).await {
+pub async fn alerts_containing(state: &AppState, ctx: &AuthCtx, hours: u32, needle: &str, limit: usize) -> Vec<Alert> {
+    match state.db.alerts_since_containing(&ctx.scope(), since_ms(hours), limit, needle).await {
         Some(mut v) => {
             v.reverse();
             v
         }
         None => crate::scoped_alerts(state, ctx),
     }
+}
+
+/// The tenant's file and registry changes of the last `hours` per kind; `None` without ClickHouse.
+pub async fn fim_counts(state: &AppState, ctx: &AuthCtx, hours: u32) -> Option<Vec<(String, u64)>> {
+    state.db.fim_counts(&ctx.scope(), since_ms(hours)).await
 }
 
 /// The tenant's newest alert of the last `hours`.

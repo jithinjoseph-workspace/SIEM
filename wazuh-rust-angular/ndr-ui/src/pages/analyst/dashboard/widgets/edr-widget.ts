@@ -50,13 +50,12 @@ export class EdrOverviewService implements OnDestroy {
       this.vulnerabilities.set(items);
       this.vulnTotal.set(res?.total ?? items.length);
     });
-    this.siem.getFimSummary().pipe(catchError(() => of({ total: 0, records: [] } as any))).subscribe((res) => {
-      const recs = res?.records || res?.items || [];
-      this.fimRecords.set(recs);
-      this.fimTotal.set(res?.total ?? recs.length);
+    this.siem.getFimSummary().pipe(catchError(() => of(null))).subscribe((res) => {
+      this.fimRecords.set(res?.recent_changes ?? []);
+      this.fimTotal.set(res ? res.added_count + res.modified_count + res.deleted_count : 0);
     });
-    this.siem.getActiveResponses().pipe(catchError(() => of({ actions: [] } as any))).subscribe((res) => {
-      this.activeResponses.set(res?.actions || res?.items || []);
+    this.siem.getActiveResponses().pipe(catchError(() => of(null))).subscribe((res) => {
+      this.activeResponses.set(res?.records ?? []);
     });
   }
 

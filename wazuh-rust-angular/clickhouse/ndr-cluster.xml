@@ -68,12 +68,18 @@
         <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
     </text_log>
     <query_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_log>
-    <trace_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></trace_log>
-    <query_thread_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_thread_log>
-    <query_views_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></query_views_log>
-    <part_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></part_log>
-    <metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></metric_log>
-    <asynchronous_metric_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></asynchronous_metric_log>
+    <!-- measurements of its own work, every second: writing and merging them took more than the client's
+         events did (2026-12-17). Off; put one back to look into a ClickHouse problem -->
+    <trace_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <query_views_log remove="1"/>
+    <part_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <query_metric_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <background_schedule_pool_log remove="1"/>
+    <aggregated_zookeeper_log remove="1"/>
+    <asynchronous_insert_log remove="1"/>
     <error_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></error_log>
-    <processors_profile_log><ttl>event_date + INTERVAL 7 DAY DELETE</ttl></processors_profile_log>
 </clickhouse>

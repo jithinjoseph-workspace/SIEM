@@ -216,7 +216,7 @@ async fn frozen_connection() {
         let ch = if keepalive {
             grpc_channel(&url, false, &[]).unwrap()
         } else {
-            Endpoint::from_shared(format!("http://127.0.0.1:{pport}")).unwrap().connect_lazy()
+            tonic::transport::Endpoint::from_shared(format!("http://127.0.0.1:{pport}")).unwrap().connect_lazy()
         };
         let link = GrpcLink { url, creds: Creds::default(), client: AgentServiceClient::new(ch) };
         link.keepalive(&json!({})).await.unwrap();

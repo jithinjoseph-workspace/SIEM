@@ -3303,8 +3303,16 @@ dependencies = [
 name = "provigil-proto"
 version = "0.1.0"
 dependencies = [
+ "hyper-util",
  "prost",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
  "tonic",
+ "tower 0.4.13",
+ "webpki-roots",
 ]
 
 [[package]]

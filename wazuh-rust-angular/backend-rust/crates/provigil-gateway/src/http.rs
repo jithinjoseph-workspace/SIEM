@@ -148,11 +148,26 @@ fn refused(grpc: bool, r: Refuse) -> Response {
     (code, Json(json!({ "status": "error", "message": msg }))).into_response()
 }
 
+/// The agent's address from the reverse proxy; `None` for a direct agent, which cannot choose one.
+fn proxied(h: &HeaderMap, key: &str) -> Option<IpAddr> {
+    let sent = head(h, "x-proxy-key")?;
+    if key.is_empty() || !provigil_agent_server::keys::ct_eq(sent.as_bytes(), key.as_bytes()) {
+        return None;
+    }
+    head(h, "x-real-ip")?.trim().parse().ok()
+}
+
 /// Everything before the handler: readiness, keys, tenant, limits, body limit, time limit.
 async fn gate(State(gw): State<Arc<Gw>>, mut req: Request, next: Next) -> Response {
     let grpc = head(req.headers(), "content-type").is_some_and(|c| c.starts_with("application/grpc"));
+    let mut peer = req.extensions().get::<Conn>().cloned();
+    // through the reverse proxy: the agent's own address, not the proxy's
+    let real = proxied(req.headers(), &gw.s.proxy_key);
+    if let (Some(c), Some(ip)) = (peer.as_mut(), real) {
+        c.peer.set_ip(ip);
+        req.extensions_mut().insert(c.clone());
+    }
     let (kind, limit, path_id) = classify(req.method(), req.uri().path());
-    let peer = req.extensions().get::<Conn>().cloned();
     let addr: IpAddr = peer.as_ref().map_or(IpAddr::from([127, 0, 0, 1]), |c| c.peer.ip());
     let now = now_ms();
     let refuse = |gw: &Gw, r: Refuse| {
@@ -225,7 +240,8 @@ async fn gate(State(gw): State<Arc<Gw>>, mut req: Request, next: Next) -> Respon
                 gw.stats.c.cloned_identities.fetch_add(1, Relaxed);
                 warn!("agent {}: the same key from {addr} and {other} within a minute", a.id);
             }
-            if let Some(c) = &peer {
+            // the proxy's connections carry many agents: one agent's newest must not close another's
+            if let (Some(c), None) = (&peer, real) {
                 rt.on_connection(c.id, &c.close);
             }
             rt.protocol.store(if grpc { 1 } else { 2 }, Relaxed);
@@ -516,6 +532,16 @@ pub fn app(gw: Arc<Gw>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_proxy_names_an_agents_address() {
+        let h = |key: &str, ip: &str| HeaderMap::from_iter([("x-proxy-key", key), ("x-real-ip", ip)].map(|(n, v)| (n.parse::<axum::http::HeaderName>().unwrap(), v.parse().unwrap())));
+        assert_eq!(proxied(&h("k", "203.0.113.9"), "k"), Some("203.0.113.9".parse().unwrap()));
+        assert_eq!(proxied(&h("x", "203.0.113.9"), "k"), None);
+        assert_eq!(proxied(&h("", "203.0.113.9"), ""), None, "no proxy is set up");
+        assert_eq!(proxied(&h("k", "no"), "k"), None);
+        assert_eq!(proxied(&HeaderMap::new(), "k"), None);
+    }
 
     #[test]
     fn calls_by_path() {

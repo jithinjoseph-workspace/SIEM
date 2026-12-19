@@ -66,7 +66,16 @@ const CA_FILE: &str = "/opt/provigil-agent/etc/ca.pem";
 
 /// A client for the manager: it also trusts the manager's private CA.
 pub fn http_builder() -> reqwest::ClientBuilder {
-    with_ca(reqwest::Client::builder().use_rustls_tls(), &std::env::var("SIEM_CA_FILE").unwrap_or_else(|_| CA_FILE.to_string()))
+    with_ca(reqwest::Client::builder().use_rustls_tls(), &ca_file()).dns_resolver(std::sync::Arc::new(provigil_proto::dial::Names))
+}
+
+fn ca_file() -> String {
+    std::env::var("SIEM_CA_FILE").unwrap_or_else(|_| CA_FILE.to_string())
+}
+
+/// The manager's private CA for gRPC; none when it has a public certificate only.
+pub fn manager_ca() -> Vec<provigil_proto::dial::Cert> {
+    provigil_proto::dial::certs(std::path::Path::new(&ca_file())).unwrap_or_default()
 }
 
 /// A missing or bad file adds nothing: an HTTPS manager with a private CA is then refused.

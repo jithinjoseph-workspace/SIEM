@@ -1433,6 +1433,20 @@ impl ClickHouseDb {
             .map(|rows| rows.iter().map(|r| r.to_alert()).collect())
     }
 
+    /// A tenant's file and registry changes since `since_ms`: how many per kind (added, modified, deleted).
+    pub async fn fim_counts(&self, tenant_id: &str, since_ms: u64) -> Option<Vec<(String, u64)>> {
+        if !self.is_connected() {
+            return None;
+        }
+        self.tenant_client(tenant_id)
+            .query("SELECT JSONExtractString(alert_json, 'data', 'syscheck', 'event') AS v, count() AS n FROM siem_alerts WHERE timestamp >= ? AND position(alert_json, '\"syscheck\"') > 0 GROUP BY v")
+            .bind(since_ms)
+            .fetch_all()
+            .await
+            .map_err(|e| warn!("Failed to count file changes in ClickHouse: {}", e))
+            .ok()
+    }
+
     /// Counts of a tenant's window, computed by ClickHouse (no rows are sent).
     pub async fn window_counts(
         &self,

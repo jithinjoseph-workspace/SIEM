@@ -22,6 +22,7 @@ services:
       - SITE_DOMAIN=${SITE_DOMAIN:-localhost}
       - SIEM_LAN_IP=${SIEM_LAN_IP:-127.0.0.1}
       - NDR_UPSTREAM=ndr-engine:3000
+      - GATEWAY_PROXY_KEY=${GATEWAY_PROXY_KEY:-}
     volumes:
       - ./caddy:/etc/caddy:ro   # Caddyfile.docker and the routes.caddy it imports
       - caddy_data:/data
@@ -138,6 +139,8 @@ services:
       - SIEM_LAN_IP=${SIEM_LAN_IP:-} # the address agents use: it goes in the TLS certificate
       - SITE_DOMAIN=${SITE_DOMAIN:-}
       - GATEWAY_PUBLIC_HOSTS=${GATEWAY_PUBLIC_HOSTS:-}
+      - AGENT_PUBLIC_PORT=${AGENT_PUBLIC_PORT:-} # cloud: 443, agents come in through Caddy
+      - GATEWAY_PROXY_KEY=${GATEWAY_PROXY_KEY:-} # Caddy proves itself with it
       - CLICKHOUSE_URL=http://clickhouse:8123
       - CLICKHOUSE_DB=ndr
       - CLICKHOUSE_USER=ndr

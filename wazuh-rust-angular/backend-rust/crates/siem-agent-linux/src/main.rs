@@ -84,6 +84,11 @@ async fn run_linux_agent() {
         std::process::exit(42);
     }
 
+    // an isolated host cannot look the manager's name up
+    let data = std::path::Path::new("/opt/provigil-agent/data");
+    let data = if data.is_dir() { data } else { std::path::Path::new("data") };
+    provigil_proto::dial::remember_in(data.join("manager-addresses.json"));
+
     let mut config = ClientAgent::load_config();
     enroll::export_tenant_key(config.tenant_key.as_deref());
 

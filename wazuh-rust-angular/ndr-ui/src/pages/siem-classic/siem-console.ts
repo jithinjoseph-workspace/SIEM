@@ -21,6 +21,8 @@ type ActiveTab = 'dashboard' | 'alerts' | 'telemetry' | 'rules';
 const ALERTS_LISTED = 100;
 /** The popup stops waiting for an alert's details after this, and shows what it has. */
 const DETAILS_WAIT_MS = 20_000;
+/** A day of a busy computer's events is searched for it. */
+const TREE_WAIT_MS = 60_000;
 
 /** Route path of each console tab (see app.routes.ts). */
 export const CONSOLE_TAB_PATHS: Record<string, string> = {
@@ -355,7 +357,7 @@ export class SiemConsole implements OnInit, OnDestroy {
     const guid = this.alertProcessGuid(alert);
     if (!guid) { this.processTreeState.set('idle'); return; }
     this.processTreeState.set('loading');
-    this.siemService.getProcessTree(alert.agent.id, guid, new Date(alert.timestamp).getTime() || Date.now()).pipe(timeout(DETAILS_WAIT_MS)).subscribe({
+    this.siemService.getProcessTree(alert.agent.id, guid, new Date(alert.timestamp).getTime() || Date.now()).pipe(timeout(TREE_WAIT_MS)).subscribe({
       next: r => {
         if (this.selectedAlert()?.id !== alert.id) return;
         // start not found anywhere: the alert's own event still names the process

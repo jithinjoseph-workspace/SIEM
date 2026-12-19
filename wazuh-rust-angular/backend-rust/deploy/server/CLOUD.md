@@ -102,7 +102,9 @@ sudo bash host-docker.sh --domain soc.example.com --one-port --engines 3
 It installs Docker and downloads the settings (to `/opt/provigil`), the images and the Linux
 collector's OVA. The first super admin password is `SUPER_ADMIN_PASS` in
 `/opt/provigil/wazuh-rust-angular/.env`; keep that file safe. To update, run the same two lines, the
-second without options.
+second without options. One to three NDR engines: `--engines`, or later the console's Platform
+admin > Engines page (a systemd unit, `provigil-engines.path`, carries out what it asks; its log:
+`journalctl -u provigil-engines`).
 
 ## 5. The console's certificate
 

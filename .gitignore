@@ -56,6 +56,8 @@ wazuh-rust-angular/backend-rust/data/manager/stats/
 
 # Compose secrets (JWT_SECRET for docker-compose.yml)
 wazuh-rust-angular/.env
+# the console's requests to the server (host-docker.sh)
+wazuh-rust-angular/requests/
 # Secrets written at runtime by siem-api / the manager
 wazuh-rust-angular/backend-rust/data/syslog/
 wazuh-rust-angular/backend-rust/data/sigma/

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The whole platform in Docker on a Linux server (wazuh-rust-angular/docker-compose.yml): NDR, Kafka,
 # SIEM, EDR, console, Caddy.
-#   sudo ./host-docker.sh [build] [--domain siem.company.com [--one-port]] [--ip 203.0.113.10] [--engines 1|3]
+#   sudo ./host-docker.sh [build] [--domain siem.company.com [--one-port]] [--ip 203.0.113.10] [--engines 1|2|3]
 #   build: make the images from this source instead of downloading them
-#   --engines 3: three NDR engines share the work, and one may stop (about 3 GB more memory)
+#   --engines 3: three NDR engines share the work, and one may stop (about 3 GB more memory); later
+#     also on the console: Platform admin > Engines
 #   --one-port: cloud: agents, collectors and sensors use 443 too, with the domain's public certificate
 # Run it again after an update; .env keeps its secrets.
 #
@@ -40,15 +41,16 @@ if [ ! -f "$HERE/wazuh-rust-angular/docker-compose.yml" ]; then
 fi
 cd "$HERE/wazuh-rust-angular"
 
-BUILD=0 DOMAIN="" IP="" ONE_PORT=0 ENGINES=""
+BUILD=0 DOMAIN="" IP="" ONE_PORT=0 ENGINES="" REQUEST=0
 while [ $# -gt 0 ]; do
     case "$1" in
         build) BUILD=1 ;;
         --domain) DOMAIN=${2:?--domain needs a name}; shift ;;
         --ip) IP=${2:?--ip needs an address}; shift ;;
         --one-port) ONE_PORT=1 ;;
-        --engines) ENGINES=${2:-}; case "$ENGINES" in 1|3) ;; *) die "--engines is 1 or 3" ;; esac; shift ;;
-        *) die "Use: sudo ./host-docker.sh [build] [--domain name [--one-port]] [--ip address] [--engines 1|3]" ;;
+        --engines) ENGINES=${2:-}; case "$ENGINES" in 1|2|3) ;; *) die "--engines is 1, 2 or 3" ;; esac; shift ;;
+        --engine-request) REQUEST=1 ;; # from provigil-engines.service, below
+        *) die "Use: sudo ./host-docker.sh [build] [--domain name [--one-port]] [--ip address] [--engines 1|2|3]" ;;
     esac
     shift
 done
@@ -62,12 +64,31 @@ docker compose version >/dev/null 2>&1 || die "Docker's compose plugin is not in
 get() { sed -n "s/^$1=//p" .env | tail -1; }
 put() { sed -i "/^$1=/d" .env; printf '%s=%s\n' "$1" "$2" >> .env; }
 [ -z "$(tail -c1 .env)" ] || echo >> .env
+if [ "$REQUEST" = 1 ]; then
+    # What the console asked for. The engines write it and have no Docker access: nothing but these
+    # two requests is accepted, and the file is never shown (it could be a link to something secret).
+    F=requests/.scale-requested
+    ASK=""; [ ! -f "$F" ] || [ -L "$F" ] || ASK=$(head -c 40 "$F")
+    rm -rf "$F"
+    case "$(get COMPOSE_PROFILES)" in *ndr3*) ENGINES=3 ;; *ndr2*) ENGINES=2 ;; *) ENGINES=1 ;; esac
+    case "$ASK" in
+        up)
+            [ "$ENGINES" -lt 3 ] || { echo "Three engines already run, the most one server gets"; exit 0; }
+            [ "$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)" -ge 2048 ] || die "Less than 2 GB of memory is free: no engine added"
+            ENGINES=$((ENGINES+1)) ;;
+        "down ndr-engine-"[123])
+            [ "$ENGINES" -gt 1 ] || { echo "The last engine is not stopped"; exit 0; }
+            ENGINES=$((ENGINES-1)) ;;
+        *) die "Unknown engine request" ;;
+    esac
+fi
 for k in JWT_SECRET AGENT_KEYS_SECRET GATEWAY_INTERNAL_TOKEN GATEWAY_PROXY_KEY CLICKHOUSE_PASSWORD; do
     [ -n "$(get $k)" ] || put $k "$(openssl rand -hex 32)"
 done
 [ -n "$(get SUPER_ADMIN_PASS)" ] || put SUPER_ADMIN_PASS "Pv1!$(openssl rand -hex 10)"
 [ -z "$DOMAIN" ] || put SITE_DOMAIN "$DOMAIN"
 case "$ENGINES" in
+    2) put COMPOSE_PROFILES ndr,rag,ndr2; put NDR_UPSTREAM "ndr-engine:3000 ndr-engine-2:3000" ;;
     3) put COMPOSE_PROFILES ndr,rag,ndr3; put NDR_UPSTREAM "ndr-engine:3000 ndr-engine-2:3000 ndr-engine-3:3000" ;;
     1) put COMPOSE_PROFILES ndr,rag; put NDR_UPSTREAM ndr-engine:3000 ;;
 esac
@@ -86,6 +107,41 @@ SIEM_HOSTNAME=$(hostname -s); export SIEM_HOSTNAME
 GATEWAY_PUBLIC_HOSTS=$(get GATEWAY_PUBLIC_HOSTS)
 [ -n "$GATEWAY_PUBLIC_HOSTS" ] || GATEWAY_PUBLIC_HOSTS=$(get SITE_DOMAIN),$SIEM_HOSTNAME,$SIEM_HOSTNAME.local,$(get SIEM_LAN_IP)
 export GATEWAY_PUBLIC_HOSTS
+
+# the engines above the chosen number (compose leaves what its profiles no longer name)
+remove_extra_engines() {
+    case "$(get COMPOSE_PROFILES)" in *ndr3*) return ;; *ndr2*) set -- ndr-engine-3 ;; *) set -- ndr-engine-2 ndr-engine-3 ;; esac
+    docker compose --profile ndr --profile ndr3 rm -sf "$@"
+}
+if [ "$REQUEST" = 1 ]; then
+    # only the engines, and Caddy that shares the requests between them: no update, nothing else restarts
+    docker compose up -d --no-deps --pull never $(get NDR_UPSTREAM | sed 's/:3000//g') caddy
+    remove_extra_engines
+    echo "[OK] NDR engines: $ENGINES"
+    exit 0
+fi
+
+# Platform admin > Engines: the engine leaves a request in requests/, systemd runs this script for it
+mkdir -p requests/.update-requested # a folder, so the console's update button says it failed: updates are run here
+if [ -d /run/systemd/system ]; then
+    put ENGINE_REQUESTS /requests
+    cat > /etc/systemd/system/provigil-engines.service <<EOF
+[Unit]
+Description=ProVigil: the number of NDR engines asked for on the console
+[Service]
+Type=oneshot
+ExecStart=/bin/bash "$(dirname "$PWD")/host-docker.sh" --engine-request
+EOF
+    cat > /etc/systemd/system/provigil-engines.path <<EOF
+[Unit]
+Description=ProVigil: waits for the console's engine requests
+[Path]
+PathExists=$PWD/requests/.scale-requested
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload && systemctl enable -q --now provigil-engines.path
+fi
 
 if [ "$BUILD" = 1 ]; then
     # a small server does not hold the running platform and a build
@@ -108,6 +164,7 @@ else
     echo "[!] The Linux collector's OVA was not downloaded: the console will not offer it"
 fi
 docker compose up -d
+remove_extra_engines
 
 echo "[*] Waiting for the SIEM and the NDR engine (can take 10 minutes)..."
 for _ in $(seq 240); do

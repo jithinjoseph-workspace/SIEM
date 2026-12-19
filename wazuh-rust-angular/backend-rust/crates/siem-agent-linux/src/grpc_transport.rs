@@ -11,6 +11,7 @@ use provigil_proto::{
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
+use tonic::Code;
 use tracing::{debug, info, warn};
 
 pub const DEFAULT_GRPC_PORT: u16 = 8089;
@@ -40,12 +41,24 @@ pub fn manager_url_to_grpc_endpoint(manager_url: &str) -> Result<String, String>
     Ok(format!("grpc://{host}:{DEFAULT_GRPC_PORT}"))
 }
 
-/// Compute a deterministic UUID batch ID from an array of JSON event strings
-pub fn compute_batch_id<S: AsRef<str>>(events: &[S]) -> String {
+/// Why a batch was not taken over gRPC.
+#[derive(Debug)]
+pub enum SendFail {
+    /// The manager was not reached.
+    Down(String),
+    /// It answered "come back later": the connection is fine.
+    Busy(String),
+    /// It answered with another refusal.
+    Refused(String),
+}
+
+/// The id of a batch from its events' own ids: the same however often it is sent, so the manager
+/// takes it once. (Not from their JSON: an event read back from disk has its metadata in another
+/// order.)
+pub fn batch_id(events: &[siem_core::RawEvent]) -> String {
     let mut h = Sha256::new();
     for e in events {
-        h.update(e.as_ref().as_bytes());
-        h.update([0]);
+        h.update(e.id.as_bytes());
     }
     let digest = h.finalize();
     let bytes: [u8; 16] = digest[..16].try_into().unwrap_or_default();
@@ -159,20 +172,20 @@ impl GrpcTransport {
         agent_id: &str,
         agent_key: &str,
         events_json: Vec<String>,
-    ) -> Result<u32, String> {
+        batch_id: String,
+    ) -> Result<u32, SendFail> {
         if !self.is_available().await {
-            return Err("gRPC in fallback backoff mode".to_string());
+            return Err(SendFail::Down("gRPC in fallback backoff mode".to_string()));
         }
 
         let mut client = match self.get_client().await {
             Ok(c) => c,
             Err(e) => {
                 self.report_failure(&e).await;
-                return Err(e);
+                return Err(SendFail::Down(e));
             }
         };
 
-        let batch_id = compute_batch_id(&events_json);
         let req = Self::attach_metadata(
             EventsRequest {
                 events_json,
@@ -189,13 +202,20 @@ impl GrpcTransport {
             }
             Ok(Err(status)) => {
                 let err_msg = format!("gRPC status: {}", status);
-                self.report_failure(&err_msg).await;
-                Err(err_msg)
+                match status.code() {
+                    // Unknown / Cancelled: the connection was reset or dropped
+                    Code::Unavailable | Code::Unknown | Code::Cancelled => {
+                        self.report_failure(&err_msg).await;
+                        Err(SendFail::Down(err_msg))
+                    }
+                    Code::ResourceExhausted => Err(SendFail::Busy(err_msg)),
+                    _ => Err(SendFail::Refused(err_msg)),
+                }
             }
             Err(_) => {
                 let err_msg = "gRPC events request timed out".to_string();
                 self.report_failure(&err_msg).await;
-                Err(err_msg)
+                Err(SendFail::Down(err_msg))
             }
         }
     }
@@ -370,12 +390,15 @@ mod tests {
     }
 
     #[test]
-    fn test_batch_id_determinism() {
-        let events = vec!["{\"event\":1}", "{\"event\":2}"];
-        let id1 = compute_batch_id(&events);
-        let id2 = compute_batch_id(&events);
-        assert_eq!(id1, id2);
-        assert_ne!(id1, compute_batch_id(&["{\"event\":3}"]));
+    fn batch_id_survives_the_disk() {
+        let mut e = siem_core::RawEvent::new("7", siem_core::EventSource::Syslog, "l", "m");
+        for i in 0..20 {
+            e.metadata.insert(format!("k{i}"), "v".into());
+        }
+        let back: siem_core::RawEvent = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+        let other = siem_core::RawEvent::new("7", siem_core::EventSource::Syslog, "l", "m");
+        assert_eq!(batch_id(&[e.clone()]), batch_id(&[back]));
+        assert_ne!(batch_id(&[e]), batch_id(&[other]), "the same line twice is two events");
     }
 
     #[tokio::test]

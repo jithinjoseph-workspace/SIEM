@@ -6,9 +6,39 @@
 #   --engines 3: three NDR engines share the work, and one may stop (about 3 GB more memory)
 #   --one-port: cloud: agents, collectors and sensors use 443 too, with the domain's public certificate
 # Run it again after an update; .env keeps its secrets.
+#
+# On a new server this file alone is enough: it installs Docker and downloads what it needs to
+# /opt/provigil. The same two lines update the platform (no options needed then: .env has them).
+#   curl -fsSL https://raw.githubusercontent.com/jithinjoseph-workspace/SIEM/merge-test-working/host-docker.sh -o host-docker.sh
+#   sudo bash host-docker.sh --domain siem.company.com --one-port --engines 3
 set -euo pipefail
-cd "$(dirname "$0")/wazuh-rust-angular"
 die() { echo "[FAIL] $*" >&2; exit 1; }
+
+HERE=$(dirname "$0")
+if [ ! -f "$HERE/wazuh-rust-angular/docker-compose.yml" ]; then
+    REPO=https://github.com/jithinjoseph-workspace/SIEM.git BRANCH=merge-test-working DIR=/opt/provigil
+    [ "$(id -u)" = 0 ] || die "Run it with sudo"
+    command -v curl >/dev/null && command -v git >/dev/null && command -v openssl >/dev/null || {
+        command -v apt-get >/dev/null || die "Install git, curl and openssl first"
+        apt-get update -qq && apt-get install -y -qq ca-certificates curl git openssl >/dev/null
+    }
+    command -v docker >/dev/null || { echo "[*] Installing Docker"; curl -fsSL https://get.docker.com -o /tmp/get-docker.sh && sh /tmp/get-docker.sh; }
+    if [ -d "$DIR/.git" ]; then
+        echo "[*] Updating $DIR"
+        git -C "$DIR" pull -q --ff-only || die "The update was not downloaded: were files in $DIR changed?"
+    else
+        echo "[*] Downloading ProVigil to $DIR"
+        git clone -q --depth 1 --filter=blob:none --no-checkout -b "$BRANCH" "$REPO" "$DIR"
+        # only what the server uses; "build" needs the source too
+        case " $* " in *" build "*) ;; *)
+            git -C "$DIR" sparse-checkout set --no-cone /host-docker.sh /wazuh-rust-angular/docker-compose.yml /wazuh-rust-angular/.env.example \
+                /wazuh-rust-angular/caddy/ /wazuh-rust-angular/clickhouse/ /ndr/scripts/ /ndr/config/ /ndr/rust/ndr-engine/rules/ /ndr/rust/ndr-engine/data/ ;;
+        esac
+        git -C "$DIR" checkout -q "$BRANCH"
+    fi
+    exec bash "$DIR/host-docker.sh" "$@"
+fi
+cd "$HERE/wazuh-rust-angular"
 
 BUILD=0 DOMAIN="" IP="" ONE_PORT=0 ENGINES=""
 while [ $# -gt 0 ]; do

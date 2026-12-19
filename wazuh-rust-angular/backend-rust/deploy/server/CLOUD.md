@@ -95,14 +95,14 @@ The first prints the name and the address; the second lists both among the certi
 Caddy gets the public certificate by itself (skip step 5), and the firewall opens only 80 and 443.
 
 ```
-curl -fsSL https://get.docker.com | sudo sh
-git clone -b merge-test-working https://github.com/jithinjoseph-workspace/SIEM.git provigil && cd provigil
-sudo ./host-docker.sh --domain soc.example.com --one-port --engines 3
+curl -fsSL https://raw.githubusercontent.com/jithinjoseph-workspace/SIEM/merge-test-working/host-docker.sh -o host-docker.sh
+sudo bash host-docker.sh --domain soc.example.com --one-port --engines 3
 ```
 
-It downloads the images and the Linux collector's OVA. The first super admin password is
-`SUPER_ADMIN_PASS` in `wazuh-rust-angular/.env`; keep that file safe. To update: `git pull`, then
-`sudo ./host-docker.sh`.
+It installs Docker and downloads the settings (to `/opt/provigil`), the images and the Linux
+collector's OVA. The first super admin password is `SUPER_ADMIN_PASS` in
+`/opt/provigil/wazuh-rust-angular/.env`; keep that file safe. To update, run the same two lines, the
+second without options.
 
 ## 5. The console's certificate
 

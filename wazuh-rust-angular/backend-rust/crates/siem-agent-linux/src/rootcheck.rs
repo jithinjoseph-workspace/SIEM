@@ -89,52 +89,25 @@ impl RootcheckEngine {
         #[allow(unused_mut)]
         let mut count = 0;
 
-        let proc_pids: std::collections::HashSet<u32> = fs::read_dir("/proc")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-            .collect();
-
         #[cfg(not(unix))]
-        {
-            let _ = buffer;
-            let _ = proc_pids;
-        }
+        let _ = buffer;
 
         #[cfg(unix)]
         {
-            let max_pid = fs::read_to_string("/proc/sys/kernel/pid_max")
-                .ok()
-                .and_then(|s| s.trim().parse::<u32>().ok())
-                .unwrap_or(32768)
-                .min(65536);
+            for pid in hidden_pids(listed_pids).into_iter().take(20) {
+                count += 1;
+                let msg = format!(
+                    "rootcheck: HIDDEN PROCESS DETECTED! PID {} responds to syscalls but is unlinked from /proc enumeration (Process Hiding Rootkit)",
+                    pid
+                );
+                warn!("{}", msg);
 
-            for pid in 2..max_pid {
-                let exists = unsafe {
-                    let ret = libc::kill(pid as libc::pid_t, 0);
-                    ret == 0 || (ret == -1 && *libc::__errno_location() == libc::EPERM)
-                };
-
-                if exists && !proc_pids.contains(&pid) {
-                    count += 1;
-                    let msg = format!(
-                        "rootcheck: HIDDEN PROCESS DETECTED! PID {} responds to syscalls but is unlinked from /proc enumeration (Process Hiding Rootkit)",
-                        pid
-                    );
-                    warn!("{}", msg);
-
-                    let mut event = RawEvent::new(&self.agent_id, EventSource::Custom("rootcheck".into()), "rootcheck/hidden-process", msg);
-                    event.metadata.insert("category".into(), "hidden_process".into());
-                    event.metadata.insert("hidden_pid".into(), pid.to_string());
-                    event.metadata.insert("os_type".into(), "linux".into());
-                    event.metadata.insert("severity".into(), "critical".into());
-                    buffer.push(event).await;
-
-                    if count >= 20 {
-                        break;
-                    }
-                }
+                let mut event = RawEvent::new(&self.agent_id, EventSource::Custom("rootcheck".into()), "rootcheck/hidden-process", msg);
+                event.metadata.insert("category".into(), "hidden_process".into());
+                event.metadata.insert("hidden_pid".into(), pid.to_string());
+                event.metadata.insert("os_type".into(), "linux".into());
+                event.metadata.insert("severity".into(), "critical".into());
+                buffer.push(event).await;
             }
         }
 
@@ -397,9 +370,49 @@ pub fn spawn_rootcheck_worker(
     })
 }
 
+#[cfg(unix)]
+fn listed_pids() -> std::collections::HashSet<u32> {
+    fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect()
+}
+
+/// Processes that answer a signal probe but are not in the `/proc` listing.
+#[cfg(unix)]
+fn hidden_pids(listed: impl Fn() -> std::collections::HashSet<u32>) -> Vec<u32> {
+    // the probe answers for threads too, and /proc never lists those: their group is another process
+    let process = |pid: u32| {
+        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) == 0 || *libc::__errno_location() == libc::EPERM };
+        let group = || fs::read_to_string(format!("/proc/{pid}/status")).ok()?.lines().find_map(|l| l.strip_prefix("Tgid:")?.trim().parse::<u32>().ok());
+        alive && group().is_none_or(|g| g == pid)
+    };
+    let max_pid = fs::read_to_string("/proc/sys/kernel/pid_max").ok().and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(32768).min(65536);
+    let first = listed();
+    let suspects: Vec<u32> = (2..max_pid).filter(|p| !first.contains(p) && process(*p)).collect();
+    if suspects.is_empty() {
+        return suspects;
+    }
+    // once more: some only started or ended during the scan
+    std::thread::sleep(Duration::from_millis(50));
+    let again = listed();
+    suspects.into_iter().filter(|p| !again.contains(p) && process(*p)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_process_missing_from_the_listing_is_hidden() {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || wait.recv());
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = child.id();
+        let hidden_child = hidden_pids(|| listed_pids().into_iter().filter(|p| *p != pid).collect());
+        let normal = hidden_pids(listed_pids);
+        drop(stop);
+        let _ = (child.kill(), child.wait(), thread.join());
+        assert_eq!((hidden_child, normal), (vec![pid], vec![]));
+    }
 
     #[tokio::test]
     async fn test_rootcheck_engine_initialization() {
